@@ -1,0 +1,259 @@
+import { OPENING_GROUPS } from "../data";
+import {
+  dueLineIds,
+  introducedTodayCount,
+  lineStatus,
+  NEW_LINES_PER_DAY,
+  remainingNewAllowance,
+  unintroducedLineIds,
+} from "../lib/progress";
+import { activeStreak } from "../lib/streak";
+import type { ProgressData, Repertoire } from "../lib/types";
+import { PlayIcon } from "../components/Icons";
+
+export interface SessionSummary {
+  total: number;
+  passed: number;
+  failed: number;
+}
+
+interface TodayScreenProps {
+  progress: ProgressData;
+  repertoire: Repertoire;
+  today: string;
+  lastSummary: SessionSummary | null;
+  onStartReview: () => void;
+}
+
+function formatDateLabel(iso: string): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return date.toLocaleDateString(undefined, {
+    weekday: "long",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+export function TodayScreen({
+  progress,
+  repertoire,
+  today,
+  lastSummary,
+  onStartReview,
+}: TodayScreenProps) {
+  const dueCount = dueLineIds(repertoire, progress, today).length;
+  const remainingNew = remainingNewAllowance(progress, today);
+  const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
+  const newPlanned = Math.min(remainingNew, unintroducedCount);
+  const queueLength = dueCount + newPlanned;
+  const introducedToday = introducedTodayCount(progress, today);
+  const streakDays = activeStreak(progress.streak, today);
+
+  const statuses = repertoire.openings.map((opening) => lineStatus(progress, opening.id));
+  const totalLines = repertoire.openings.length;
+  const masteredCount = statuses.filter((status) => status === "mastered").length;
+
+  const streakHeadline =
+    streakDays === 0
+      ? "Complete one line today to start a streak."
+      : streakDays === 1
+        ? "One day in. One review today keeps it going."
+        : "Keep the habit alive with one review today.";
+
+  return (
+    <div className="space-y-5">
+      <header className="flex items-end justify-between gap-3">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber">
+            Opening Trainer
+          </p>
+          <h1 className="mt-1 font-display text-3xl font-semibold leading-tight text-ink">
+            Today
+          </h1>
+          <p className="mt-1 text-sm text-ink-soft">{formatDateLabel(today)}</p>
+        </div>
+        <div className="rounded-full bg-sage px-3.5 py-1.5 text-xs font-semibold text-pine">
+          {introducedToday} new today
+        </div>
+      </header>
+
+      <section className="relative overflow-hidden rounded-3xl bg-pine p-5 text-paper shadow-[0_12px_32px_rgba(31,58,46,0.22)]">
+        <div
+          className="pointer-events-none absolute -right-10 -top-14 h-44 w-44 rounded-full bg-pine-light/80"
+          aria-hidden="true"
+        />
+        <div className="relative flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-sage-deep">
+              Current streak
+            </p>
+            <p className="mt-2 flex items-baseline gap-2">
+              <span className="font-display text-5xl font-semibold leading-none tabular-nums">
+                {streakDays}
+              </span>
+              <span className="text-lg text-sage">
+                {streakDays === 1 ? "day" : "days"}
+              </span>
+            </p>
+            <p className="mt-2 max-w-[16rem] text-sm leading-relaxed text-sage/90">
+              {streakHeadline}
+            </p>
+          </div>
+          <div
+            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-paper/10 text-amber-soft"
+            aria-hidden="true"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              className="h-8 w-8"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12.2 3c1 3-2 4.4-2 7.7a2.1 2.1 0 0 0 4.2.1c0-1 .4-1.9.9-2.5 1.6 1.8 2.7 3.8 2.7 6.1A5.9 5.9 0 0 1 6.2 14c0-4 3.1-6.2 6-11Z" />
+            </svg>
+          </div>
+        </div>
+        <div className="relative mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-sage/85">
+          <span>
+            Longest {progress.streak.longest}{" "}
+            {progress.streak.longest === 1 ? "day" : "days"}
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>
+            {masteredCount} of {totalLines} lines mastered
+          </span>
+        </div>
+      </section>
+
+      <div className="grid grid-cols-2 gap-3">
+        <div className="rounded-2xl border border-paper-deep bg-card p-4 shadow-sm">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-ink-soft">
+            Due today
+          </p>
+          <p className="mt-1.5 font-display text-4xl font-semibold leading-none tabular-nums text-ink">
+            {dueCount}
+          </p>
+          <p className="mt-2 text-xs leading-snug text-ink-soft">
+            {dueCount === 1 ? "line ready for review" : "lines ready for review"}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-paper-deep bg-card p-4 shadow-sm">
+          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-ink-soft">
+            New in plan
+          </p>
+          <p className="mt-1.5 font-display text-4xl font-semibold leading-none tabular-nums text-ink">
+            {newPlanned}
+          </p>
+          <p className="mt-2 text-xs leading-snug text-ink-soft">
+            {remainingNew === 0
+              ? "Daily new-line limit reached"
+              : `${remainingNew} of ${NEW_LINES_PER_DAY} ${
+                  remainingNew === 1 ? "slot" : "slots"
+                } left today`}
+          </p>
+        </div>
+      </div>
+
+      <section className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm">
+        <h2 className="font-display text-xl font-semibold text-ink">Today&apos;s session</h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          {queueLength > 0
+            ? `${dueCount} due${
+                newPlanned > 0 ? ` + ${newPlanned} new` : ""
+              } · ${queueLength} ${queueLength === 1 ? "line" : "lines"} in sequence`
+            : "Nothing scheduled right now."}
+        </p>
+
+        {queueLength > 0 ? (
+          <button
+            type="button"
+            onClick={onStartReview}
+            className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-pine px-5 text-base font-semibold text-white shadow-sm transition-colors hover:bg-pine-light active:scale-[0.99]"
+          >
+            <PlayIcon className="h-5 w-5" />
+            Start review
+          </button>
+        ) : (
+          <div className="mt-4 rounded-2xl bg-sage/70 p-4 text-sm leading-relaxed text-pine">
+            All caught up. Pick any line in <strong>Openings</strong> to practise freely.
+          </div>
+        )}
+
+        <p className="mt-3 text-xs leading-relaxed text-ink-soft">
+          {remainingNew > 0
+            ? `Your daily plan adds up to ${NEW_LINES_PER_DAY} new lines a day. `
+            : "Today's new-line allowance is used up; due reviews still run as scheduled. "}
+          A clean drill moves a line further into the future. A slip brings it back today.
+        </p>
+
+        {lastSummary && (
+          <p className="mt-3 rounded-xl bg-paper px-3 py-2 text-xs leading-relaxed text-ink-soft">
+            Last session: {lastSummary.passed} passed, {lastSummary.failed} to revisit
+            {lastSummary.total === 1 ? " (1 line)" : ` (${lastSummary.total} lines)`}.
+          </p>
+        )}
+      </section>
+
+      <section className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm">
+        <h2 className="font-display text-xl font-semibold text-ink">Repertoire</h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          Two openings, one line at a time. Mastered means a review interval of 21 days
+          or more.
+        </p>
+
+        <div className="mt-4 space-y-5">
+          {OPENING_GROUPS.map((group) => {
+            const lines = repertoire.openings.filter(
+              (opening) => opening.color === group.color,
+            );
+            const mastered = lines.filter(
+              (opening) => lineStatus(progress, opening.id) === "mastered",
+            ).length;
+            const learning = lines.filter(
+              (opening) => lineStatus(progress, opening.id) === "learning",
+            ).length;
+            const fresh = lines.length - mastered - learning;
+            const percent = lines.length === 0 ? 0 : Math.round((mastered / lines.length) * 100);
+
+            return (
+              <div key={group.color}>
+                <div className="flex items-baseline justify-between gap-2">
+                  <p className="text-sm font-semibold text-ink">
+                    {group.title}{" "}
+                    <span className="font-normal text-ink-soft">· {group.sideLabel}</span>
+                  </p>
+                  <p className="shrink-0 text-xs font-medium tabular-nums text-ink-soft">
+                    {mastered}/{lines.length} mastered
+                  </p>
+                </div>
+                <div
+                  className="mt-2 h-2.5 overflow-hidden rounded-full bg-sand"
+                  role="progressbar"
+                  aria-label={`${group.title} mastery`}
+                  aria-valuemin={0}
+                  aria-valuemax={lines.length}
+                  aria-valuenow={mastered}
+                >
+                  <div
+                    className="h-full rounded-full bg-pine transition-[width]"
+                    style={{ width: `${percent}%` }}
+                  />
+                </div>
+                <p className="mt-1.5 text-xs text-ink-soft">
+                  {mastered} mastered · {learning} learning · {fresh} new
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}

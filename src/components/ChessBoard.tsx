@@ -1,0 +1,177 @@
+import { useEffect, useRef } from "react";
+import {
+  Chessboard,
+  COLOR,
+  INPUT_EVENT_TYPE,
+  type BoardColor,
+  type MoveInputEvent,
+} from "cm-chessboard";
+import { Arrows, ARROW_TYPE } from "cm-chessboard/src/extensions/arrows/Arrows.js";
+import { Markers, MARKER_TYPE } from "cm-chessboard/src/extensions/markers/Markers.js";
+import type { Color } from "../lib/types";
+
+export type AttemptOutcome = "correct" | "wrong" | "ignored";
+export type HintMarkerKind = "danger" | "target" | "dot";
+export type HintArrowKind = "warning";
+
+export interface BoardMarker {
+  square: string;
+  kind: HintMarkerKind;
+}
+
+export interface BoardArrow {
+  from: string;
+  to: string;
+  kind: HintArrowKind;
+}
+
+interface ChessBoardProps {
+  fen: string;
+  /** Side shown at the bottom of the board. */
+  orientation: Color;
+  /** When set, only this side's pieces accept move input. Omit to make the board read-only. */
+  interactiveColor?: Color;
+  markers?: BoardMarker[];
+  arrows?: BoardArrow[];
+  animatePosition?: boolean;
+  onAttempt?: (from: string, to: string) => AttemptOutcome;
+}
+
+const BOARD_COLOR: Record<Color, BoardColor> = {
+  white: COLOR.white,
+  black: COLOR.black,
+};
+
+// The Wikimedia (Cburnett/Rfc1394, CC BY-SA 3.0) piece sprite copied from
+// cm-chessboard's assets/pieces/standard.svg. The non-commercial "staunty" sprite is
+// deliberately not shipped.
+const PIECE_SPRITE = "pieces/chessboard-sprite.svg";
+const ASSETS_URL = "./assets/";
+
+function markerType(kind: HintMarkerKind) {
+  if (kind === "danger") {
+    return MARKER_TYPE.circleDanger;
+  }
+  if (kind === "target") {
+    return MARKER_TYPE.circlePrimary;
+  }
+  return MARKER_TYPE.dot;
+}
+
+function arrowType(kind: HintArrowKind) {
+  return kind === "warning" ? ARROW_TYPE.warning : ARROW_TYPE.default;
+}
+
+/**
+ * Thin React wrapper around cm-chessboard.
+ *
+ * Position changes flow one way (fen prop -> board). User move attempts are reported
+ * through onAttempt; only "correct" lets cm-chessboard complete the move, anything
+ * else snaps the piece back so React remains the source of truth.
+ */
+export function ChessBoard({
+  fen,
+  orientation,
+  interactiveColor,
+  markers,
+  arrows,
+  animatePosition = true,
+  onAttempt,
+}: ChessBoardProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const boardRef = useRef<Chessboard | null>(null);
+  const initialRef = useRef({ fen, orientation });
+  const interactiveRef = useRef<Color | undefined>(interactiveColor);
+  const onAttemptRef = useRef(onAttempt);
+
+  interactiveRef.current = interactiveColor;
+  onAttemptRef.current = onAttempt;
+
+  // Re-run marker/arrow effects only when the actual hints change.
+  const markersKey = JSON.stringify(markers ?? []);
+  const arrowsKey = JSON.stringify(arrows ?? []);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) {
+      return;
+    }
+
+    const initial = initialRef.current;
+    const board = new Chessboard(host, {
+      position: initial.fen,
+      orientation: BOARD_COLOR[initial.orientation],
+      responsive: true,
+      assetsUrl: ASSETS_URL,
+      assetsCache: true,
+      style: {
+        showCoordinates: true,
+        animationDuration: 180,
+        pieces: {
+          file: PIECE_SPRITE,
+          tileSize: 40,
+        },
+      },
+      extensions: [
+        { class: Markers, props: { autoMarkers: MARKER_TYPE.frame } },
+        { class: Arrows },
+      ],
+    });
+    boardRef.current = board;
+
+    const handleInput = (event: MoveInputEvent): boolean | void => {
+      if (event.type === INPUT_EVENT_TYPE.moveInputStarted) {
+        return interactiveRef.current !== undefined;
+      }
+      if (event.type === INPUT_EVENT_TYPE.validateMoveInput) {
+        if (interactiveRef.current === undefined || !event.squareTo) {
+          return false;
+        }
+        const outcome =
+          onAttemptRef.current?.(event.squareFrom, event.squareTo) ?? "ignored";
+        return outcome === "correct";
+      }
+      return undefined;
+    };
+
+    // Input is restricted to the bottom side; in Drill mode that is always the user.
+    board.enableMoveInput(handleInput, BOARD_COLOR[initial.orientation]);
+
+    return () => {
+      board.disableMoveInput();
+      board.destroy();
+      boardRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const board = boardRef.current;
+    if (!board) {
+      return;
+    }
+    void board.setPosition(fen, animatePosition);
+  }, [fen, animatePosition]);
+
+  useEffect(() => {
+    const board = boardRef.current;
+    if (!board) {
+      return;
+    }
+    // Only clear hint marker types; leave the extension's own selection frames alone.
+    board.removeMarkers?.(MARKER_TYPE.circleDanger);
+    board.removeMarkers?.(MARKER_TYPE.circlePrimary);
+    board.removeMarkers?.(MARKER_TYPE.dot);
+    board.removeArrows?.(ARROW_TYPE.warning);
+
+    const parsedMarkers = JSON.parse(markersKey) as BoardMarker[];
+    for (const marker of parsedMarkers) {
+      board.addMarker?.(markerType(marker.kind), marker.square);
+    }
+    const parsedArrows = JSON.parse(arrowsKey) as BoardArrow[];
+    for (const arrow of parsedArrows) {
+      board.addArrow?.(arrowType(arrow.kind), arrow.from, arrow.to);
+    }
+  }, [markersKey, arrowsKey]);
+
+  return <div ref={hostRef} className="board-wrap" />;
+}

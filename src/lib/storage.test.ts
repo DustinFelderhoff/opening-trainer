@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { exportJSON, importJSON } from "./storage";
+import type { ProgressData } from "./types";
+
+const DATA: ProgressData = {
+  cards: {
+    l1: {
+      lineId: "l1",
+      ease: 2.3,
+      intervalDays: 3,
+      reps: 2,
+      due: "2026-12-22",
+      lapses: 1,
+    },
+  },
+  reviews: [
+    {
+      id: "review-1",
+      lineId: "l1",
+      date: "2026-12-19",
+      passed: false,
+      mode: "session",
+      timestamp: "2026-12-19T09:00:00.000Z",
+    },
+  ],
+  streak: { current: 1, longest: 3, lastReviewDate: "2026-12-19" },
+  introduced: { l1: "2026-12-18" },
+};
+
+describe("progress export/import", () => {
+  it("round-trips a progress snapshot through JSON", () => {
+    const json = exportJSON(DATA, new Date("2026-12-19T10:00:00.000Z"));
+    const envelope = JSON.parse(json) as Record<string, unknown>;
+    expect(envelope.app).toBe("opening-trainer");
+    expect(envelope.version).toBe(1);
+    expect(envelope.exportedAt).toBe("2026-12-19T10:00:00.000Z");
+    expect(importJSON(json)).toEqual(DATA);
+  });
+
+  it("rejects non-JSON, foreign files and unsupported versions", () => {
+    expect(() => importJSON("{not json")).toThrow(/not valid JSON/i);
+    expect(() => importJSON(JSON.stringify({ app: "something-else" }))).toThrow(
+      /not an Opening Trainer/i,
+    );
+    expect(() =>
+      importJSON(JSON.stringify({ app: "opening-trainer", version: 99, progress: DATA })),
+    ).toThrow(/unsupported/i);
+    expect(() =>
+      importJSON(JSON.stringify({ app: "opening-trainer", version: 1 })),
+    ).toThrow(/missing/i);
+  });
+
+  it("rejects malformed cards, review logs and streaks", () => {
+    const wrap = (progress: unknown) =>
+      JSON.stringify({ app: "opening-trainer", version: 1, progress });
+
+    expect(() =>
+      importJSON(
+        wrap({
+          ...DATA,
+          cards: { l1: { ...DATA.cards.l1, ease: 0.5 } },
+        }),
+      ),
+    ).toThrow(/invalid ease/i);
+
+    expect(() =>
+      importJSON(
+        wrap({
+          ...DATA,
+          cards: { l1: { ...DATA.cards.l1, due: "tomorrow" } },
+        }),
+      ),
+    ).toThrow(/invalid due date/i);
+
+    expect(() =>
+      importJSON(wrap({ ...DATA, reviews: [{ ...DATA.reviews[0], passed: "yes" }] })),
+    ).toThrow(/invalid pass flag/i);
+
+    expect(() =>
+      importJSON(
+        wrap({ ...DATA, reviews: [DATA.reviews[0], { ...DATA.reviews[0] }] }),
+      ),
+    ).toThrow(/duplicate review ids/i);
+
+    expect(() =>
+      importJSON(wrap({ ...DATA, streak: { current: -1, longest: 0, lastReviewDate: null } })),
+    ).toThrow(/streak current/i);
+  });
+});

@@ -1,0 +1,111 @@
+@import "tailwindcss";
+
+@theme {
+  --color-paper: #f5f1e6;
+  --color-paper-deep: #ebe3d1;
+  --color-card: #fffdf8;
+  --color-ink: #1c2a24;
+  --color-ink-soft: #56675e;
+  --color-pine: #1f3a2e;
+  --color-pine-light: #2a5542;
+  --color-sage: #dfe8dc;
+  --color-sage-deep: #b8ccb5;
+  --color-sand: #efe7d4;
+  --color-amber: #a9650f;
+  --color-amber-soft: #f7e6c8;
+  --color-brick: #a33d2d;
+  --color-brick-soft: #f7ddd7;
+  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-paper);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overscroll-behavior-y: none;
+  }
+
+  button,
+  input {
+    font: inherit;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-amber);
+    outline-offset: 2px;
+  }
+
+  #root {
+    min-height: 100dvh;
+  }
+}
+
+@layer utilities {
+  .pt-safe {
+    padding-top: max(1rem, env(safe-area-inset-top));
+  }
+
+  .pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  }
+}
+
+/* cm-chessboard host */
+.board-wrap {
+  width: 100%;
+  max-width: 480px;
+  margin-inline: auto;
+  border-radius: 1rem;
+  overflow: hidden;
+  background-color: var(--color-pine);
+  box-shadow:
+    0 1px 2px rgba(28, 42, 36, 0.12),
+    0 12px 32px rgba(28, 42, 36, 0.14);
+}
+
+.board-wrap > div {
+  width: 100%;
+}
+
+.board-wrap svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+}
+
+@keyframes soft-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+
+.animate-nudge {
+  animation: soft-shake 220ms ease-in-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-nudge {
+    animation: none;
+  }
+}

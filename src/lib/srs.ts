@@ -1,0 +1,113 @@
+import type { Card } from "./types";
+
+export const INITIAL_EASE = 2.5;
+export const MIN_EASE = 1.3;
+export const EASE_PENALTY = 0.2;
+export const MASTERED_INTERVAL_DAYS = 21;
+
+const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+/** True when `value` is a real calendar date in YYYY-MM-DD form. */
+export function isIsoDate(value: string): boolean {
+  const match = ISO_DATE_PATTERN.exec(value);
+  if (!match) {
+    return false;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+function parseIsoDate(iso: string): Date {
+  if (!isIsoDate(iso)) {
+    throw new Error(`Invalid ISO date: ${iso}`);
+  }
+  const match = ISO_DATE_PATTERN.exec(iso);
+  if (!match) {
+    throw new Error(`Invalid ISO date: ${iso}`);
+  }
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+}
+
+function formatUtcDate(date: Date): string {
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`;
+}
+
+/** Local calendar day of `now` as YYYY-MM-DD (the user's "today"). */
+export function todayISO(now: Date = new Date()): string {
+  return `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+}
+
+/** Adds calendar days to an ISO date using UTC arithmetic (no DST surprises). */
+export function addDays(iso: string, days: number): string {
+  const date = parseIsoDate(iso);
+  date.setUTCDate(date.getUTCDate() + days);
+  return formatUtcDate(date);
+}
+
+export function newCard(lineId: string, today: string): Card {
+  return {
+    lineId,
+    ease: INITIAL_EASE,
+    intervalDays: 0,
+    reps: 0,
+    due: today,
+    lapses: 0,
+  };
+}
+
+export function isMastered(card: Card): boolean {
+  return card.intervalDays >= MASTERED_INTERVAL_DAYS;
+}
+
+export function isDue(card: Card, today: string): boolean {
+  return card.due <= today;
+}
+
+/**
+ * SM-2 style grading.
+ *
+ * Pass: the interval grows 1 day, then 3 days, then interval × ease; ease is unchanged.
+ * Fail: interval resets to 0 (due today), reps reset to 0, lapses increments and ease
+ * drops by 0.2 down to a floor of 1.3.
+ */
+export function grade(card: Card, passed: boolean, today: string): Card {
+  if (!passed) {
+    const ease = Math.max(MIN_EASE, Math.round((card.ease - EASE_PENALTY) * 100) / 100);
+    return {
+      ...card,
+      ease,
+      intervalDays: 0,
+      reps: 0,
+      due: today,
+      lapses: card.lapses + 1,
+    };
+  }
+
+  const reps = card.reps + 1;
+  let intervalDays: number;
+  if (reps === 1) {
+    intervalDays = 1;
+  } else if (reps === 2) {
+    intervalDays = 3;
+  } else {
+    intervalDays = Math.max(1, Math.round(card.intervalDays * card.ease));
+  }
+
+  return {
+    ...card,
+    reps,
+    intervalDays,
+    due: addDays(today, intervalDays),
+  };
+}

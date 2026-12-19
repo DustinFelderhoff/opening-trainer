@@ -1,0 +1,178 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildTodayQueue,
+  commitGrade,
+  dueLineIds,
+  emptyProgress,
+  introducedTodayCount,
+  lineStatus,
+  markLineLearned,
+  NEW_LINES_PER_DAY,
+  remainingNewAllowance,
+  unintroducedLineIds,
+} from "./progress";
+import { newCard } from "./srs";
+import type { OpeningLine, ProgressData, Repertoire } from "./types";
+
+const TODAY = "2026-12-19";
+const TOMORROW = "2026-12-20";
+
+function line(id: string, color: "white" | "black" = "white"): OpeningLine {
+  return {
+    id,
+    name: `Line ${id}`,
+    eco: "D02",
+    color,
+    moves: color === "white" ? ["d4", "d5"] : ["e4", "c6"],
+  };
+}
+
+const REPERTOIRE: Repertoire = {
+  source: "test",
+  generated: "2026-12-19T00:00:00.000Z",
+  openings: ["l1", "l2", "l3", "l4", "l5", "l6", "l7"].map((id) => line(id)),
+};
+
+describe("progress status and daily plan", () => {
+  it("derives new / learning / mastered from the SRS card", () => {
+    const progress = emptyProgress();
+    expect(lineStatus(progress, "l1")).toBe("new");
+
+    const withLearning: ProgressData = {
+      ...progress,
+      cards: { ...progress.cards, l1: newCard("l1", TODAY) },
+    };
+    expect(lineStatus(withLearning, "l1")).toBe("learning");
+
+    const withMastered: ProgressData = {
+      ...withLearning,
+      cards: {
+        ...withLearning.cards,
+        l1: { ...newCard("l1", TODAY), intervalDays: 21, reps: 5 },
+      },
+    };
+    expect(lineStatus(withMastered, "l1")).toBe("mastered");
+    expect(lineStatus(withMastered, "l2")).toBe("new");
+  });
+
+  it("introduces at most 5 new lines per day from Today", () => {
+    expect(NEW_LINES_PER_DAY).toBe(5);
+    const progress = emptyProgress();
+    expect(remainingNewAllowance(progress, TODAY)).toBe(5);
+    expect(unintroducedLineIds(REPERTOIRE, progress)).toHaveLength(7);
+    expect(buildTodayQueue(REPERTOIRE, progress, TODAY)).toEqual([
+      "l1",
+      "l2",
+      "l3",
+      "l4",
+      "l5",
+    ]);
+  });
+
+  it("records Learn completion as an introduction due today without a review", () => {
+    const learned = markLineLearned(emptyProgress(), "l1", TODAY);
+    expect(learned.cards.l1).toEqual(newCard("l1", TODAY));
+    expect(learned.introduced).toEqual({ l1: TODAY });
+    expect(learned.reviews).toHaveLength(0);
+    expect(learned.streak.current).toBe(0);
+    expect(lineStatus(learned, "l1")).toBe("learning");
+    expect(introducedTodayCount(learned, TODAY)).toBe(1);
+    expect(remainingNewAllowance(learned, TODAY)).toBe(4);
+    // Due card comes first, then four more new lines fill the remaining allowance.
+    expect(buildTodayQueue(REPERTOIRE, learned, TODAY)).toEqual([
+      "l1",
+      "l2",
+      "l3",
+      "l4",
+      "l5",
+    ]);
+    // Idempotent: a second Learn completion does not change anything.
+    expect(markLineLearned(learned, "l1", TODAY)).toBe(learned);
+  });
+
+  it("passing a new line creates a learning card due tomorrow and logs the review", () => {
+    const result = commitGrade(emptyProgress(), "l1", true, TODAY, "session");
+    expect(result.firstIntroduction).toBe(true);
+    expect(result.card).toMatchObject({
+      lineId: "l1",
+      reps: 1,
+      intervalDays: 1,
+      due: TOMORROW,
+      lapses: 0,
+    });
+    expect(result.review).toMatchObject({
+      lineId: "l1",
+      date: TODAY,
+      passed: true,
+      mode: "session",
+    });
+    expect(result.progress.introduced).toEqual({ l1: TODAY });
+    expect(result.progress.streak).toEqual({
+      current: 1,
+      longest: 1,
+      lastReviewDate: TODAY,
+    });
+    expect(lineStatus(result.progress, "l1")).toBe("learning");
+    expect(dueLineIds(REPERTOIRE, result.progress, TODAY)).toEqual([]);
+  });
+
+  it("failing a new line keeps it due today, drops ease and counts a lapse", () => {
+    const result = commitGrade(emptyProgress(), "l1", false, TODAY, "practice");
+    expect(result.card).toMatchObject({
+      ease: 2.3,
+      intervalDays: 0,
+      reps: 0,
+      due: TODAY,
+      lapses: 1,
+    });
+    expect(result.review.passed).toBe(false);
+    expect(dueLineIds(REPERTOIRE, result.progress, TODAY)).toEqual(["l1"]);
+    expect(result.progress.streak.current).toBe(1);
+  });
+
+  it("counts all reviews on the same day once for the streak", () => {
+    let progress = emptyProgress();
+    progress = commitGrade(progress, "l1", true, TODAY).progress;
+    progress = commitGrade(progress, "l2", false, TODAY).progress;
+    expect(progress.reviews).toHaveLength(2);
+    expect(progress.streak).toEqual({ current: 1, longest: 1, lastReviewDate: TODAY });
+    expect(progress.streak.current).toBe(1);
+  });
+
+  it("stops adding new lines once 5 have been introduced today, but not the next day", () => {
+    let progress = emptyProgress();
+    for (const id of ["l1", "l2", "l3", "l4", "l5"]) {
+      progress = commitGrade(progress, id, true, TODAY).progress;
+    }
+    expect(remainingNewAllowance(progress, TODAY)).toBe(0);
+    expect(buildTodayQueue(REPERTOIRE, progress, TODAY)).toEqual([]);
+
+    // Next day: all five passed cards are due and two new lines remain.
+    const tomorrow = commitGrade(progress, "l6", true, TOMORROW).progress;
+    expect(remainingNewAllowance(tomorrow, TOMORROW)).toBe(4);
+    expect(buildTodayQueue(REPERTOIRE, tomorrow, TOMORROW)).toEqual(
+      expect.arrayContaining(["l1", "l2", "l3", "l4", "l5", "l7"]),
+    );
+    expect(buildTodayQueue(REPERTOIRE, tomorrow, TOMORROW)).toHaveLength(6);
+  });
+
+  it("orders due cards most overdue first and ignores cards for unknown lines", () => {
+    const progress = emptyProgress();
+    progress.cards["l1"] = { ...newCard("l1", TODAY), due: TODAY };
+    progress.cards["l2"] = { ...newCard("l2", TODAY), due: "2026-12-17" };
+    progress.cards["l3"] = { ...newCard("l3", TODAY), due: "2026-12-18" };
+    progress.cards["ghost"] = { ...newCard("ghost", TODAY), due: "2026-12-01" };
+    expect(dueLineIds(REPERTOIRE, progress, TODAY)).toEqual(["l2", "l3", "l1"]);
+  });
+
+  it("reports a card at interval 21 as mastered", () => {
+    let progress = emptyProgress();
+    progress = {
+      ...progress,
+      cards: {
+        l1: { lineId: "l1", ease: 2.5, intervalDays: 21, reps: 5, due: TOMORROW, lapses: 0 },
+      },
+    };
+    expect(lineStatus(progress, "l1")).toBe("mastered");
+  });
+});

@@ -1,0 +1,166 @@
+import { isMastered, isDue, newCard, todayISO, grade } from "./srs";
+import { updateStreak } from "./streak";
+import type {
+  Card,
+  ProgressData,
+  Repertoire,
+  ReviewEntry,
+  ReviewMode,
+  Streak,
+} from "./types";
+
+export const NEW_LINES_PER_DAY = 5;
+
+export type LineStatus = "new" | "learning" | "mastered";
+
+export function emptyProgress(): ProgressData {
+  return {
+    cards: {},
+    reviews: [],
+    streak: { current: 0, longest: 0, lastReviewDate: null },
+    introduced: {},
+  };
+}
+
+export function lineStatus(progress: ProgressData, lineId: string): LineStatus {
+  const card = progress.cards[lineId];
+  if (!card) {
+    return "new";
+  }
+  return isMastered(card) ? "mastered" : "learning";
+}
+
+export function knownLineIds(repertoire: Repertoire): Set<string> {
+  return new Set(repertoire.openings.map((opening) => opening.id));
+}
+
+/** Line ids of due cards that still exist in the repertoire, most overdue first. */
+export function dueLineIds(
+  repertoire: Repertoire,
+  progress: ProgressData,
+  today: string,
+): string[] {
+  const known = knownLineIds(repertoire);
+  return Object.values(progress.cards)
+    .filter((card) => known.has(card.lineId) && isDue(card, today))
+    .sort(
+      (a, b) =>
+        a.due.localeCompare(b.due) ||
+        (a.reps - b.reps) ||
+        a.lineId.localeCompare(b.lineId),
+    )
+    .map((card) => card.lineId);
+}
+
+/** How many new lines were first introduced on `today` (all modes). */
+export function introducedTodayCount(progress: ProgressData, today: string): number {
+  return Object.values(progress.introduced).filter((date) => date === today).length;
+}
+
+/** Remaining automatic new-line slots for `today`, never negative. */
+export function remainingNewAllowance(progress: ProgressData, today: string): number {
+  return Math.max(0, NEW_LINES_PER_DAY - introducedTodayCount(progress, today));
+}
+
+/** Lines with no SRS card yet, in repertoire order. */
+export function unintroducedLineIds(
+  repertoire: Repertoire,
+  progress: ProgressData,
+): string[] {
+  return repertoire.openings
+    .filter((opening) => !progress.cards[opening.id])
+    .map((opening) => opening.id);
+}
+
+/**
+ * Today's review queue: every due line first, then unintroduced lines up to the
+ * remaining daily allowance (at most 5 new lines introduced per day by this queue).
+ */
+export function buildTodayQueue(
+  repertoire: Repertoire,
+  progress: ProgressData,
+  today: string,
+): string[] {
+  const due = dueLineIds(repertoire, progress, today);
+  const allowance = remainingNewAllowance(progress, today);
+  const fresh = unintroducedLineIds(repertoire, progress).slice(0, allowance);
+  return [...due, ...fresh];
+}
+
+/**
+ * Finishing Learn mode introduces a line as a new card due today without logging a
+ * graded review. Already-introduced lines are returned unchanged.
+ */
+export function markLineLearned(
+  progress: ProgressData,
+  lineId: string,
+  today: string,
+): ProgressData {
+  if (progress.cards[lineId]) {
+    return progress;
+  }
+  const card = newCard(lineId, today);
+  return {
+    ...progress,
+    cards: { ...progress.cards, [lineId]: card },
+    introduced: {
+      ...progress.introduced,
+      [lineId]: progress.introduced[lineId] ?? today,
+    },
+  };
+}
+
+function newReviewId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export interface GradedResult {
+  progress: ProgressData;
+  card: Card;
+  review: ReviewEntry;
+  streak: Streak;
+  firstIntroduction: boolean;
+}
+
+/**
+ * Grades a line (pass = no mistakes), appends a review log entry, updates the streak
+ * and records the first introduction date. Pure: returns a new ProgressData.
+ */
+export function commitGrade(
+  progress: ProgressData,
+  lineId: string,
+  passed: boolean,
+  today: string,
+  mode: ReviewMode = "session",
+  timestamp: string = new Date().toISOString(),
+): GradedResult {
+  const existing = progress.cards[lineId];
+  const base = existing ?? newCard(lineId, today);
+  const card = grade(base, passed, today);
+  const alreadyIntroduced = progress.introduced[lineId] !== undefined;
+  const firstIntroduction = !existing && !alreadyIntroduced;
+  const introduced = alreadyIntroduced
+    ? progress.introduced
+    : { ...progress.introduced, [lineId]: today };
+  const streak = updateStreak(progress.streak, today);
+  const review: ReviewEntry = {
+    id: newReviewId(),
+    lineId,
+    date: today,
+    passed,
+    mode,
+    timestamp,
+  };
+  const next: ProgressData = {
+    cards: { ...progress.cards, [lineId]: card },
+    reviews: [...progress.reviews, review],
+    streak,
+    introduced,
+  };
+  return { progress: next, card, review, streak, firstIntroduction };
+}
+
+export { newCard, todayISO };
