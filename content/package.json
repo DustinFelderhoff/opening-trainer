@@ -1,0 +1,18 @@
+{
+  "name": "opening-trainer-content",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Content data and generator/validator scripts for Opening Trainer (multi-source CC0 puzzles, engine-gated checkpoints).",
+  "scripts": {
+    "build:puzzles": "node scripts/build-puzzles.mjs",
+    "build:masters": "node scripts/build-masters-puzzles.mjs",
+    "build:plans": "node scripts/build-plans.mjs",
+    "build:packs": "node scripts/build-packs.mjs",
+    "validate": "node scripts/validate.mjs"
+  },
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "stockfish": "^17.1.0"
+  }
+}

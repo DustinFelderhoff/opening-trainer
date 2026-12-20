@@ -2,13 +2,21 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BottomTabs, type Tab } from "./components/BottomTabs";
 import { findLine, repertoire } from "./data";
 import {
+  applyRestDayIfNeeded,
   buildTodayQueue,
   commitGrade,
   emptyProgress,
   markLineLearned,
 } from "./lib/progress";
+import { emptyProfile } from "./lib/profile";
+import { ensurePersisted } from "./lib/persist";
 import { todayISO } from "./lib/srs";
-import { clearProgress, loadProgress, saveProgress } from "./lib/storage";
+import {
+  clearProgress,
+  isNewerDatabaseError,
+  loadProgress,
+  saveProgress,
+} from "./lib/storage";
 import type { Color, ProgressData } from "./lib/types";
 import { DrillScreen } from "./screens/DrillScreen";
 import { LearnScreen } from "./screens/LearnScreen";
@@ -42,19 +50,33 @@ export default function App() {
   });
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
   const [storageError, setStorageError] = useState<string | null>(null);
+  const [blockingStorageError, setBlockingStorageError] = useState<string | null>(null);
 
   useEffect(() => {
+    void ensurePersisted();
     let cancelled = false;
     loadProgress()
       .then((data) => {
         if (cancelled) {
           return;
         }
-        progressRef.current = data;
-        setProgress(data);
+        const adjusted = applyRestDayIfNeeded(data, repertoire, todayISO());
+        progressRef.current = adjusted;
+        setProgress(adjusted);
+        if (adjusted !== data) {
+          void saveProgress(adjusted).catch(() => undefined);
+        }
       })
       .catch((error: unknown) => {
         if (cancelled) {
+          return;
+        }
+        if (isNewerDatabaseError(error)) {
+          setBlockingStorageError(
+            error instanceof Error && error.message
+              ? error.message
+              : "Your saved progress was created by a newer version of Opening Trainer. Update the app to open it.",
+          );
           return;
         }
         const fallback = emptyProgress();
@@ -220,13 +242,35 @@ export default function App() {
   };
 
   const handleReplaceProgress = async (data: ProgressData) => {
-    await saveProgress(data);
-    progressRef.current = data;
-    setProgress(data);
+    // A v1 export carries no profile; keep the username already saved locally.
+    const merged: ProgressData =
+      data.profile === undefined
+        ? {
+            ...data,
+            profile: progressRef.current?.profile ?? emptyProfile(),
+          }
+        : data;
+    await saveProgress(merged);
+    progressRef.current = merged;
+    setProgress(merged);
     setSession(null);
     setLastSummary(null);
     setStorageError(null);
     setView({ kind: "tabs", tab: "today" });
+  };
+
+  const handleSaveUsername = async (username: string | null) => {
+    const current = progressRef.current;
+    if (!current) return;
+    const profile = current.profile ?? emptyProfile();
+    const next: ProgressData = {
+      ...current,
+      profile: { ...profile, username },
+    };
+    await saveProgress(next);
+    progressRef.current = next;
+    setProgress(next);
+    setStorageError(null);
   };
 
   const handleResetProgress = async () => {
@@ -239,6 +283,24 @@ export default function App() {
     setStorageError(null);
     setView({ kind: "tabs", tab: "today" });
   };
+
+  if (blockingStorageError) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-paper px-6">
+        <div role="alert" className="max-w-md rounded-3xl border border-amber/25 bg-amber-soft p-6 text-center">
+          <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">
+            Opening Trainer
+          </p>
+          <h1 className="mt-2 font-display text-2xl font-semibold text-ink">
+            Update the app to open your progress
+          </h1>
+          <p className="mt-3 text-sm leading-relaxed text-ink">
+            {blockingStorageError}
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (!progress) {
     return (
@@ -285,6 +347,7 @@ export default function App() {
           progress={progress}
           onReplaceProgress={handleReplaceProgress}
           onResetProgress={handleResetProgress}
+          onSaveUsername={handleSaveUsername}
         />
       );
     }

@@ -5,14 +5,18 @@ import {
   TrashIcon,
   UploadIcon,
 } from "../components/Icons";
-import { exportJSON, readProgressFile } from "../lib/storage";
+import { exportJSON, progressSummary, readProgressFile } from "../lib/storage";
+import { ensurePersisted, type PersistenceInfo } from "../lib/persist";
+import { normalizeChesscomUsername } from "../lib/profile";
 import { todayISO } from "../lib/srs";
+import { activeStreak, emptyStreakMeta } from "../lib/streak";
 import type { ProgressData } from "../lib/types";
 
 interface SettingsScreenProps {
   progress: ProgressData;
   onReplaceProgress: (data: ProgressData) => Promise<void>;
   onResetProgress: () => Promise<void>;
+  onSaveUsername: (username: string | null) => Promise<void>;
 }
 
 interface Notice {
@@ -25,6 +29,7 @@ export function SettingsScreen({
   progress,
   onReplaceProgress,
   onResetProgress,
+  onSaveUsername,
 }: SettingsScreenProps) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const noticeIdRef = useRef(0);
@@ -37,6 +42,24 @@ export function SettingsScreen({
   const [busy, setBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const noticeRef = useRef<HTMLDivElement | null>(null);
+  const [persistence, setPersistence] = useState<PersistenceInfo | null>(null);
+  const [username, setUsername] = useState(progress.profile?.username ?? "");
+  const [usernameError, setUsernameError] = useState<string | null>(null);
+  const [usernameBusy, setUsernameBusy] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void ensurePersisted().then((info) => {
+      if (active) setPersistence(info);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    setUsername(progress.profile?.username ?? "");
+  }, [progress.profile?.username]);
 
   useEffect(() => {
     if (notice && noticeRef.current) {
@@ -45,6 +68,47 @@ export function SettingsScreen({
   }, [notice]);
 
   const cardCount = Object.keys(progress.cards).length;
+  const activeStreakDays = activeStreak(
+    progress.streak,
+    progress.streakMeta ?? emptyStreakMeta(),
+    todayISO(),
+  );
+  const currentSummary = progressSummary(progress);
+  const importedSummary = pendingImport ? progressSummary(pendingImport) : null;
+
+  const handleSaveUsername = async () => {
+    const raw = username.trim();
+    if (raw === "") {
+      setUsernameError(null);
+      setUsernameBusy(true);
+      try {
+        await onSaveUsername(null);
+        setUsername("");
+        showNotice("ok", "Chess.com username cleared.");
+      } catch {
+        showNotice("error", "Could not save the Chess.com username on this device.");
+      } finally {
+        setUsernameBusy(false);
+      }
+      return;
+    }
+    const normalized = normalizeChesscomUsername(raw);
+    if (!normalized) {
+      setUsernameError("Use 2–30 letters, digits, underscores or hyphens.");
+      return;
+    }
+    setUsernameError(null);
+    setUsernameBusy(true);
+    try {
+      await onSaveUsername(normalized);
+      setUsername(normalized);
+      showNotice("ok", "Chess.com username saved.");
+    } catch {
+      showNotice("error", "Could not save the Chess.com username on this device.");
+    } finally {
+      setUsernameBusy(false);
+    }
+  };
 
   const handleExport = () => {
     try {
@@ -174,11 +238,25 @@ export function SettingsScreen({
           </div>
           <div className="rounded-2xl bg-paper px-3 py-2.5 text-center">
             <p className="font-display text-2xl font-semibold leading-none tabular-nums text-ink">
-              {progress.streak.current}
+              {activeStreakDays}
             </p>
             <p className="mt-1 text-sm font-medium text-ink-soft">day streak</p>
           </div>
         </div>
+
+        <p
+          className="mt-3 rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft"
+          role="status"
+          aria-live="polite"
+        >
+          {persistence === null
+            ? "Checking saved-progress storage protection…"
+            : !persistence.supported
+              ? "Saved progress storage: persistence status is not available in this browser."
+              : persistence.persisted
+                ? "Saved progress storage: Persisted — protected from automatic cleanup."
+                : "Saved progress storage: Not persisted — export a backup regularly."}
+        </p>
 
         <div className="mt-4 space-y-2">
           <button
@@ -211,11 +289,70 @@ export function SettingsScreen({
         </div>
       </section>
 
+      <section className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm">
+        <h2 className="font-display text-xl font-semibold text-ink">
+          Chess.com profile
+        </h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          Your username is saved only on this device with your progress and is used
+          only to download that user&apos;s public games from Chess.com.
+        </p>
+        <div className="mt-4 flex flex-col gap-2 min-[360px]:flex-row">
+          <label className="min-w-0 flex-1">
+            <span className="sr-only">Chess.com username</span>
+            <input
+              type="text"
+              value={username}
+              onChange={(event) => {
+                setUsername(event.target.value);
+                if (usernameError) setUsernameError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  void handleSaveUsername();
+                }
+              }}
+              aria-label="Chess.com username"
+              aria-invalid={usernameError ? true : undefined}
+              aria-describedby={usernameError ? "chesscom-username-error" : undefined}
+              placeholder="Chess.com username"
+              className="min-h-12 w-full rounded-2xl border border-paper-deep bg-paper px-4 text-[15px] text-ink focus:border-amber"
+            />
+          </label>
+          <button
+            type="button"
+            disabled={usernameBusy}
+            onClick={() => void handleSaveUsername()}
+            className="min-h-12 rounded-2xl bg-pine px-5 text-sm font-semibold text-white transition-colors hover:bg-pine-light disabled:opacity-50"
+          >
+            {usernameBusy ? "Saving…" : "Save username"}
+          </button>
+        </div>
+        {usernameError && (
+          <p
+            id="chesscom-username-error"
+            role="alert"
+            className="mt-2 rounded-xl border border-brick/20 bg-brick-soft px-3 py-2 text-sm text-brick"
+          >
+            {usernameError}
+          </p>
+        )}
+        {progress.profile?.chesscom && (
+          <p className="mt-3 text-sm leading-relaxed text-ink-soft">
+            Chess.com snapshot: tactics high{" "}
+            {progress.profile.chesscom.tacticsHigh ?? "—"} → starting band{" "}
+            {progress.profile.chesscom.startingBand}.
+          </p>
+        )}
+      </section>
+
       <section className="rounded-3xl border border-brick/15 bg-card p-5 shadow-sm">
         <h2 className="font-display text-xl font-semibold text-ink">Reset progress</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Deletes every card, review log entry, streak and introduction date stored on
-          this device. Export a backup first if you might want it back.
+          Deletes every card, review log entry, streak, reward, saved Chess.com
+          username and introduction date stored on this device. Export a backup first
+          if you might want it back.
         </p>
         <button
           type="button"
@@ -305,10 +442,16 @@ export function SettingsScreen({
         open={pendingImport !== null}
         title="Replace progress on this device?"
         body={
-          pendingImport
-            ? `The selected file contains ${Object.keys(pendingImport.cards).length} cards and ${
-                pendingImport.reviews.length
-              } reviews. Importing replaces the cards, review log, streak and introduction dates currently stored here.`
+          pendingImport && importedSummary
+            ? `The selected file contains ${importedSummary.cards} cards and ${
+                importedSummary.reviews
+              } reviews (last activity ${
+                importedSummary.lastActivity ?? "none"
+              }). Current progress has ${currentSummary.cards} cards and ${
+                currentSummary.reviews
+              } reviews (last activity ${
+                currentSummary.lastActivity ?? "none"
+              }). Importing replaces the cards, review log, streak, rewards and introduction dates currently stored here.`
             : ""
         }
         confirmLabel="Import progress"
@@ -326,7 +469,7 @@ export function SettingsScreen({
       <ConfirmDialog
         open={resetDialogOpen}
         title="Reset all progress?"
-        body="This permanently deletes every card, review log entry, streak and introduction date on this device. This cannot be undone."
+        body="This permanently deletes every card, review log entry, streak, reward, saved Chess.com username and introduction date on this device. This cannot be undone."
         confirmLabel="Reset progress"
         tone="danger"
         busy={busy}

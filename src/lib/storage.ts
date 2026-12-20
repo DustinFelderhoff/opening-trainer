@@ -1,5 +1,15 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
+import {
+  decodeCompactJson,
+  encodeAttemptRolling,
+  encodeCompactJson,
+  encodeMistakeRolling,
+  encodeReviewRolling,
+} from "./codec";
+import { emptyProfile, readProfile } from "./profile";
+import { emptyRewards, readRewards } from "./rewards";
 import { isIsoDate, MIN_EASE } from "./srs";
+import { emptyStreakMeta, readStreakMeta } from "./streak";
 import type {
   Card,
   ProgressData,
@@ -9,9 +19,21 @@ import type {
 } from "./types";
 
 const DB_NAME = "opening-trainer";
-const DB_VERSION = 1;
+export const DB_VERSION = 2;
 const APP_ID = "opening-trainer";
-const EXPORT_VERSION = 1;
+export const EXPORT_VERSION = 2;
+export const SUPPORTED_IMPORT_VERSIONS = [1, 2] as const;
+
+export const NEWER_DATABASE_MESSAGE =
+  "Your saved progress was created by a newer version of Opening Trainer. Update the app to open it. Your saved progress was not changed.";
+
+export function isNewerDatabaseError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error.message === NEWER_DATABASE_MESSAGE ||
+      (error.name === "VersionError" && /newer version|version/i.test(error.message)))
+  );
+}
 
 type MetaRecord = { key: string; value: unknown };
 
@@ -23,27 +45,71 @@ interface TrainerDB extends DBSchema {
 
 let dbPromise: Promise<IDBPDatabase<TrainerDB>> | null = null;
 
+export interface UpgradeDbLike {
+  objectStoreNames: { contains(name: string): boolean };
+  createObjectStore(name: string, options?: { keyPath?: string }): unknown;
+}
+
+export interface UpgradeTxLike {
+  objectStore(name: string): {
+    put(value: MetaRecord): unknown;
+  };
+}
+
+/**
+ * IndexedDB schema migration path. v1 -> v2 is additive: cards, reviews and
+ * existing meta records are left untouched while a schema marker is written.
+ */
+export function upgradeTrainerDatabase(
+  db: UpgradeDbLike,
+  oldVersion: number,
+  transaction?: UpgradeTxLike,
+): void {
+  if (!db.objectStoreNames.contains("cards")) {
+    db.createObjectStore("cards", { keyPath: "lineId" });
+  }
+  if (!db.objectStoreNames.contains("reviews")) {
+    db.createObjectStore("reviews", { keyPath: "id" });
+  }
+  if (!db.objectStoreNames.contains("meta")) {
+    db.createObjectStore("meta", { keyPath: "key" });
+  }
+  if (oldVersion >= 1 && oldVersion < 2 && transaction) {
+    void transaction.objectStore("meta").put({ key: "schemaVersion", value: 2 });
+  }
+}
+
 function getDB(): Promise<IDBPDatabase<TrainerDB>> {
   if (typeof indexedDB === "undefined") {
     return Promise.reject(new Error("IndexedDB is not available in this browser."));
   }
   if (!dbPromise) {
-    dbPromise = openDB<TrainerDB>(DB_NAME, DB_VERSION, {
-      upgrade(db) {
-        if (!db.objectStoreNames.contains("cards")) {
-          db.createObjectStore("cards", { keyPath: "lineId" });
-        }
-        if (!db.objectStoreNames.contains("reviews")) {
-          db.createObjectStore("reviews", { keyPath: "id" });
-        }
-        if (!db.objectStoreNames.contains("meta")) {
-          db.createObjectStore("meta", { keyPath: "key" });
-        }
+    const request = openDB<TrainerDB>(DB_NAME, DB_VERSION, {
+      upgrade(db, oldVersion, _newVersion, transaction) {
+        upgradeTrainerDatabase(db, oldVersion, transaction);
       },
       blocked() {
         console.warn("Opening Trainer database upgrade is blocked by another tab.");
       },
+    }).catch((error: unknown) => {
+      dbPromise = null;
+      if (
+        error instanceof DOMException &&
+        (error.name === "VersionError" ||
+          /requested version|newer version/i.test(error.message))
+      ) {
+        const wrapped = new Error(NEWER_DATABASE_MESSAGE);
+        wrapped.name = "VersionError";
+        throw wrapped;
+      }
+      if (error instanceof Error && error.name === "VersionError") {
+        const wrapped = new Error(NEWER_DATABASE_MESSAGE);
+        wrapped.name = "VersionError";
+        throw wrapped;
+      }
+      throw error;
     });
+    dbPromise = request;
   }
   return dbPromise;
 }
@@ -87,7 +153,7 @@ function isIsoDateString(value: unknown): value is string {
   return typeof value === "string" && isIsoDate(value);
 }
 
-/** Loads cards, the review log, streak and introduction dates from IndexedDB. */
+/** Loads cards, the review log, streak, introduction dates, rewards and profile. */
 export async function loadProgress(): Promise<ProgressData> {
   const db = await getDB();
   const tx = db.transaction(["cards", "reviews", "meta"], "readonly");
@@ -95,11 +161,28 @@ export async function loadProgress(): Promise<ProgressData> {
   const reviewsRequest = tx.objectStore("reviews").getAll();
   const streakRequest = tx.objectStore("meta").get("streak");
   const introducedRequest = tx.objectStore("meta").get("introduced");
-  const [cardRows, reviewRows, streakRow, introducedRow] = await Promise.all([
+  const rewardsRequest = tx.objectStore("meta").get("rewards");
+  const rewardsCompactRequest = tx.objectStore("meta").get("rewardsCompacted");
+  const profileRequest = tx.objectStore("meta").get("profile");
+  const streakMetaRequest = tx.objectStore("meta").get("streakMeta");
+  const [
+    cardRows,
+    reviewRows,
+    streakRow,
+    introducedRow,
+    rewardsRow,
+    rewardsCompactRow,
+    profileRow,
+    streakMetaRow,
+  ] = await Promise.all([
     cardsRequest,
     reviewsRequest,
     streakRequest,
     introducedRequest,
+    rewardsRequest,
+    rewardsCompactRequest,
+    profileRequest,
+    streakMetaRequest,
   ]);
   await tx.done;
 
@@ -112,17 +195,30 @@ export async function loadProgress(): Promise<ProgressData> {
       ? a.id.localeCompare(b.id)
       : a.timestamp.localeCompare(b.timestamp),
   );
+  let rewardsValue: unknown = rewardsRow?.value;
+  if (rewardsValue === undefined && rewardsCompactRow?.value instanceof Uint8Array) {
+    try {
+      rewardsValue = decodeCompactJson(rewardsCompactRow.value);
+    } catch {
+      rewardsValue = undefined;
+    }
+  }
   return {
     cards,
     reviews,
     streak: readStreak(streakRow?.value),
     introduced: readIntroduced(introducedRow?.value),
+    rewards: readRewards(rewardsValue),
+    profile: readProfile(profileRow?.value),
+    streakMeta: readStreakMeta(streakMetaRow?.value),
   };
 }
 
 /** Replaces the persisted snapshot in IndexedDB with `data`. */
 export async function saveProgress(data: ProgressData): Promise<void> {
   const db = await getDB();
+  const existingAttempt = await db.get("meta", "attemptLog");
+  const existingMistake = await db.get("meta", "mistakeLog");
   const tx = db.transaction(["cards", "reviews", "meta"], "readwrite");
   const cardsStore = tx.objectStore("cards");
   const reviewsStore = tx.objectStore("reviews");
@@ -132,7 +228,6 @@ export async function saveProgress(data: ProgressData): Promise<void> {
   const requests: Array<Promise<unknown>> = [
     cardsStore.clear(),
     reviewsStore.clear(),
-    metaStore.clear(),
   ];
   for (const card of Object.values(data.cards)) {
     requests.push(cardsStore.put(card));
@@ -140,9 +235,25 @@ export async function saveProgress(data: ProgressData): Promise<void> {
   for (const review of data.reviews) {
     requests.push(reviewsStore.put(review));
   }
+  const rewards = data.rewards ?? emptyRewards();
+  const profile = data.profile ?? emptyProfile();
+  const streakMeta = data.streakMeta ?? emptyStreakMeta();
   requests.push(
     metaStore.put({ key: "streak", value: data.streak }),
     metaStore.put({ key: "introduced", value: data.introduced }),
+    metaStore.put({ key: "rewards", value: rewards }),
+    metaStore.put({ key: "profile", value: profile }),
+    metaStore.put({ key: "streakMeta", value: streakMeta }),
+    metaStore.put({ key: "reviewsRolling", value: encodeReviewRolling(data.reviews) }),
+    metaStore.put({ key: "rewardsCompacted", value: encodeCompactJson(rewards) }),
+    metaStore.put({
+      key: "attemptLog",
+      value: existingAttempt?.value ?? encodeAttemptRolling([]),
+    }),
+    metaStore.put({
+      key: "mistakeLog",
+      value: existingMistake?.value ?? encodeMistakeRolling([]),
+    }),
   );
   await Promise.all(requests);
   await tx.done;
@@ -160,18 +271,50 @@ export async function clearProgress(): Promise<void> {
   await tx.done;
 }
 
-/** Serialises progress for moving between phone and PC. */
+/** Serialises progress for moving between phone and PC (export format v2). */
 export function exportJSON(data: ProgressData, now: Date = new Date()): string {
   return JSON.stringify(
     {
       app: APP_ID,
       version: EXPORT_VERSION,
       exportedAt: now.toISOString(),
-      progress: data,
+      progress: {
+        cards: data.cards,
+        reviews: data.reviews,
+        streak: data.streak,
+        introduced: data.introduced,
+        rewards: data.rewards ?? emptyRewards(),
+        profile: data.profile ?? emptyProfile(),
+        streakMeta: data.streakMeta ?? emptyStreakMeta(),
+      },
     },
     null,
     2,
   );
+}
+
+export interface ProgressSummary {
+  cards: number;
+  reviews: number;
+  lastActivity: string | null;
+}
+
+/** Counts and last activity date used by the import confirmation. */
+export function progressSummary(data: ProgressData): ProgressSummary {
+  let lastActivity: string | null = null;
+  const consider = (date: string | null | undefined) => {
+    if (date && isIsoDate(date) && (!lastActivity || date > lastActivity)) {
+      lastActivity = date;
+    }
+  };
+  consider(data.streak.lastReviewDate);
+  for (const review of data.reviews) consider(review.date);
+  for (const date of Object.values(data.introduced)) consider(date);
+  return {
+    cards: Object.keys(data.cards).length,
+    reviews: data.reviews.length,
+    lastActivity,
+  };
 }
 
 function parseCard(lineId: string, value: unknown): Card {
@@ -317,7 +460,8 @@ export async function readProgressFile(file: {
 
 /**
  * Parses and validates an export produced by `exportJSON`.
- * Throws an Error with a user-readable message when the file cannot be imported.
+ * Accepts export format v1 (rewards default to empty, profile omitted so the
+ * local profile is preserved on replace) and v2. Future versions are rejected.
  */
 export function importJSON(json: string): ProgressData {
   let parsed: unknown;
@@ -332,8 +476,9 @@ export function importJSON(json: string): ProgressData {
   if (parsed.app !== APP_ID) {
     failImport(`that file is not an Opening Trainer progress export.`);
   }
-  if (parsed.version !== EXPORT_VERSION) {
-    failImport(`Unsupported progress export version: ${String(parsed.version)}.`);
+  const version = parsed.version;
+  if (version !== 1 && version !== 2) {
+    failImport(`unsupported progress export version: ${String(version)}.`);
   }
   const raw = parsed.progress;
   if (!isRecord(raw)) {
@@ -370,5 +515,17 @@ export function importJSON(json: string): ProgressData {
       introduced = { ...introduced, [lineId]: date };
     }
   }
-  return { cards, reviews, streak, introduced };
+  const base: ProgressData = {
+    cards,
+    reviews,
+    streak,
+    introduced,
+    rewards: version === 1 ? emptyRewards() : readRewards(raw.rewards),
+    streakMeta:
+      version === 2 ? readStreakMeta(raw.streakMeta) : readStreakMeta(undefined),
+  };
+  if (version === 2) {
+    base.profile = readProfile(raw.profile);
+  }
+  return base;
 }

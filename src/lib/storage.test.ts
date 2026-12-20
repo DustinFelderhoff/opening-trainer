@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { exportJSON, importJSON, readProgressFile } from "./storage";
+import {
+  exportJSON,
+  importJSON,
+  NEWER_DATABASE_MESSAGE,
+  progressSummary,
+  readProgressFile,
+  upgradeTrainerDatabase,
+} from "./storage";
+import { emptyProfile } from "./profile";
+import { emptyRewards } from "./rewards";
+import { emptyStreakMeta } from "./streak";
 import type { ProgressData } from "./types";
 
 const DATA: ProgressData = {
@@ -27,17 +37,85 @@ const DATA: ProgressData = {
   introduced: { l1: "2026-12-18" },
 };
 
+const DATA_WITH_DEFAULTS: ProgressData = {
+  ...DATA,
+  rewards: emptyRewards(),
+  profile: emptyProfile(),
+  streakMeta: emptyStreakMeta(),
+};
+
 describe("progress export/import", () => {
-  it("round-trips a progress snapshot through JSON", () => {
+  it("round-trips a progress snapshot through JSON as version 2", () => {
     const json = exportJSON(DATA, new Date("2026-12-19T10:00:00.000Z"));
     const envelope = JSON.parse(json) as Record<string, unknown>;
     expect(envelope.app).toBe("opening-trainer");
-    expect(envelope.version).toBe(1);
+    expect(envelope.version).toBe(2);
     expect(envelope.exportedAt).toBe("2026-12-19T10:00:00.000Z");
-    expect(importJSON(json)).toEqual(DATA);
+    const progress = envelope.progress as Record<string, unknown>;
+    expect(progress.rewards).toEqual(emptyRewards());
+    expect(progress.profile).toEqual(emptyProfile());
+    expect(progress.streakMeta).toEqual(emptyStreakMeta());
+    expect(importJSON(json)).toEqual(DATA_WITH_DEFAULTS);
   });
 
-  it("rejects non-JSON, foreign files and unsupported versions", () => {
+  it("imports v1 exports with empty rewards and streak meta but preserves legacy fields", () => {
+    const v1 = JSON.stringify({
+      app: "opening-trainer",
+      version: 1,
+      exportedAt: "2026-12-19T10:00:00.000Z",
+      progress: DATA,
+    });
+    const imported = importJSON(v1);
+    expect(imported).toEqual({
+      ...DATA,
+      rewards: emptyRewards(),
+      streakMeta: emptyStreakMeta(),
+    });
+    expect(imported.profile).toBeUndefined();
+  });
+
+  it("sanitises invalid rewards/profile/streakMeta in v2 imports without failing", () => {
+    const v2 = JSON.stringify({
+      app: "opening-trainer",
+      version: 2,
+      exportedAt: "2026-12-19T10:00:00.000Z",
+      progress: {
+        ...DATA,
+        rewards: { version: 1, xp: -5, xpBySource: { review: "bad" }, badges: { nope: "x" } },
+        profile: { username: "Bad Name!", chesscom: { foo: 1 } },
+        streakMeta: { version: 1, graceTokens: 99, frozenDates: ["bad", "2026-12-18"] },
+      },
+    });
+    const imported = importJSON(v2);
+    expect(imported.rewards?.xp).toBe(0);
+    expect(imported.rewards?.bestInterval).toEqual({});
+    expect(imported.profile?.username).toBeNull();
+    expect(imported.profile?.chesscom).toBeNull();
+    expect(imported.streakMeta).toEqual({
+      version: 1,
+      graceTokens: 2,
+      lastGraceWeek: null,
+      frozenDates: ["2026-12-18"],
+      autoRestDates: [],
+    });
+    expect(imported.cards).toEqual(DATA.cards);
+    expect(imported.streak).toEqual(DATA.streak);
+  });
+
+  it("reports counts and last activity for import confirmation", () => {
+    expect(progressSummary(DATA)).toEqual({
+      cards: 1,
+      reviews: 1,
+      lastActivity: "2026-12-19",
+    });
+    expect(progressSummary({ ...DATA, reviews: [], introduced: {}, streak: { current: 0, longest: 0, lastReviewDate: null } })).toEqual({
+      cards: 1,
+      reviews: 0,
+      lastActivity: null,
+    });
+  });
+
+  it("rejects non-JSON, foreign files, future versions and unsupported versions", () => {
     expect(() => importJSON("{not json")).toThrow(/not valid JSON/i);
     expect(() => importJSON(JSON.stringify({ app: "something-else" }))).toThrow(
       /not an Opening Trainer/i,
@@ -45,6 +123,9 @@ describe("progress export/import", () => {
     expect(() =>
       importJSON(JSON.stringify({ app: "opening-trainer", version: 99, progress: DATA })),
     ).toThrow(/unsupported/i);
+    expect(() =>
+      importJSON(JSON.stringify({ app: "opening-trainer", version: 3, progress: DATA })),
+    ).toThrow(/Import failed:.*unsupported.*progress was not changed/i);
     expect(() =>
       importJSON(JSON.stringify({ app: "opening-trainer", version: 1 })),
     ).toThrow(/missing/i);
@@ -113,7 +194,7 @@ describe("progress export/import", () => {
   it("returns parsed progress for a valid export file", async () => {
     const json = exportJSON(DATA, new Date("2026-12-19T10:00:00.000Z"));
     const result = await readProgressFile({ text: async () => json });
-    expect(result).toEqual({ ok: true, data: DATA });
+    expect(result).toEqual({ ok: true, data: DATA_WITH_DEFAULTS });
   });
 
   it("reports a readable error when the file cannot be read", async () => {
@@ -153,6 +234,47 @@ describe("progress export/import", () => {
         expect(result.message).toMatch(/Your progress was not changed\.$/);
       }
     }
+  });
+
+  it("migrates the v1 database additively without touching existing stores/records", () => {
+    const existing = new Set(["cards", "reviews", "meta"]);
+    const created: string[] = [];
+    const puts: Array<{ store: string; value: unknown }> = [];
+    const db = {
+      objectStoreNames: { contains: (name: string) => existing.has(name) },
+      createObjectStore: (name: string) => {
+        created.push(name);
+        return {};
+      },
+    };
+    const tx = {
+      objectStore: (name: string) => ({
+        put: (value: unknown) => {
+          puts.push({ store: name, value });
+          return value;
+        },
+      }),
+    };
+    upgradeTrainerDatabase(db, 1, tx);
+    expect(created).toEqual([]);
+    expect(puts).toEqual([{ store: "meta", value: { key: "schemaVersion", value: 2 } }]);
+
+    const freshCreated: string[] = [];
+    upgradeTrainerDatabase(
+      {
+        objectStoreNames: { contains: () => false },
+        createObjectStore: (name: string) => {
+          freshCreated.push(name);
+          return {};
+        },
+      },
+      0,
+      tx,
+    );
+    expect(freshCreated).toEqual(["cards", "reviews", "meta"]);
+    expect(puts).toHaveLength(1);
+    expect(NEWER_DATABASE_MESSAGE).toMatch(/newer version/i);
+    expect(NEWER_DATABASE_MESSAGE).toMatch(/not changed/i);
   });
 
   it("rejects malformed cards, review logs and streaks", () => {

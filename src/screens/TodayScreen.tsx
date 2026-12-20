@@ -7,7 +7,7 @@ import {
   remainingNewAllowance,
   unintroducedLineIds,
 } from "../lib/progress";
-import { activeStreak } from "../lib/streak";
+import { activeStreak, emptyStreakMeta, streakStatus } from "../lib/streak";
 import type { ProgressData, Repertoire } from "../lib/types";
 import { PlayIcon } from "../components/Icons";
 
@@ -51,18 +51,26 @@ export function TodayScreen({
   const newPlanned = Math.min(remainingNew, unintroducedCount);
   const queueLength = dueCount + newPlanned;
   const introducedToday = introducedTodayCount(progress, today);
-  const streakDays = activeStreak(progress.streak, today);
+  const streakMeta = progress.streakMeta ?? emptyStreakMeta();
+  const status = streakStatus(progress.streak, streakMeta, today);
+  const streakDays = activeStreak(progress.streak, streakMeta, today);
+  const isRestToday = streakMeta.autoRestDates.includes(today);
 
   const statuses = repertoire.openings.map((opening) => lineStatus(progress, opening.id));
   const totalLines = repertoire.openings.length;
   const masteredCount = statuses.filter((status) => status === "mastered").length;
 
-  const streakHeadline =
-    streakDays === 0
-      ? "Complete one line today to start a streak."
-      : streakDays === 1
-        ? "One day in. One review today keeps it going."
-        : "Keep the habit alive with one review today.";
+  const streakHeadline = isRestToday
+    ? "Nothing is due today — rest day, your streak is safe."
+    : status.state === "grace"
+      ? `Grace day used — ${status.graceRemaining} grace ${
+          status.graceRemaining === 1 ? "day" : "days"
+        } left. Do one item from Today to keep your ${streakDays}-day streak.`
+      : status.state === "none" || status.state === "broken"
+        ? "Clear one due item from Today to start a streak."
+        : streakDays === 1
+          ? "One day in. One due item from Today keeps it going."
+          : "Keep the habit alive with one due item from Today.";
 
   return (
     <div className="space-y-5">

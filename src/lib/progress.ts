@@ -1,5 +1,11 @@
+import { emptyProfile } from "./profile";
+import { emptyRewards } from "./rewards";
 import { isMastered, isDue, newCard, todayISO, grade } from "./srs";
-import { updateStreak } from "./streak";
+import {
+  emptyStreakMeta,
+  recordKeptDay,
+  recordRestDayIfEmpty,
+} from "./streak";
 import type {
   Card,
   ProgressData,
@@ -19,6 +25,9 @@ export function emptyProgress(): ProgressData {
     reviews: [],
     streak: { current: 0, longest: 0, lastReviewDate: null },
     introduced: {},
+    rewards: emptyRewards(),
+    profile: emptyProfile(),
+    streakMeta: emptyStreakMeta(),
   };
 }
 
@@ -145,7 +154,15 @@ export function commitGrade(
   const introduced = alreadyIntroduced
     ? progress.introduced
     : { ...progress.introduced, [lineId]: today };
-  const streak = updateStreak(progress.streak, today);
+  // A Day is kept only by a graded Today-queue attempt on a due/new item; solo
+  // practice and non-due re-drills never touch the streak or grace bookkeeping.
+  const dueBeforeAttempt = existing ? existing.due <= today : true;
+  const qualifiesForStreak = mode === "session" && dueBeforeAttempt;
+  const meta = progress.streakMeta ?? emptyStreakMeta();
+  const streakResult = qualifiesForStreak
+    ? recordKeptDay(progress.streak, meta, today)
+    : { streak: progress.streak, meta };
+  const streak = streakResult.streak;
   const review: ReviewEntry = {
     id: newReviewId(),
     lineId,
@@ -155,12 +172,29 @@ export function commitGrade(
     timestamp,
   };
   const next: ProgressData = {
+    ...progress,
     cards: { ...progress.cards, [lineId]: card },
     reviews: [...progress.reviews, review],
     streak,
     introduced,
+    streakMeta: streakResult.meta,
   };
   return { progress: next, card, review, streak, firstIntroduction };
+}
+
+/** Applies a Rest Day when the Today queue is empty for `repertoire` on `today`. */
+export function applyRestDayIfNeeded(
+  progress: ProgressData,
+  repertoire: Repertoire,
+  today: string,
+): ProgressData {
+  const meta = progress.streakMeta ?? emptyStreakMeta();
+  const queueIsEmpty = buildTodayQueue(repertoire, progress, today).length === 0;
+  const result = recordRestDayIfEmpty(progress.streak, meta, today, queueIsEmpty);
+  if (result.streak === progress.streak && result.meta === meta) {
+    return progress;
+  }
+  return { ...progress, streak: result.streak, streakMeta: result.meta };
 }
 
 export { newCard, todayISO };

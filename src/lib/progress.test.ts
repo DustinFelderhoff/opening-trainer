@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyRestDayIfNeeded,
   buildTodayQueue,
   commitGrade,
   dueLineIds,
@@ -12,6 +13,7 @@ import {
   unintroducedLineIds,
 } from "./progress";
 import { newCard } from "./srs";
+import { emptyStreakMeta, streakStatus } from "./streak";
 import type { OpeningLine, ProgressData, Repertoire } from "./types";
 
 const TODAY = "2026-12-19";
@@ -116,7 +118,7 @@ describe("progress status and daily plan", () => {
     expect(dueLineIds(REPERTOIRE, result.progress, TODAY)).toEqual([]);
   });
 
-  it("failing a new line keeps it due today, drops ease and counts a lapse", () => {
+  it("failing a new line in practice keeps it due today without keeping the streak", () => {
     const result = commitGrade(emptyProgress(), "l1", false, TODAY, "practice");
     expect(result.card).toMatchObject({
       ease: 2.3,
@@ -127,7 +129,49 @@ describe("progress status and daily plan", () => {
     });
     expect(result.review.passed).toBe(false);
     expect(dueLineIds(REPERTOIRE, result.progress, TODAY)).toEqual(["l1"]);
-    expect(result.progress.streak.current).toBe(1);
+    // Solo practice never qualifies as a kept day.
+    expect(result.progress.streak.current).toBe(0);
+    expect(result.progress.streakMeta).toEqual(emptyStreakMeta());
+    expect(streakStatus(result.progress.streak, result.progress.streakMeta ?? emptyStreakMeta(), TODAY).state).toBe("none");
+  });
+
+  it("a failing due Today review still keeps the day; practice then Today keeps once", () => {
+    const practice = commitGrade(emptyProgress(), "l1", false, TODAY, "practice");
+    expect(practice.progress.streak.current).toBe(0);
+    const session = commitGrade(practice.progress, "l1", false, TODAY, "session");
+    expect(session.progress.streak).toEqual({
+      current: 1,
+      longest: 1,
+      lastReviewDate: TODAY,
+    });
+    expect(session.progress.streakMeta?.frozenDates).toEqual([]);
+  });
+
+  it("non-due session re-drills do not keep a day", () => {
+    const base = emptyProgress();
+    base.cards.l1 = { ...newCard("l1", TODAY), due: TOMORROW };
+    expect(applyRestDayIfNeeded(base, REPERTOIRE, TODAY)).toBe(base);
+    const graded = commitGrade(base, "l1", true, TODAY, "session");
+    expect(graded.progress.streak.current).toBe(0);
+  });
+
+  it("records a Rest Day when the Today queue is empty and a run exists", () => {
+    const base = emptyProgress();
+    base.streak = { current: 3, longest: 5, lastReviewDate: "2026-12-18" };
+    for (const opening of REPERTOIRE.openings) {
+      base.cards[opening.id] = { ...newCard(opening.id, TODAY), due: TOMORROW };
+      base.introduced[opening.id] = "2026-12-18";
+    }
+    const adjusted = applyRestDayIfNeeded(base, REPERTOIRE, TODAY);
+    expect(adjusted.streak).toEqual({
+      current: 3,
+      longest: 5,
+      lastReviewDate: TODAY,
+    });
+    expect(adjusted.streakMeta?.autoRestDates).toEqual([TODAY]);
+    expect(adjusted.streakMeta?.graceTokens).toBe(2);
+    // A non-empty queue does not create a Rest Day.
+    expect(applyRestDayIfNeeded(emptyProgress(), REPERTOIRE, TODAY)).toEqual(emptyProgress());
   });
 
   it("counts all reviews on the same day once for the streak", () => {
