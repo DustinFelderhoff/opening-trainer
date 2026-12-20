@@ -1,16 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BottomTabs, type Tab } from "./components/BottomTabs";
 import { findLine, repertoire } from "./data";
+import type { DecodedPuzzlePack, PuzzleRecord } from "./lib/codec";
 import {
   applyRestDayIfNeeded,
   buildTodayQueue,
   commitGrade,
+  commitPotdAttempt,
+  commitPuzzleAttempt,
   emptyProgress,
   markLineLearned,
 } from "./lib/progress";
 import { emptyProfile } from "./lib/profile";
 import { ensurePersisted } from "./lib/persist";
+import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "./lib/puzzle";
+import { loadCorePack } from "./lib/puzzleContent";
+import { ensurePuzzleOfDay, emptyRewards } from "./lib/rewards";
 import { todayISO } from "./lib/srs";
+import type { BandId, PuzzleFocus, PuzzleSourceId } from "./lib/types";
 import {
   clearProgress,
   isNewerDatabaseError,
@@ -21,6 +28,7 @@ import type { Color, ProgressData } from "./lib/types";
 import { DrillScreen } from "./screens/DrillScreen";
 import { LearnScreen } from "./screens/LearnScreen";
 import { OpeningsScreen } from "./screens/OpeningsScreen";
+import { PuzzlesScreen } from "./screens/PuzzlesScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { TodayScreen, type SessionSummary } from "./screens/TodayScreen";
 
@@ -52,6 +60,48 @@ export default function App() {
   const [badgeAnnouncements, setBadgeAnnouncements] = useState<string[]>([]);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [blockingStorageError, setBlockingStorageError] = useState<string | null>(null);
+  const [corePack, setCorePack] = useState<DecodedPuzzlePack | null>(null);
+  const [coreError, setCoreError] = useState<string | null>(null);
+  const [coreRetryNonce, setCoreRetryNonce] = useState(0);
+  const [autoStartPuzzleSet, setAutoStartPuzzleSet] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setCoreError(null);
+    loadCorePack()
+      .then((pack) => {
+        if (!cancelled) setCorePack(pack);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setCoreError(
+            error instanceof Error && error.message
+              ? error.message
+              : "Couldn't load the puzzle core pack. Check your connection and try again.",
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [coreRetryNonce]);
+
+  useEffect(() => {
+    if (!corePack || !progress) return;
+    const today = todayISO();
+    if (progress.rewards?.potdLog?.[today]) return;
+    const current = progressRef.current;
+    if (!current) return;
+    const baseRewards = current.rewards ?? emptyRewards();
+    if (baseRewards.potdLog[today]) return;
+    const ensured = ensurePuzzleOfDay(baseRewards, current.profile, corePack, today);
+    const next: ProgressData = { ...current, rewards: ensured.rewards };
+    void saveProgress(next).catch(() => {
+      setStorageError(
+        "Could not save progress on this device. Export a backup from Settings before closing the app.",
+      );
+    });
+  }, [corePack, progress]);
 
   useEffect(() => {
     void ensurePersisted();
@@ -287,6 +337,100 @@ export default function App() {
     setView({ kind: "tabs", tab: "today" });
   };
 
+  const lineIdsByColor = {
+    white: repertoire.openings
+      .filter((opening) => opening.color === "white")
+      .map((opening) => opening.id),
+    black: repertoire.openings
+      .filter((opening) => opening.color === "black")
+      .map((opening) => opening.id),
+  };
+
+  const handlePuzzleAttempt = (
+    puzzle: PuzzleRecord,
+    payload: PuzzleAttemptPayload,
+    isPotd: boolean,
+    potdDate?: string,
+  ): PuzzleAttemptReward => {
+    const current = progressRef.current;
+    if (!current) return { xpGained: 0, unlockedBadgeIds: [] };
+    const today = todayISO();
+    const source: PuzzleSourceId = puzzle.id.startsWith("lx-")
+      ? "lichess-open-masters"
+      : "lichess-puzzle-db";
+    const band = (
+      ["800-999", "1000-1199", "1200-1399", "1400-1599", "1600-1800"].includes(
+        puzzle.band,
+      )
+        ? puzzle.band
+        : "800-999"
+    ) as BandId;
+    const focus = (
+      ["london", "caro-kann", "middlegame-tactics", "own-game"].includes(
+        puzzle.focus,
+      )
+        ? puzzle.focus
+        : "middlegame-tactics"
+    ) as PuzzleFocus;
+    let result;
+    let potdBonus = false;
+    if (isPotd) {
+      const date = potdDate ?? today;
+      const potdKey = `potd:${date}`;
+      const hadPotd = Boolean(current.rewards?.granted[potdKey]);
+      result = commitPotdAttempt(
+        current,
+        {
+          puzzleId: puzzle.id,
+          source: source === "lichess-open-masters"
+            ? "lichess-open-masters"
+            : "lichess-puzzle-db",
+          band,
+          rating: puzzle.rating,
+          focus,
+          date,
+          solved: payload.solved,
+          firstTrySolved: payload.firstTrySolved,
+          attempts: payload.attempts,
+        },
+        today,
+        lineIdsByColor,
+      );
+      potdBonus = !hadPotd && Boolean(result.progress.rewards?.granted[potdKey]);
+    } else {
+      result = commitPuzzleAttempt(
+        current,
+        {
+          puzzleId: puzzle.id,
+          source,
+          rating: puzzle.rating,
+          band,
+          focus,
+          date: today,
+          solved: payload.solved,
+          firstTrySolved: payload.firstTrySolved,
+          attempts: payload.attempts,
+        },
+        today,
+        lineIdsByColor,
+      );
+    }
+    progressRef.current = result.progress;
+    setProgress(result.progress);
+    persist(result.progress);
+    if (result.unlockedBadgeIds.length > 0) {
+      setBadgeAnnouncements((previous) => [
+        ...previous,
+        ...result.unlockedBadgeIds.filter((id) => !previous.includes(id)),
+      ]);
+    }
+    return {
+      xpGained: result.xpGained,
+      unlockedBadgeIds: result.unlockedBadgeIds,
+      potdBonus,
+    };
+  };
+
   const handleSaveUsername = async (username: string | null) => {
     const current = progressRef.current;
     if (!current) return;
@@ -358,6 +502,14 @@ export default function App() {
           lastSummary={lastSummary}
           badgeAnnouncements={badgeAnnouncements}
           onOpenRewards={() => setView({ kind: "tabs", tab: "settings" })}
+          corePack={corePack}
+          coreError={coreError}
+          onRetryCore={() => setCoreRetryNonce((n) => n + 1)}
+          onPuzzleAttempt={handlePuzzleAttempt}
+          onStartPuzzleSet={() => {
+            setAutoStartPuzzleSet(true);
+            setView({ kind: "tabs", tab: "puzzles" });
+          }}
           onStartReview={handleStartReview}
         />
       );
@@ -369,6 +521,18 @@ export default function App() {
           onToggleGroup={handleToggleGroup}
           onLearn={handleLearn}
           onDrill={handleDrillFromOpenings}
+        />
+      );
+    } else if (view.tab === "puzzles") {
+      content = (
+        <PuzzlesScreen
+          progress={progress}
+          corePack={corePack}
+          coreError={coreError}
+          onRetryCore={() => setCoreRetryNonce((n) => n + 1)}
+          onPuzzleAttempt={handlePuzzleAttempt}
+          autoStartSet={autoStartPuzzleSet}
+          onAutoStartHandled={() => setAutoStartPuzzleSet(false)}
         />
       );
     } else {

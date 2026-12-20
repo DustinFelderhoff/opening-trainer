@@ -1,6 +1,6 @@
-import { BookIcon, SlidersIcon, SunIcon } from "./Icons";
+import { BookIcon, PuzzleIcon, SlidersIcon, SunIcon } from "./Icons";
 
-export type Tab = "today" | "openings" | "settings";
+export type Tab = "today" | "openings" | "puzzles" | "settings";
 
 interface BottomTabsProps {
   active: Tab;
@@ -10,6 +10,7 @@ interface BottomTabsProps {
 const TABS: Array<{ id: Tab; label: string; Icon: typeof SunIcon }> = [
   { id: "today", label: "Today", Icon: SunIcon },
   { id: "openings", label: "Openings", Icon: BookIcon },
+  { id: "puzzles", label: "Puzzles", Icon: PuzzleIcon },
   { id: "settings", label: "Settings", Icon: SlidersIcon },
 ];
 

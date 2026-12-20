@@ -1,4 +1,8 @@
+import { useState } from "react";
 import { OPENING_GROUPS } from "../data";
+import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
+import type { PuzzleAttemptReward } from "../lib/puzzle";
+import { selectPuzzleOfDayRecord } from "../lib/puzzleContent";
 import {
   dueLineIds,
   introducedTodayCount,
@@ -9,12 +13,17 @@ import {
 } from "../lib/progress";
 import {
   BADGE_DEFINITIONS,
+  emptyRewards,
   levelProgress,
+  plannedFocus,
+  plannedPuzzleBand,
+  puzzleBandStats,
   xpForLevel,
 } from "../lib/rewards";
 import { activeStreak, emptyStreakMeta, streakStatus } from "../lib/streak";
 import type { ProgressData, Repertoire } from "../lib/types";
 import { PlayIcon } from "../components/Icons";
+import { PuzzlePlayer } from "./PuzzlePlayer";
 
 export interface SessionSummary {
   total: number;
@@ -29,6 +38,16 @@ interface TodayScreenProps {
   lastSummary: SessionSummary | null;
   badgeAnnouncements?: string[];
   onOpenRewards?: () => void;
+  corePack: DecodedPuzzlePack | null;
+  coreError: string | null;
+  onRetryCore: () => void;
+  onPuzzleAttempt: (
+    puzzle: PuzzleRecord,
+    payload: { solved: boolean; firstTrySolved: boolean; attempts: number },
+    isPotd: boolean,
+    potdDate?: string,
+  ) => PuzzleAttemptReward;
+  onStartPuzzleSet?: () => void;
   onStartReview: () => void;
 }
 
@@ -52,11 +71,37 @@ export function TodayScreen({
   lastSummary,
   badgeAnnouncements = [],
   onOpenRewards,
+  corePack,
+  coreError,
+  onRetryCore,
+  onPuzzleAttempt,
+  onStartPuzzleSet,
   onStartReview,
 }: TodayScreenProps) {
-  const rewardsXp = progress.rewards?.xp ?? 0;
+  const [showPotd, setShowPotd] = useState(false);
+  const rewards = progress.rewards ?? emptyRewards();
+  const rewardsXp = rewards.xp;
   const level = levelProgress(rewardsXp);
   const nextLevelXp = xpForLevel(level.level + 1);
+  const plannedBand = plannedPuzzleBand(progress.profile, rewards);
+  const planned = plannedFocus(rewards);
+  const plannedStats = puzzleBandStats(rewards, plannedBand);
+  const potdEntry = rewards.potdLog[today];
+  const potdPuzzle = corePack ? selectPuzzleOfDayRecord(corePack, today) : null;
+  const potdState =
+    potdEntry && potdEntry.solved && potdEntry.firstTrySolved
+      ? "Solved"
+      : potdEntry && (potdEntry.attempts > 0 || potdEntry.solved)
+        ? "Failed"
+        : "Not started";
+  const focusLabel =
+    planned === "all"
+      ? "All"
+      : planned === "caro-kann"
+        ? "Caro-Kann"
+        : planned === "middlegame-tactics"
+          ? "Middlegame tactics"
+          : "London";
   const dueCount = dueLineIds(repertoire, progress, today).length;
   const remainingNew = remainingNewAllowance(progress, today);
   const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
@@ -156,6 +201,100 @@ export function TodayScreen({
           {nextLevelXp - level.xp} XP to level {level.level + 1} · training
           progress, not a chess rating
         </p>
+      </section>
+
+      {showPotd && potdPuzzle ? (
+        <PuzzlePlayer
+          key={potdPuzzle.id}
+          puzzle={potdPuzzle}
+          isPotd
+          potdDate={today}
+          onRecordAttempt={onPuzzleAttempt}
+          onExit={() => setShowPotd(false)}
+          exitLabel="Back to Today"
+        />
+      ) : (
+        <section
+          aria-labelledby="potd-heading"
+          className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              id="potd-heading"
+              className="font-display text-xl font-semibold text-ink"
+            >
+              Puzzle of the day
+            </h2>
+            <span className="rounded-full bg-sand px-3 py-1 text-sm font-semibold text-ink-soft">
+              {potdState}
+            </span>
+          </div>
+          {coreError ? (
+            <div role="alert" className="mt-2 text-sm text-brick">
+              <p>{coreError}</p>
+              <button
+                type="button"
+                onClick={onRetryCore}
+                className="mt-2 min-h-11 rounded-xl border border-brick/30 bg-card px-4 text-sm font-semibold text-ink"
+              >
+                Retry
+              </button>
+            </div>
+          ) : potdPuzzle ? (
+            <>
+              <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+                Rating {potdPuzzle.rating} · {potdPuzzle.band} ·{" "}
+                {potdPuzzle.focus.replace(/_/g, " ")}
+                {potdPuzzle.themes.length > 0
+                  ? ` · ${potdPuzzle.themes.join(", ")}`
+                  : ""}
+              </p>
+              <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+                First-try solve earns +5 XP once today. Works offline. Same puzzle
+                for everyone all day.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowPotd(true)}
+                className="mt-3 min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
+              >
+                {potdState === "Not started"
+                  ? "Start puzzle of the day"
+                  : "Try puzzle of the day again"}
+              </button>
+            </>
+          ) : (
+            <p className="mt-2 text-sm text-ink-soft">
+              Loading puzzle of the day…
+            </p>
+          )}
+        </section>
+      )}
+
+      <section
+        aria-labelledby="puzzle-plan-heading"
+        className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm"
+      >
+        <h2
+          id="puzzle-plan-heading"
+          className="font-display text-xl font-semibold text-ink"
+        >
+          Today&apos;s puzzles
+        </h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          Planned band <strong className="text-ink">{plannedBand}</strong> · focus{" "}
+          <strong className="text-ink">{focusLabel}</strong> ·{" "}
+          {plannedStats.firstTrySolved}/{plannedStats.attempted} first try
+        </p>
+        {onStartPuzzleSet && (
+          <button
+            type="button"
+            onClick={onStartPuzzleSet}
+            className="mt-3 min-h-12 w-full rounded-2xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
+          >
+            Start puzzle set
+          </button>
+        )}
       </section>
 
       <section className="relative overflow-hidden rounded-3xl bg-pine p-5 text-paper shadow-[0_12px_32px_rgba(31,58,46,0.22)]">

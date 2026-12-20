@@ -1,12 +1,17 @@
 import { emptyProfile } from "./profile";
 import {
   applyReviewPass,
+  completePotdAttempt,
   emptyRewards,
   evaluateBadges,
+  recordPuzzleAttempt,
   todayReviewPass,
+  type PotdAttemptInput,
+  type PuzzleAttemptInput,
 } from "./rewards";
 import { isMastered, isDue, newCard, todayISO, grade } from "./srs";
 import {
+  activeStreak,
   emptyStreakMeta,
   recordKeptDay,
   recordRestDayIfEmpty,
@@ -254,6 +259,70 @@ export function commitGrade(
     bestInterval: rewards.bestInterval[lineId] ?? null,
     intervalAfterDays: card.intervalDays,
     unlockedBadgeIds,
+  };
+}
+
+export interface PuzzleGradeResult {
+  progress: ProgressData;
+  xpGained: number;
+  unlockedBadgeIds: string[];
+}
+
+/** Applies a content/own-game puzzle attempt through rewards + badge evaluation. */
+export function commitPuzzleAttempt(
+  progress: ProgressData,
+  input: PuzzleAttemptInput,
+  today: string,
+  lineIdsByColor: LineIdsByColor = { white: [], black: [] },
+): PuzzleGradeResult {
+  const oldRewards = progress.rewards ?? emptyRewards();
+  const meta = progress.streakMeta ?? emptyStreakMeta();
+  let rewards = recordPuzzleAttempt(oldRewards, input, {
+    today,
+    activeStreak: activeStreak(progress.streak, meta, today),
+    todayReviewPass: todayReviewPass(progress.reviews, today),
+  });
+  rewards = evaluateBadges(rewards, {
+    cards: progress.cards,
+    streak: progress.streak,
+    lineIdsByColor,
+    today,
+  });
+  return {
+    progress: { ...progress, rewards },
+    xpGained: rewards.xp - oldRewards.xp,
+    unlockedBadgeIds: Object.keys(rewards.badges).filter(
+      (id) => !oldRewards.badges[id],
+    ),
+  };
+}
+
+/** Applies a puzzle-of-the-day attempt (+5 once/day) and badge evaluation. */
+export function commitPotdAttempt(
+  progress: ProgressData,
+  input: PotdAttemptInput,
+  today: string,
+  lineIdsByColor: LineIdsByColor = { white: [], black: [] },
+): PuzzleGradeResult {
+  const oldRewards = progress.rewards ?? emptyRewards();
+  const meta = progress.streakMeta ?? emptyStreakMeta();
+  const result = completePotdAttempt(oldRewards, input, {
+    today,
+    activeStreak: activeStreak(progress.streak, meta, today),
+    todayReviewPass: todayReviewPass(progress.reviews, today),
+  });
+  const rewards = evaluateBadges(result.rewards, {
+    cards: progress.cards,
+    streak: progress.streak,
+    lineIdsByColor,
+    today,
+  });
+  return {
+    progress: { ...progress, rewards },
+    xpGained: rewards.xp - oldRewards.xp,
+    unlockedBadgeIds: Object.keys(rewards.badges).filter(
+      (id) => !oldRewards.badges[id],
+    ),
   };
 }
 

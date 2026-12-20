@@ -1,0 +1,216 @@
+import {
+  decodePuzzlePack,
+  type DecodedPuzzlePack,
+  type PuzzleChunkManifestEntry,
+  type PuzzleRecord,
+} from "./codec";
+
+const PACK_CACHE = "opening-trainer-packs-v1";
+const PACK_PATH = "content/packs/puzzles/";
+
+export class PuzzleLoadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PuzzleLoadError";
+  }
+}
+
+export function packUrl(fileName: string, baseHref?: string): string {
+  const base =
+    baseHref ??
+    (typeof document !== "undefined" ? document.baseURI : "http://localhost/");
+  return new URL(`${PACK_PATH}${fileName}`, base).href;
+}
+
+async function fetchPackBytes(url: string): Promise<Uint8Array> {
+  let cache: Cache | null = null;
+  try {
+    if (typeof caches !== "undefined") {
+      cache = await caches.open(PACK_CACHE);
+    }
+  } catch {
+    cache = null;
+  }
+  if (cache) {
+    try {
+      const hit = await cache.match(url);
+      if (hit) return new Uint8Array(await hit.arrayBuffer());
+    } catch {
+      // Ignore cache read failures and fall back to the network.
+    }
+  }
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch {
+    throw new PuzzleLoadError(
+      "Couldn't load puzzles. Check your connection and try again.",
+    );
+  }
+  if (!response.ok) {
+    throw new PuzzleLoadError(
+      `Couldn't load puzzles (HTTP ${response.status}). Try again.`,
+    );
+  }
+  const copy = cache ? response.clone() : null;
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (cache && copy) {
+    try {
+      await cache.put(url, copy);
+    } catch {
+      // Cache Storage may be unavailable (private mode / quota); bytes still loaded.
+    }
+  }
+  return bytes;
+}
+
+const coreMemory = new Map<string, Promise<DecodedPuzzlePack>>();
+
+export function loadCorePack(baseHref?: string): Promise<DecodedPuzzlePack> {
+  const url = packUrl("core.lpk", baseHref);
+  const existing = coreMemory.get(url);
+  if (existing) return existing;
+  const promise = fetchPackBytes(url).then((bytes) => {
+    try {
+      const pack = decodePuzzlePack(bytes);
+      if (pack.packType !== "puzzle-core") {
+        throw new PuzzleLoadError("Puzzle core pack is invalid.");
+      }
+      return pack;
+    } catch (error) {
+      throw error instanceof PuzzleLoadError
+        ? error
+        : new PuzzleLoadError("Couldn't read the puzzle core pack.");
+    }
+  });
+  promise.catch(() => coreMemory.delete(url));
+  coreMemory.set(url, promise);
+  return promise;
+}
+
+const chunkMemory = new Map<string, Promise<DecodedPuzzlePack>>();
+
+export function chunkFileName(entry: Pick<PuzzleChunkManifestEntry, "base" | "band">): string {
+  return `${entry.base}__${entry.band}.lpk`;
+}
+
+export function loadChunkPack(
+  entry: Pick<PuzzleChunkManifestEntry, "base" | "band" | "key">,
+  baseHref?: string,
+): Promise<DecodedPuzzlePack> {
+  const url = packUrl(chunkFileName(entry), baseHref);
+  const existing = chunkMemory.get(url);
+  if (existing) return existing;
+  const promise = fetchPackBytes(url).then((bytes) => {
+    try {
+      return decodePuzzlePack(bytes);
+    } catch {
+      throw new PuzzleLoadError("Couldn't read this puzzle area. Try again.");
+    }
+  });
+  promise.catch(() => chunkMemory.delete(url));
+  chunkMemory.set(url, promise);
+  return promise;
+}
+
+export function clearPuzzleMemoryCacheForTests(): void {
+  coreMemory.clear();
+  chunkMemory.clear();
+}
+
+export function daysSinceEpoch(today: string): number {
+  const [year, month, day] = today.split("-").map(Number);
+  return Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
+}
+
+/** P10 POTD selection: core.puzzles[k] with k = daysSinceEpoch % dailyCount. */
+export function selectPuzzleOfDayRecord(
+  corePack: DecodedPuzzlePack,
+  today: string,
+): PuzzleRecord {
+  const count = corePack.dailyCount ?? corePack.puzzles.length;
+  if (count <= 0 || corePack.puzzles.length === 0) {
+    throw new Error("Puzzle core pack is empty.");
+  }
+  const k = ((daysSinceEpoch(today) % count) + count) % count;
+  return corePack.puzzles[k % corePack.puzzles.length];
+}
+
+export type PuzzleFocusFilter =
+  | "all"
+  | "london"
+  | "caro-kann"
+  | "middlegame-tactics"
+  | "opening_pawn_move"
+  | "missed_mate"
+  | "hanging_pawn"
+  | "hanging_piece"
+  | "allowed_fork"
+  | "allowed_pin"
+  | "king_safety"
+  | "missed_capture"
+  | "own-game";
+
+export const PUZZLE_FOCUS_FILTERS: ReadonlyArray<{
+  id: PuzzleFocusFilter;
+  label: string;
+  chunkBase?: string;
+  focusOnly?: string;
+}> = [
+  { id: "all", label: "All" },
+  { id: "london", label: "London", chunkBase: "london" },
+  { id: "caro-kann", label: "Caro-Kann", chunkBase: "caro-kann" },
+  { id: "middlegame-tactics", label: "Middlegame tactics", focusOnly: "middlegame-tactics" },
+  { id: "missed_mate", label: "Missed mate", chunkBase: "missed_mate" },
+  { id: "hanging_pawn", label: "Hanging pawn", chunkBase: "hanging_pawn" },
+  { id: "hanging_piece", label: "Hanging piece", chunkBase: "hanging_piece" },
+  { id: "allowed_fork", label: "Allowed fork", chunkBase: "allowed_fork" },
+  { id: "allowed_pin", label: "Allowed pin", chunkBase: "allowed_pin" },
+  { id: "king_safety", label: "King safety", chunkBase: "king_safety" },
+  { id: "missed_capture", label: "Missed capture", chunkBase: "missed_capture" },
+  { id: "opening_pawn_move", label: "Opening pawn move", chunkBase: "opening_pawn_move" },
+  { id: "own-game", label: "My games" },
+];
+
+export function manifestEntriesForFilter(
+  corePack: DecodedPuzzlePack,
+  band: string,
+  focus: PuzzleFocusFilter,
+): PuzzleChunkManifestEntry[] {
+  const manifest = corePack.manifest ?? [];
+  const filter = PUZZLE_FOCUS_FILTERS.find((f) => f.id === focus);
+  if (!filter) return [];
+  if (focus === "own-game") return [];
+  if (filter.chunkBase) {
+    return manifest.filter(
+      (entry) => entry.band === band && entry.base === filter.chunkBase,
+    );
+  }
+  // "all" and "middlegame-tactics" scan every chunk in the selected band.
+  return manifest.filter((entry) => entry.band === band);
+}
+
+export async function loadPuzzlesForFilter(
+  corePack: DecodedPuzzlePack,
+  band: string,
+  focus: PuzzleFocusFilter,
+  baseHref?: string,
+): Promise<PuzzleRecord[]> {
+  if (focus === "own-game") return [];
+  const entries = manifestEntriesForFilter(corePack, band, focus);
+  if (entries.length === 0) return [];
+  const decoded = await Promise.all(
+    entries.map((entry) => loadChunkPack(entry, baseHref)),
+  );
+  const puzzles = decoded.flatMap((pack) => pack.puzzles);
+  const filter = PUZZLE_FOCUS_FILTERS.find((f) => f.id === focus);
+  if (filter?.focusOnly) {
+    return puzzles.filter((puzzle) => puzzle.focus === filter.focusOnly);
+  }
+  if (focus === "london" || focus === "caro-kann") {
+    return puzzles.filter((puzzle) => puzzle.focus === focus);
+  }
+  return puzzles;
+}
+
+

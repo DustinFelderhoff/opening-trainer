@@ -893,6 +893,13 @@ export function evaluateBadges(
   return next ?? rewards;
 }
 
+export function puzzleBandStats(
+  rewards: RewardsData,
+  band: BandId,
+): { attempted: number; firstTrySolved: number } {
+  return bandStatsFromRewards(rewards, band);
+}
+
 function bandStatsFromRewards(
   rewards: RewardsData,
   band: BandId,
@@ -1027,15 +1034,15 @@ export function pickPuzzleSet<T extends PuzzleCandidate>(
 
 export interface PotdPuzzleRecord {
   id: string;
-  band: BandId;
-  focus?: PuzzleFocus;
+  band: string;
+  focus?: string;
   source?: string;
   sourceId?: string;
   rating?: number;
 }
 
 export interface CorePackLike {
-  dailyCount: number;
+  dailyCount?: number;
   puzzles: PotdPuzzleRecord[];
   dailyIndexes?: number[];
 }
@@ -1049,12 +1056,12 @@ export function ensurePuzzleOfDay(
 ): { rewards: RewardsData; entry: PotdEntry } {
   const existing = rewards.potdLog[today];
   if (existing) return { rewards, entry: existing };
-  if (!isIsoDate(today) || corePack.puzzles.length === 0 || corePack.dailyCount <= 0) {
+  const count = corePack.dailyCount ?? corePack.puzzles.length;
+  if (!isIsoDate(today) || corePack.puzzles.length === 0 || count <= 0) {
     throw new Error("Cannot select a puzzle of the day without valid core content.");
   }
   const [year, month, day] = today.split("-").map(Number);
   const days = Math.floor(Date.UTC(year, month - 1, day) / 86_400_000);
-  const count = corePack.dailyCount;
   const k = ((days % count) + count) % count;
   const puzzle = corePack.puzzles[k % corePack.puzzles.length];
   const isOpenMasters = puzzle.id.startsWith("lx-");
@@ -1064,7 +1071,9 @@ export function ensurePuzzleOfDay(
     (isOpenMasters
       ? `${today.slice(0, 7)}:${puzzle.id.replace(/^lx-/, "").replace(/-p/, ":")}`
       : puzzle.id);
-  const band = BAND_SET.has(puzzle.band) ? puzzle.band : "800-999";
+  const band: BandId = BAND_SET.has(puzzle.band)
+    ? (puzzle.band as BandId)
+    : "800-999";
   const entry: PotdEntry = {
     puzzleId: puzzle.id,
     source,

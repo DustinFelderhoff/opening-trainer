@@ -1108,3 +1108,291 @@ export function positionKey(fen: string): string {
   }
   return bytesToHex(out);
 }
+
+// --- LPK1 puzzle packs ------------------------------------------------------
+
+export const PUZZLE_MAGIC = "LPK1";
+export const PUZZLE_FORMAT_VERSION = 1;
+export const PUZZLE_BANDS = [
+  "800-999",
+  "1000-1199",
+  "1200-1399",
+  "1400-1599",
+  "1600-1800",
+] as const;
+export const PUZZLE_FOCUSES = [
+  "london",
+  "caro-kann",
+  "middlegame-tactics",
+] as const;
+
+export interface PuzzleRecord {
+  id: string;
+  fen: string;
+  moves: string[];
+  rating: number;
+  band: string;
+  focus: string;
+  themes: string[];
+  openingTags: string[];
+  popularity: number;
+  nbPlays: number;
+}
+
+export interface PuzzleChunkManifestEntry {
+  key: string;
+  base: string;
+  band: string;
+  count: number;
+  rawBytes: number;
+  ratings: [number, number];
+  motifs: Record<string, number>;
+}
+
+export interface PuzzlePackHeader {
+  schema?: number;
+  selectionVersion?: number;
+  packType?: string;
+  source?: string;
+  chunkKey?: string;
+  chunkBase?: string;
+  chunkBand?: string;
+  dailyCount?: number;
+  dailyIndexes?: number[];
+  manifest?: PuzzleChunkManifestEntry[];
+  [key: string]: unknown;
+}
+
+export interface DecodedPuzzlePack extends PuzzlePackHeader {
+  puzzles: PuzzleRecord[];
+  __indexes?: number[];
+}
+
+const B62 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+const B62_MAP = new Map([...B62].map((c, i) => [c, i] as const));
+
+function tryPackPuzzleId(id: string): number | null {
+  if (typeof id !== "string" || id.length !== 5) return null;
+  let n = 0;
+  for (const ch of id) {
+    const d = B62_MAP.get(ch);
+    if (d === undefined) return null;
+    n = n * 62 + d;
+  }
+  return n <= 0xffffffff ? n : null;
+}
+
+function unpackPuzzleId(n: number): string {
+  let s = "";
+  let value = n;
+  for (let i = 0; i < 5; i += 1) {
+    s = B62[value % 62] + s;
+    value = Math.floor(value / 62);
+  }
+  return s;
+}
+
+function writePuzzleId(w: Writer, id: string): void {
+  const packed = tryPackPuzzleId(id);
+  if (packed !== null) {
+    w.u8(1);
+    w.u32(packed);
+    return;
+  }
+  w.u8(0);
+  w.str(id);
+}
+
+function readPuzzleId(r: Reader): string {
+  const tag = r.u8();
+  return tag === 1 ? unpackPuzzleId(r.u32()) : r.str();
+}
+
+function writeIndexList(w: Writer, values: string[], lookup: Map<string, number>): void {
+  w.varint(values.length);
+  for (const value of values) {
+    const idx = lookup.get(value);
+    if (idx === undefined) throw new Error(`value not in string table: ${value}`);
+    w.varint(idx);
+  }
+}
+
+function readIndexList(r: Reader): number[] {
+  const n = r.varint();
+  const out: number[] = [];
+  for (let i = 0; i < n; i += 1) out.push(r.varint());
+  return out;
+}
+
+function writePuzzleRecord(
+  w: Writer,
+  p: PuzzleRecord,
+  themes: string[],
+  openingTags: string[],
+  themeIdx: Map<string, number>,
+  tagIdx: Map<string, number>,
+  withIndex: boolean,
+  originalIndex: number,
+): void {
+  void themes;
+  void openingTags;
+  if (withIndex) w.varint(originalIndex);
+  writePuzzleId(w, p.id);
+  const bandIdx = PUZZLE_BANDS.indexOf(p.band as (typeof PUZZLE_BANDS)[number]);
+  const focusIdx = PUZZLE_FOCUSES.indexOf(p.focus as (typeof PUZZLE_FOCUSES)[number]);
+  const fenBuf = tryPackFen(p.fen);
+  const movesPacked =
+    Array.isArray(p.moves) && p.moves.every((m) => tryPackUci(m) !== null);
+  let flags = 0;
+  let bandSentinel = false;
+  let focusSentinel = false;
+  if (bandIdx >= 0 && bandIdx < 7) flags |= bandIdx;
+  else bandSentinel = true;
+  if (focusIdx >= 0 && focusIdx < 3) flags |= focusIdx << 3;
+  else focusSentinel = true;
+  if (fenBuf) flags |= 1 << 5;
+  if (!movesPacked) flags |= 1 << 6;
+  if (bandSentinel) flags |= 1 << 7;
+  if (focusSentinel) flags |= 3 << 3;
+  w.u8(flags);
+  if (bandSentinel) w.str(p.band);
+  if (focusSentinel) w.str(p.focus);
+  if (fenBuf) w.bytes(fenBuf);
+  else w.str(p.fen);
+  w.varint(p.moves.length);
+  for (const move of p.moves) {
+    if (movesPacked) w.u16(tryPackUci(move)!);
+    else w.str(move);
+  }
+  w.varint(p.rating);
+  w.svarint(p.popularity);
+  w.varint(p.nbPlays);
+  writeIndexList(w, p.themes ?? [], themeIdx);
+  writeIndexList(w, p.openingTags ?? [], tagIdx);
+}
+
+export function encodePuzzlePack(
+  doc: PuzzlePackHeader & { puzzles?: PuzzleRecord[] },
+  opts: { indexes?: number[] } = {},
+): Uint8Array {
+  const puzzles = doc.puzzles ?? [];
+  const themes = [...new Set(puzzles.flatMap((p) => p.themes ?? []))].sort();
+  const openingTags = [...new Set(puzzles.flatMap((p) => p.openingTags ?? []))].sort();
+  const themeIdx = new Map(themes.map((s, i) => [s, i] as const));
+  const tagIdx = new Map(openingTags.map((s, i) => [s, i] as const));
+  const meta: PuzzlePackHeader = { ...doc };
+  delete meta.puzzles;
+  const header: PuzzlePackHeader = { ...meta, withIndex: Boolean(opts.indexes) };
+  const w = new Writer(4096);
+  w.bytes(asciiBytes(PUZZLE_MAGIC));
+  w.u8(PUZZLE_FORMAT_VERSION);
+  const headerBytes = textEncoder.encode(JSON.stringify(header));
+  w.u32(headerBytes.length);
+  w.bytes(headerBytes);
+  writeStringTable(w, themes);
+  writeStringTable(w, openingTags);
+  w.u32(puzzles.length);
+  puzzles.forEach((puzzle, i) => {
+    writePuzzleRecord(
+      w,
+      puzzle,
+      themes,
+      openingTags,
+      themeIdx,
+      tagIdx,
+      Boolean(opts.indexes),
+      opts.indexes ? opts.indexes[i] : 0,
+    );
+  });
+  return w.finish();
+}
+
+export function decodePuzzlePack(buf: Uint8Array): DecodedPuzzlePack {
+  const r = new Reader(buf);
+  r.expectMagic(PUZZLE_MAGIC);
+  const version = r.u8();
+  if (version !== PUZZLE_FORMAT_VERSION) {
+    throw new Error(`unsupported pack version ${version}`);
+  }
+  const headerLen = r.u32();
+  const header = JSON.parse(
+    textDecoder.decode(r.bytes(headerLen)),
+  ) as PuzzlePackHeader;
+  const themes = readStringTable(r);
+  const openingTags = readStringTable(r);
+  const count = r.u32();
+  const withIndex = Boolean(header.withIndex);
+  delete header.withIndex;
+  const puzzles: PuzzleRecord[] = new Array(count);
+  const indexes = withIndex ? new Array<number>(count) : null;
+  for (let i = 0; i < count; i += 1) {
+    if (withIndex && indexes) indexes[i] = r.varint();
+    puzzles[i] = readPuzzleRecord(r, themes, openingTags);
+  }
+  if (r.remaining !== 0) {
+    throw new Error(`trailing bytes in puzzle pack: ${r.remaining}`);
+  }
+  const out: DecodedPuzzlePack = { ...header, puzzles };
+  if (withIndex && indexes) {
+    Object.defineProperty(out, "__indexes", { value: indexes, enumerable: false });
+  }
+  return out;
+}
+
+function readPuzzleRecord(
+  r: Reader,
+  themes: string[],
+  openingTags: string[],
+): PuzzleRecord {
+  const id = readPuzzleId(r);
+  const flags = r.u8();
+  const bandSentinel = Boolean(flags & (1 << 7));
+  const focusBits = (flags >> 3) & 3;
+  const focusSentinel = focusBits === 3;
+  const band = bandSentinel ? r.str() : PUZZLE_BANDS[flags & 7];
+  const focus = focusSentinel ? r.str() : PUZZLE_FOCUSES[focusBits];
+  const fen = flags & (1 << 5) ? readFenRaw(r) : r.str();
+  const movesPacked = !(flags & (1 << 6));
+  const moveCount = r.varint();
+  const moves: string[] = new Array(moveCount);
+  for (let i = 0; i < moveCount; i += 1) {
+    moves[i] = movesPacked ? unpackUci(r.u16()) : r.str();
+  }
+  const rating = r.varint();
+  const popularity = r.svarint();
+  const nbPlays = r.varint();
+  const themeIdxList = readIndexList(r);
+  const tagIdxList = readIndexList(r);
+  if (themeIdxList.some((i) => i >= themes.length)) {
+    throw new Error("theme index out of range");
+  }
+  if (tagIdxList.some((i) => i >= openingTags.length)) {
+    throw new Error("opening tag index out of range");
+  }
+  const themesOut = themeIdxList.map((i) => themes[i]);
+  const tagsOut = tagIdxList.map((i) => openingTags[i]);
+  return {
+    id,
+    fen,
+    moves,
+    rating,
+    band,
+    focus,
+    themes: themesOut,
+    openingTags: tagsOut,
+    popularity,
+    nbPlays,
+  };
+}
+
+/** Reassembles original puzzle order from decoded chunk packs. */
+export function reassembleChunks(chunks: DecodedPuzzlePack[]): PuzzleRecord[] {
+  const entries: Array<{ i: number; p: PuzzleRecord }> = [];
+  for (const chunk of chunks) {
+    const indexes = chunk.__indexes;
+    if (!indexes) throw new Error("chunk has no indexes");
+    chunk.puzzles.forEach((p, j) => entries.push({ i: indexes[j], p }));
+  }
+  entries.sort((a, b) => a.i - b.i);
+  return entries.map((entry) => entry.p);
+}

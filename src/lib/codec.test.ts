@@ -1,16 +1,20 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ATTEMPT_EVENT_CAP,
   decodeAttemptRolling,
   decodeCompactJson,
   decodeMistakeRolling,
+  decodePuzzlePack,
   decodeReviewRolling,
   encodeAttemptRolling,
   encodeCompactJson,
   encodeMistakeRolling,
+  encodePuzzlePack,
   encodeReviewRolling,
   MISTAKE_EVENT_CAP,
   positionKey,
+  reassembleChunks,
   REVIEW_EVENT_CAP,
   tryPackUci,
   unpackUci,
@@ -107,6 +111,76 @@ describe("codec format compatibility (reference vectors)", () => {
     expect(decodedAttempts.events).toEqual(manyAttempts.slice(-ATTEMPT_EVENT_CAP));
     expect(decodedAttempts.byPuzzle["li-1"].n).toBe(60);
     expect(decodedAttempts.byPuzzle["li-1"].xp).toBe(30 * 8);
+  });
+
+  it("decodes the real LPK1 core and a chunk and matches puzzles.json records", () => {
+    const root = new URL("../../content/", import.meta.url);
+    const source = JSON.parse(
+      readFileSync(new URL("puzzles/puzzles.json", root), "utf8"),
+    ) as { puzzles: unknown[] };
+    const coreBytes = new Uint8Array(
+      readFileSync(new URL("packs/puzzles/core.lpk", root)),
+    );
+    const core = decodePuzzlePack(coreBytes);
+    expect(core.packType).toBe("puzzle-core");
+    expect(core.dailyCount).toBe(365);
+    expect(core.dailyIndexes).toHaveLength(365);
+    expect(core.puzzles).toHaveLength(365);
+    expect(core.manifest).toHaveLength(42);
+    expect(core.__indexes).toBeUndefined();
+    core.puzzles.forEach((puzzle, i) => {
+      const expected = source.puzzles[core.dailyIndexes![i] as number];
+      // The core pack carries the same decoded fields as puzzles.json.
+      expect(JSON.parse(JSON.stringify(puzzle))).toEqual(
+        source.puzzles[core.dailyIndexes![i] as number],
+      );
+      expect(expected).toBeDefined();
+    });
+    // Byte-for-byte re-encode of the real core pack.
+    const reencoded = encodePuzzlePack(core);
+    expect(hex(reencoded)).toBe(hex(coreBytes));
+
+    const chunkBytes = new Uint8Array(
+      readFileSync(
+        new URL("packs/puzzles/allowed_fork__1000-1199.lpk", root),
+      ),
+    );
+    const chunk = decodePuzzlePack(chunkBytes);
+    expect(chunk.packType).toBe("puzzle-chunk");
+    expect(chunk.chunkKey).toBe("allowed_fork/1000-1199");
+    expect(chunk.__indexes).toHaveLength(chunk.puzzles.length);
+    expect(hex(encodePuzzlePack(chunk, { indexes: chunk.__indexes }))).toBe(
+      hex(chunkBytes),
+    );
+    chunk.puzzles.forEach((puzzle, i) => {
+      expect(JSON.parse(JSON.stringify(puzzle))).toEqual(
+        source.puzzles[chunk.__indexes![i] as number],
+      );
+    });
+    // Reassembled chunk ordering matches original indexes.
+    expect(reassembleChunks([chunk])[0].id).toBe(
+      (source.puzzles[chunk.__indexes![0] as number] as { id: string }).id,
+    );
+  });
+
+  it("rejects bad LPK1 magic, magic length, version and trailing bytes", () => {
+    const coreBytes = new Uint8Array(
+      readFileSync(
+        new URL("../../content/packs/puzzles/core.lpk", import.meta.url),
+      ),
+    );
+    expect(() => decodePuzzlePack(new Uint8Array([0, 1, 2, 3]))).toThrow(
+      /bad magic/,
+    );
+    const badMagic = coreBytes.slice();
+    badMagic[0] = 0;
+    expect(() => decodePuzzlePack(badMagic)).toThrow(/bad magic/);
+    const badVersion = coreBytes.slice();
+    badVersion[4] = 9;
+    expect(() => decodePuzzlePack(badVersion)).toThrow(/version/);
+    const trailing = new Uint8Array(coreBytes.length + 1);
+    trailing.set(coreBytes);
+    expect(() => decodePuzzlePack(trailing)).toThrow(/trailing/);
   });
 
   it("rejects bad magic/trailing bytes/out-of-range data", () => {
