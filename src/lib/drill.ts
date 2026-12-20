@@ -37,6 +37,8 @@ export interface MoveResult {
   state: DrillState;
   /** Whether the user's attempted move matched the line. */
   correct: boolean;
+  /** True when the attempt was not a legal move in the current position. */
+  illegal: boolean;
   /** The SAN the user was expected to play (null when it is not the user's turn). */
   expectedSan: string | null;
   /** SAN of the user's attempted move when it was legal in the current position. */
@@ -189,8 +191,9 @@ function convertToSan(chess: Chess, input: UserMove): string | null {
  * Validates one user attempt against the expected SAN using a fresh chess.js board
  * built from the current drill history.
  *
- * A wrong attempt (including an illegal move) increments `mistakes` and leaves the
- * cursor untouched. A correct attempt advances the cursor and auto-plays the
+ * A legal wrong attempt increments `mistakes` and leaves the cursor untouched.
+ * An illegal attempt is treated as a mis-tap: it changes nothing and never counts
+ * as a mistake. A correct attempt advances the cursor and auto-plays the
  * opponent's following move. The input state is never mutated.
  */
 export function playUserMove(state: DrillState, input: UserMove): MoveResult {
@@ -198,6 +201,7 @@ export function playUserMove(state: DrillState, input: UserMove): MoveResult {
     return {
       state,
       correct: false,
+      illegal: false,
       expectedSan: null,
       userMove: null,
       opponentMove: null,
@@ -210,10 +214,24 @@ export function playUserMove(state: DrillState, input: UserMove): MoveResult {
   const chess = replay(state.moves, state.cursor);
   const attemptedSan = convertToSan(chess, input);
 
+  if (attemptedSan === null) {
+    return {
+      state,
+      correct: false,
+      illegal: true,
+      expectedSan: expected,
+      userMove: null,
+      opponentMove: null,
+      lineComplete: false,
+      passed: false,
+    };
+  }
+
   if (attemptedSan !== expected) {
     return {
       state: { ...state, mistakes: state.mistakes + 1 },
       correct: false,
+      illegal: false,
       expectedSan: expected,
       userMove: attemptedSan,
       opponentMove: null,
@@ -234,6 +252,7 @@ export function playUserMove(state: DrillState, input: UserMove): MoveResult {
   return {
     state: advanced,
     correct: true,
+    illegal: false,
     expectedSan: expected,
     userMove: expected,
     opponentMove,

@@ -129,6 +129,12 @@ export function DrillScreen({
       return "correct";
     }
 
+    if (moveResult.illegal) {
+      setHint(null);
+      setMessage("That move isn't legal — try again.");
+      return "ignored";
+    }
+
     drillRef.current = moveResult.state;
     setDrill(moveResult.state);
     const expected = expectedMove(moveResult.state);

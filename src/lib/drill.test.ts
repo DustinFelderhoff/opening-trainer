@@ -84,14 +84,34 @@ describe("drill validation for White", () => {
     expect(state.mistakes).toBe(0);
   });
 
-  it("rejects an illegal move without crashing and still marks the attempt failed", () => {
+  it("does not count an illegal move as a mistake and leaves the state unchanged", () => {
     const state = createDrill(LONDON);
     const result = playUserMove(state, { from: "e2", to: "e5" });
     expect(result.correct).toBe(false);
+    expect(result.illegal).toBe(true);
     expect(result.expectedSan).toBe("d4");
     expect(result.userMove).toBeNull();
-    expect(result.state.mistakes).toBe(1);
+    expect(result.state.mistakes).toBe(0);
     expect(result.state.cursor).toBe(0);
+    expect(result.state).toBe(state);
+
+    // The line can still be passed cleanly after an illegal attempt.
+    let next = playUserMove(result.state, { from: "d2", to: "d4" }).state;
+    next = playUserMove(next, { from: "c1", to: "f4" }).state;
+    next = playUserMove(next, { from: "g1", to: "f3" }).state;
+    const last = playUserMove(next, { from: "e2", to: "e3" });
+    expect(last.lineComplete).toBe(true);
+    expect(last.passed).toBe(true);
+    expect(last.state.mistakes).toBe(0);
+  });
+
+  it("treats an illegal SAN string as a non-mistake and does not mutate state", () => {
+    const state = createDrill(LONDON);
+    const result = playUserMove(state, "Qh5");
+    expect(result.correct).toBe(false);
+    expect(result.illegal).toBe(true);
+    expect(result.state.mistakes).toBe(0);
+    expect(result.state).toBe(state);
   });
 
   it("accepts SAN strings as move input", () => {
@@ -212,10 +232,26 @@ describe("drill validation for Black", () => {
     expect(last.state.mistakes).toBe(0);
   });
 
+  it("does not count an illegal Black move as a mistake and still passes a clean run", () => {
+    const state = createDrill(CARO_KANN);
+    const illegal = playUserMove(state, { from: "c7", to: "c4" });
+    expect(illegal.correct).toBe(false);
+    expect(illegal.illegal).toBe(true);
+    expect(illegal.state.mistakes).toBe(0);
+    expect(illegal.state).toBe(state);
+
+    let next = playUserMove(illegal.state, { from: "c7", to: "c6" }).state;
+    const last = playUserMove(next, { from: "d7", to: "d5" });
+    expect(last.lineComplete).toBe(true);
+    expect(last.passed).toBe(true);
+    expect(last.state.mistakes).toBe(0);
+  });
+
   it("does not accept a user move when it is not the user's turn", () => {
     const state = { ...createDrill(LONDON), cursor: 1 };
     const result = playUserMove(state, { from: "d2", to: "d4" });
     expect(result.correct).toBe(false);
+    expect(result.illegal).toBe(false);
     expect(result.expectedSan).toBeNull();
     expect(result.state).toBe(state);
   });
