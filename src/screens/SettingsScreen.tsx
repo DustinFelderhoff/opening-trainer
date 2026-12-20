@@ -5,7 +5,7 @@ import {
   TrashIcon,
   UploadIcon,
 } from "../components/Icons";
-import { exportJSON, importJSON } from "../lib/storage";
+import { exportJSON, readProgressFile } from "../lib/storage";
 import { todayISO } from "../lib/srs";
 import type { ProgressData } from "../lib/types";
 
@@ -16,6 +16,7 @@ interface SettingsScreenProps {
 }
 
 interface Notice {
+  id: number;
   kind: "ok" | "error";
   text: string;
 }
@@ -26,6 +27,11 @@ export function SettingsScreen({
   onResetProgress,
 }: SettingsScreenProps) {
   const [notice, setNotice] = useState<Notice | null>(null);
+  const noticeIdRef = useRef(0);
+  const showNotice = (kind: Notice["kind"], text: string) => {
+    noticeIdRef.current += 1;
+    setNotice({ id: noticeIdRef.current, kind, text });
+  };
   const [pendingImport, setPendingImport] = useState<ProgressData | null>(null);
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,15 +58,9 @@ export function SettingsScreen({
       link.click();
       link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setNotice({
-        kind: "ok",
-        text: "Progress exported. Keep the JSON file somewhere safe.",
-      });
+      showNotice("ok", "Progress exported. Keep the JSON file somewhere safe.");
     } catch {
-      setNotice({
-        kind: "error",
-        text: "Could not export progress in this browser.",
-      });
+      showNotice("error", "Could not export progress in this browser.");
     }
   };
 
@@ -71,23 +71,17 @@ export function SettingsScreen({
       input.value = "";
       return;
     }
-    try {
-      const text = await file.text();
-      const data = importJSON(text);
-      setPendingImport(data);
+    // Start reading before clearing the input so the same file can be picked
+    // again immediately, while the File remains readable on Android Chrome.
+    const pendingResult = readProgressFile(file);
+    input.value = "";
+    const result = await pendingResult;
+    if (result.ok) {
+      setPendingImport(result.data);
       setNotice(null);
-    } catch (error) {
+    } else {
       setPendingImport(null);
-      setNotice({
-        kind: "error",
-        text:
-          error instanceof Error && error.message
-            ? error.message
-            : "Could not read that file.",
-      });
-    } finally {
-      // Allow picking the same file again after a cancel or error.
-      input.value = "";
+      showNotice("error", result.message);
     }
   };
 
@@ -102,12 +96,12 @@ export function SettingsScreen({
       } reviews, ${pendingImport.streak.current}-day streak.`;
       await onReplaceProgress(pendingImport);
       setPendingImport(null);
-      setNotice({ kind: "ok", text: summary });
+      showNotice("ok", summary);
     } catch {
-      setNotice({
-        kind: "error",
-        text: "Could not save the imported progress on this device. Nothing was overwritten on disk.",
-      });
+      showNotice(
+        "error",
+        "Could not save the imported progress on this device. Nothing was overwritten on disk.",
+      );
     } finally {
       setBusy(false);
     }
@@ -118,12 +112,12 @@ export function SettingsScreen({
     try {
       await onResetProgress();
       setResetDialogOpen(false);
-      setNotice({ kind: "ok", text: "Progress reset on this device." });
+      showNotice("ok", "Progress reset on this device.");
     } catch {
-      setNotice({
-        kind: "error",
-        text: "Could not clear saved progress on this device. Close other tabs and try again.",
-      });
+      showNotice(
+        "error",
+        "Could not clear saved progress on this device. Close other tabs and try again.",
+      );
     } finally {
       setBusy(false);
     }
@@ -143,6 +137,7 @@ export function SettingsScreen({
 
       {notice && (
         <div
+          key={notice.id}
           ref={noticeRef}
           role={notice.kind === "error" ? "alert" : "status"}
           aria-live={notice.kind === "error" ? "assertive" : "polite"}

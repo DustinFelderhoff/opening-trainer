@@ -264,6 +264,36 @@ function parseStreak(value: unknown): Streak {
  * Parses and validates an export produced by `exportJSON`.
  * Throws an Error with a user-readable message when the file cannot be imported.
  */
+export type ProgressImportResult =
+  | { ok: true; data: ProgressData }
+  | { ok: false; message: string };
+
+/**
+ * Reads and validates a selected progress file, turning any read or validation
+ * failure into a user-readable message rather than an unhandled rejection.
+ */
+export async function readProgressFile(file: {
+  text(): Promise<string>;
+}): Promise<ProgressImportResult> {
+  let text: string;
+  try {
+    text = await file.text();
+  } catch {
+    return { ok: false, message: "Could not read that file." };
+  }
+  try {
+    return { ok: true, data: importJSON(text) };
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error && error.message
+          ? error.message
+          : "Could not read that file.",
+    };
+  }
+}
+
 export function importJSON(json: string): ProgressData {
   let parsed: unknown;
   try {

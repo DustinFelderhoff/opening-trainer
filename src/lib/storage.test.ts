@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exportJSON, importJSON } from "./storage";
+import { exportJSON, importJSON, readProgressFile } from "./storage";
 import type { ProgressData } from "./types";
 
 const DATA: ProgressData = {
@@ -86,6 +86,41 @@ describe("progress export/import", () => {
         }),
       ),
     ).toThrow(/invalid review log/i);
+  });
+
+  it("reports wrong-shape JSON files as not a progress export through the file reader", async () => {
+    for (const text of ['{"foo":"bar"}', "[]", "null", "42"]) {
+      const result = await readProgressFile({ text: async () => text });
+      expect(result).toEqual({
+        ok: false,
+        message: "That file is not an Opening Trainer progress export.",
+      });
+    }
+  });
+
+  it("reports empty or garbage files as not valid JSON through the file reader", async () => {
+    for (const text of ["", "not json at all"]) {
+      const result = await readProgressFile({ text: async () => text });
+      expect(result).toEqual({
+        ok: false,
+        message: "That file is not valid JSON.",
+      });
+    }
+  });
+
+  it("returns parsed progress for a valid export file", async () => {
+    const json = exportJSON(DATA, new Date("2026-12-19T10:00:00.000Z"));
+    const result = await readProgressFile({ text: async () => json });
+    expect(result).toEqual({ ok: true, data: DATA });
+  });
+
+  it("reports a readable error when the file cannot be read", async () => {
+    const result = await readProgressFile({
+      text: async () => {
+        throw new Error("NotReadableError");
+      },
+    });
+    expect(result).toEqual({ ok: false, message: "Could not read that file." });
   });
 
   it("rejects malformed cards, review logs and streaks", () => {
