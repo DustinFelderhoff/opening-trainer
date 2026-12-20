@@ -93,7 +93,8 @@ describe("progress export/import", () => {
       const result = await readProgressFile({ text: async () => text });
       expect(result).toEqual({
         ok: false,
-        message: "That file is not an Opening Trainer progress export.",
+        message:
+          "Import failed: that file is not an Opening Trainer progress export. Your progress was not changed.",
       });
     }
   });
@@ -103,7 +104,8 @@ describe("progress export/import", () => {
       const result = await readProgressFile({ text: async () => text });
       expect(result).toEqual({
         ok: false,
-        message: "That file is not valid JSON.",
+        message:
+          "Import failed: that file is not valid JSON. Your progress was not changed.",
       });
     }
   });
@@ -120,7 +122,37 @@ describe("progress export/import", () => {
         throw new Error("NotReadableError");
       },
     });
-    expect(result).toEqual({ ok: false, message: "Could not read that file." });
+    expect(result).toEqual({
+      ok: false,
+      message:
+        "Import failed: could not read that file. Your progress was not changed.",
+    });
+  });
+
+  it("states every import failure and that progress was not changed", async () => {
+    const wrap = (progress: unknown) =>
+      JSON.stringify({ app: "opening-trainer", version: 1, progress });
+    const failures: string[] = [
+      "{not json",
+      "",
+      JSON.stringify({ foo: "bar" }),
+      "[]",
+      JSON.stringify({ app: "opening-trainer", version: 99, progress: DATA }),
+      wrap(null),
+      wrap({ ...DATA, cards: [] }),
+      wrap({ ...DATA, cards: { l1: { ...DATA.cards.l1, ease: 0.5 } } }),
+      wrap({ ...DATA, reviews: {} }),
+      wrap({ ...DATA, reviews: [{ ...DATA.reviews[0], passed: "yes" }] }),
+      wrap({ ...DATA, streak: { current: -1, longest: 0, lastReviewDate: null } }),
+    ];
+    for (const json of failures) {
+      const result = await readProgressFile({ text: async () => json });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.message).toMatch(/^Import failed: /);
+        expect(result.message).toMatch(/Your progress was not changed\.$/);
+      }
+    }
   });
 
   it("rejects malformed cards, review logs and streaks", () => {

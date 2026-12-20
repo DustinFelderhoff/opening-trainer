@@ -100,7 +100,7 @@ export function SettingsScreen({
     } catch {
       showNotice(
         "error",
-        "Could not save the imported progress on this device. Nothing was overwritten on disk.",
+        "Import failed: could not save the imported progress on this device. Your progress was not changed. Nothing was overwritten on disk.",
       );
     } finally {
       setBusy(false);
@@ -142,7 +142,7 @@ export function SettingsScreen({
           role={notice.kind === "error" ? "alert" : "status"}
           aria-live={notice.kind === "error" ? "assertive" : "polite"}
           aria-atomic="true"
-          className={`rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
+          className={`scroll-mb-28 rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
             notice.kind === "ok"
               ? "border-sage-deep bg-sage/70 text-pine"
               : "border-brick/20 bg-brick-soft text-brick"

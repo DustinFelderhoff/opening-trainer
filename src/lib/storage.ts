@@ -176,60 +176,60 @@ export function exportJSON(data: ProgressData, now: Date = new Date()): string {
 
 function parseCard(lineId: string, value: unknown): Card {
   if (!isRecord(value)) {
-    throw new Error(`Card "${lineId}" is not an object.`);
+    failImport(`Card "${lineId}" is not an object.`);
   }
   const { lineId: storedLineId, ease, intervalDays, reps, due, lapses } = value;
   if (storedLineId !== lineId) {
-    throw new Error(`Card "${lineId}" has a mismatched lineId.`);
+    failImport(`Card "${lineId}" has a mismatched lineId.`);
   }
   if (typeof ease !== "number" || !Number.isFinite(ease) || ease < MIN_EASE) {
-    throw new Error(`Card "${lineId}" has an invalid ease.`);
+    failImport(`Card "${lineId}" has an invalid ease.`);
   }
   if (
     typeof intervalDays !== "number" ||
     !Number.isFinite(intervalDays) ||
     intervalDays < 0
   ) {
-    throw new Error(`Card "${lineId}" has an invalid interval.`);
+    failImport(`Card "${lineId}" has an invalid interval.`);
   }
   if (typeof reps !== "number" || !Number.isInteger(reps) || reps < 0) {
-    throw new Error(`Card "${lineId}" has an invalid rep count.`);
+    failImport(`Card "${lineId}" has an invalid rep count.`);
   }
   if (!isIsoDateString(due)) {
-    throw new Error(`Card "${lineId}" has an invalid due date.`);
+    failImport(`Card "${lineId}" has an invalid due date.`);
   }
   if (typeof lapses !== "number" || !Number.isInteger(lapses) || lapses < 0) {
-    throw new Error(`Card "${lineId}" has an invalid lapse count.`);
+    failImport(`Card "${lineId}" has an invalid lapse count.`);
   }
   return { lineId, ease, intervalDays, reps, due, lapses };
 }
 
 function parseReview(value: unknown, index: number): ReviewEntry {
   if (!isRecord(value)) {
-    throw new Error(`Review entry ${index + 1} is not an object.`);
+    failImport(`Review entry ${index + 1} is not an object.`);
   }
   const { id, lineId, date, passed, mode, timestamp } = value;
   if (typeof id !== "string" || id.length === 0) {
-    throw new Error(`Review entry ${index + 1} has an invalid id.`);
+    failImport(`Review entry ${index + 1} has an invalid id.`);
   }
   if (typeof lineId !== "string" || lineId.length === 0) {
-    throw new Error(`Review entry ${index + 1} has an invalid lineId.`);
+    failImport(`Review entry ${index + 1} has an invalid lineId.`);
   }
   if (!isIsoDateString(date)) {
-    throw new Error(`Review entry ${index + 1} has an invalid date.`);
+    failImport(`Review entry ${index + 1} has an invalid date.`);
   }
   if (typeof passed !== "boolean") {
-    throw new Error(`Review entry ${index + 1} has an invalid pass flag.`);
+    failImport(`Review entry ${index + 1} has an invalid pass flag.`);
   }
   if (mode !== "session" && mode !== "practice") {
-    throw new Error(`Review entry ${index + 1} has an invalid mode.`);
+    failImport(`Review entry ${index + 1} has an invalid mode.`);
   }
   const normalizedMode: ReviewMode = mode;
   let normalizedTimestamp: string;
   if (timestamp === undefined) {
     normalizedTimestamp = `${date}T12:00:00.000Z`;
   } else if (typeof timestamp !== "string" || timestamp.length === 0) {
-    throw new Error(`Review entry ${index + 1} has an invalid timestamp.`);
+    failImport(`Review entry ${index + 1} has an invalid timestamp.`);
   } else {
     normalizedTimestamp = timestamp;
   }
@@ -245,25 +245,38 @@ function parseReview(value: unknown, index: number): ReviewEntry {
 
 function parseStreak(value: unknown): Streak {
   if (!isRecord(value)) {
-    throw new Error("Progress streak is missing or invalid.");
+    failImport("Progress streak is missing or invalid.");
   }
   const { current, longest, lastReviewDate } = value;
   if (typeof current !== "number" || !Number.isInteger(current) || current < 0) {
-    throw new Error("Streak current count is invalid.");
+    failImport("Streak current count is invalid.");
   }
   if (typeof longest !== "number" || !Number.isInteger(longest) || longest < 0) {
-    throw new Error("Streak longest count is invalid.");
+    failImport("Streak longest count is invalid.");
   }
   if (lastReviewDate !== null && !isIsoDateString(lastReviewDate)) {
-    throw new Error("Streak last review date is invalid.");
+    failImport("Streak last review date is invalid.");
   }
   return { current, longest, lastReviewDate };
 }
 
-/**
- * Parses and validates an export produced by `exportJSON`.
- * Throws an Error with a user-readable message when the file cannot be imported.
- */
+export const IMPORT_FAILED_SUFFIX = "Your progress was not changed.";
+
+/** Builds the consistent user-facing message for any failed progress import. */
+export function importFailureMessage(detail: string): string {
+  const trimmed = detail.trim();
+  const normalized =
+    trimmed.length > 0
+      ? `${trimmed[0].toLowerCase()}${trimmed.slice(1)}`
+      : "the file could not be read.";
+  const punctuation = normalized.endsWith(".") ? "" : ".";
+  return `Import failed: ${normalized}${punctuation} ${IMPORT_FAILED_SUFFIX}`;
+}
+
+function failImport(detail: string): never {
+  throw new Error(importFailureMessage(detail));
+}
+
 export type ProgressImportResult =
   | { ok: true; data: ProgressData }
   | { ok: false; message: string };
@@ -279,56 +292,68 @@ export async function readProgressFile(file: {
   try {
     text = await file.text();
   } catch {
-    return { ok: false, message: "Could not read that file." };
+    return { ok: false, message: importFailureMessage("could not read that file.") };
   }
   try {
     return { ok: true, data: importJSON(text) };
   } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.startsWith("Import failed:") &&
+      error.message.endsWith(IMPORT_FAILED_SUFFIX)
+    ) {
+      return { ok: false, message: error.message };
+    }
     return {
       ok: false,
-      message:
+      message: importFailureMessage(
         error instanceof Error && error.message
           ? error.message
-          : "Could not read that file.",
+          : "could not read that file.",
+      ),
     };
   }
 }
 
+/**
+ * Parses and validates an export produced by `exportJSON`.
+ * Throws an Error with a user-readable message when the file cannot be imported.
+ */
 export function importJSON(json: string): ProgressData {
   let parsed: unknown;
   try {
     parsed = JSON.parse(json);
   } catch {
-    throw new Error("That file is not valid JSON.");
+    failImport("that file is not valid JSON.");
   }
   if (!isRecord(parsed)) {
-    throw new Error("That file is not an Opening Trainer progress export.");
+    failImport(`that file is not an Opening Trainer progress export.`);
   }
   if (parsed.app !== APP_ID) {
-    throw new Error("That file is not an Opening Trainer progress export.");
+    failImport(`that file is not an Opening Trainer progress export.`);
   }
   if (parsed.version !== EXPORT_VERSION) {
-    throw new Error(`Unsupported progress export version: ${String(parsed.version)}.`);
+    failImport(`Unsupported progress export version: ${String(parsed.version)}.`);
   }
   const raw = parsed.progress;
   if (!isRecord(raw)) {
-    throw new Error("The progress export is missing its progress data.");
+    failImport("The progress export is missing its progress data.");
   }
   if (!isRecord(raw.cards)) {
-    throw new Error("The progress export has invalid cards.");
+    failImport("The progress export has invalid cards.");
   }
   const cards: Record<string, Card> = {};
   for (const [lineId, value] of Object.entries(raw.cards)) {
     cards[lineId] = parseCard(lineId, value);
   }
   if (!Array.isArray(raw.reviews)) {
-    throw new Error("The progress export has an invalid review log.");
+    failImport("The progress export has an invalid review log.");
   }
   const reviews = raw.reviews.map((value, index) => parseReview(value, index));
   const seenReviewIds = new Set<string>();
   for (const review of reviews) {
     if (seenReviewIds.has(review.id)) {
-      throw new Error("The progress export contains duplicate review ids.");
+      failImport("The progress export contains duplicate review ids.");
     }
     seenReviewIds.add(review.id);
   }
@@ -336,11 +361,11 @@ export function importJSON(json: string): ProgressData {
   let introduced: Record<string, string> = {};
   if (raw.introduced !== undefined) {
     if (!isRecord(raw.introduced)) {
-      throw new Error("The progress export has invalid introduction dates.");
+      failImport("The progress export has invalid introduction dates.");
     }
     for (const [lineId, date] of Object.entries(raw.introduced)) {
       if (!isIsoDateString(date)) {
-        throw new Error(`Introduction date for "${lineId}" is invalid.`);
+        failImport(`Introduction date for "${lineId}" is invalid.`);
       }
       introduced = { ...introduced, [lineId]: date };
     }
