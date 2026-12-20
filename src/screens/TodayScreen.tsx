@@ -29,6 +29,7 @@ import { OpeningCardPlayer } from "./OpeningCardPlayer";
 import { activeStreak, emptyStreakMeta, streakStatus } from "../lib/streak";
 import type { ProgressData, Repertoire } from "../lib/types";
 import { PlayIcon } from "../components/Icons";
+import { InstallAppButton } from "../components/InstallAppButton";
 import { CheckpointPlayer } from "./CheckpointPlayer";
 import { PuzzlePlayer } from "./PuzzlePlayer";
 
@@ -755,6 +756,8 @@ export function TodayScreen({
           })}
         </div>
       </section>
+
+      <InstallAppButton />
     </div>
   );
 }
