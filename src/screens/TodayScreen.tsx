@@ -7,6 +7,11 @@ import {
   remainingNewAllowance,
   unintroducedLineIds,
 } from "../lib/progress";
+import {
+  BADGE_DEFINITIONS,
+  levelProgress,
+  xpForLevel,
+} from "../lib/rewards";
 import { activeStreak, emptyStreakMeta, streakStatus } from "../lib/streak";
 import type { ProgressData, Repertoire } from "../lib/types";
 import { PlayIcon } from "../components/Icons";
@@ -22,6 +27,8 @@ interface TodayScreenProps {
   repertoire: Repertoire;
   today: string;
   lastSummary: SessionSummary | null;
+  badgeAnnouncements?: string[];
+  onOpenRewards?: () => void;
   onStartReview: () => void;
 }
 
@@ -43,8 +50,13 @@ export function TodayScreen({
   repertoire,
   today,
   lastSummary,
+  badgeAnnouncements = [],
+  onOpenRewards,
   onStartReview,
 }: TodayScreenProps) {
+  const rewardsXp = progress.rewards?.xp ?? 0;
+  const level = levelProgress(rewardsXp);
+  const nextLevelXp = xpForLevel(level.level + 1);
   const dueCount = dueLineIds(repertoire, progress, today).length;
   const remainingNew = remainingNewAllowance(progress, today);
   const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
@@ -88,6 +100,63 @@ export function TodayScreen({
           {introducedToday} new today
         </div>
       </header>
+
+      {badgeAnnouncements.length > 0 && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-2xl border border-sage-deep bg-sage/70 px-4 py-3 text-sm font-semibold text-pine"
+        >
+          {badgeAnnouncements
+            .map(
+              (id) =>
+                `Badge unlocked: ${
+                  BADGE_DEFINITIONS.find((badge) => badge.id === id)?.name ?? id
+                }`,
+            )
+            .join(" · ")}
+        </div>
+      )}
+
+      <section className="rounded-2xl border border-paper-deep bg-card p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
+            Training progress
+          </p>
+          {onOpenRewards && (
+            <button
+              type="button"
+              onClick={onOpenRewards}
+              className="min-h-11 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-pine hover:bg-paper-deep"
+            >
+              Rewards
+            </button>
+          )}
+        </div>
+        <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
+          <span className="font-display text-2xl font-semibold text-ink">
+            Level {level.level}
+          </span>
+          <span className="text-sm text-ink-soft">{level.xp} XP total</span>
+        </p>
+        <div
+          role="progressbar"
+          aria-label={`Progress to level ${level.level + 1}`}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(level.fraction * 100)}
+          className="mt-2 h-3 overflow-hidden rounded-full bg-sand"
+        >
+          <div
+            className="h-full rounded-full bg-amber transition-[width]"
+            style={{ width: `${Math.round(level.fraction * 100)}%` }}
+          />
+        </div>
+        <p className="mt-1 text-sm text-ink-soft">
+          {nextLevelXp - level.xp} XP to level {level.level + 1} · training
+          progress, not a chess rating
+        </p>
+      </section>
 
       <section className="relative overflow-hidden rounded-3xl bg-pine p-5 text-paper shadow-[0_12px_32px_rgba(31,58,46,0.22)]">
         <div

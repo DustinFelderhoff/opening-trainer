@@ -49,6 +49,7 @@ export default function App() {
     black: false,
   });
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
+  const [badgeAnnouncements, setBadgeAnnouncements] = useState<string[]>([]);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [blockingStorageError, setBlockingStorageError] = useState<string | null>(null);
 
@@ -151,20 +152,40 @@ export default function App() {
 
   const handleGrade = (passed: boolean) => {
     if (view.kind !== "drill") {
-      return;
+      return null;
+    }
+    const current = progressRef.current;
+    if (!current) {
+      return null;
     }
     const lineId = view.lineId;
     const inSession = session !== null;
-    updateProgress(
-      (current) =>
-        commitGrade(
-          current,
-          lineId,
-          passed,
-          todayISO(),
-          inSession ? "session" : "practice",
-        ).progress,
+    const lineIdsByColor = {
+      white: repertoire.openings
+        .filter((opening) => opening.color === "white")
+        .map((opening) => opening.id),
+      black: repertoire.openings
+        .filter((opening) => opening.color === "black")
+        .map((opening) => opening.id),
+    };
+    const result = commitGrade(
+      current,
+      lineId,
+      passed,
+      todayISO(),
+      inSession ? "session" : "practice",
+      undefined,
+      lineIdsByColor,
     );
+    progressRef.current = result.progress;
+    setProgress(result.progress);
+    persist(result.progress);
+    if (result.unlockedBadgeIds.length > 0) {
+      setBadgeAnnouncements((previous) => [
+        ...previous,
+        ...result.unlockedBadgeIds.filter((id) => !previous.includes(id)),
+      ]);
+    }
     if (inSession) {
       setSession((previous) =>
         previous
@@ -176,6 +197,13 @@ export default function App() {
           : previous,
       );
     }
+    return {
+      xpGained: result.xpGained,
+      masteryBonus: result.masteryBonus,
+      bestInterval: result.bestInterval,
+      intervalAfterDays: result.intervalAfterDays,
+      unlockedBadgeIds: result.unlockedBadgeIds,
+    };
   };
 
   const handleContinueSession = () => {
@@ -328,6 +356,8 @@ export default function App() {
           repertoire={repertoire}
           today={now}
           lastSummary={lastSummary}
+          badgeAnnouncements={badgeAnnouncements}
+          onOpenRewards={() => setView({ kind: "tabs", tab: "settings" })}
           onStartReview={handleStartReview}
         />
       );

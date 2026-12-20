@@ -31,11 +31,19 @@ export interface DrillSessionInfo {
   total: number;
 }
 
+export interface GradeOutcome {
+  xpGained: number;
+  masteryBonus: boolean;
+  bestInterval: number | null;
+  intervalAfterDays: number;
+  unlockedBadgeIds: string[];
+}
+
 interface DrillScreenProps {
   line: OpeningLine;
   session?: DrillSessionInfo | null;
   onExit: () => void;
-  onGrade: (passed: boolean) => void;
+  onGrade: (passed: boolean) => GradeOutcome | null | void;
   onContinue: () => void;
   onDone: () => void;
 }
@@ -71,6 +79,7 @@ export function DrillScreen({
   const [hintNonce, setHintNonce] = useState(0);
   const [result, setResult] = useState<DrillResult | null>(null);
   const resultRef = useRef<DrillResult | null>(null);
+  const [gradeOutcome, setGradeOutcome] = useState<GradeOutcome | null>(null);
   const gradedRef = useRef(false);
   const onGradeRef = useRef(onGrade);
   onGradeRef.current = onGrade;
@@ -79,7 +88,10 @@ export function DrillScreen({
   useEffect(() => {
     if (result && !gradedRef.current) {
       gradedRef.current = true;
-      onGradeRef.current(result.passed);
+      const outcome = onGradeRef.current(result.passed);
+      if (outcome) {
+        setGradeOutcome(outcome);
+      }
     }
   }, [result]);
 
@@ -92,6 +104,7 @@ export function DrillScreen({
     setFen(currentFen(fresh));
     setHint(null);
     setResult(null);
+    setGradeOutcome(null);
     setMessage(welcomeMessage(fresh));
   };
 
@@ -186,11 +199,19 @@ export function DrillScreen({
   } ${result ? "Line complete." : "Your move — play the line from memory."} Moves played: ${playedMoves}.`;
 
   const announcement = result
-    ? result.passed
-      ? "Line complete — clean sheet."
-      : `Line complete with ${result.mistakes} ${
-          result.mistakes === 1 ? "mistake" : "mistakes"
-        }.`
+    ? `${
+        result.passed
+          ? "Line complete — clean sheet."
+          : `Line complete with ${result.mistakes} ${
+              result.mistakes === 1 ? "mistake" : "mistakes"
+            }.`
+      }${
+        gradeOutcome && gradeOutcome.xpGained > 0
+          ? ` +${gradeOutcome.xpGained} XP${
+              gradeOutcome.masteryBonus ? " · Mastered" : ""
+            }.`
+          : ""
+      }`
     : hint
       ? `Not in the line (${drill.mistakes} ${
           drill.mistakes === 1 ? "mistake" : "mistakes"
@@ -303,6 +324,23 @@ export function DrillScreen({
                       result.mistakes === 1 ? "mistake" : "mistakes"
                     }. The interval resets to today, so this line is due again for extra practice.`}
               </p>
+              {result.passed && gradeOutcome && gradeOutcome.xpGained > 0 && (
+                <p className="mt-2 inline-flex rounded-full bg-sage px-3 py-1.5 text-sm font-bold text-pine">
+                  +{gradeOutcome.xpGained} XP
+                  {gradeOutcome.masteryBonus
+                    ? " · Mastery bonus: +50 XP · Mastered"
+                    : ""}
+                </p>
+              )}
+              {result.passed &&
+                session &&
+                gradeOutcome &&
+                gradeOutcome.xpGained === 0 && (
+                  <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+                    Retention best: {gradeOutcome.bestInterval ?? 0} days · next{" "}
+                    {gradeOutcome.intervalAfterDays} days
+                  </p>
+                )}
             </div>
           </div>
 

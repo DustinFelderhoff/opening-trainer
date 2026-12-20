@@ -8,6 +8,12 @@ import {
 import { exportJSON, progressSummary, readProgressFile } from "../lib/storage";
 import { ensurePersisted, type PersistenceInfo } from "../lib/persist";
 import { normalizeChesscomUsername } from "../lib/profile";
+import {
+  BADGE_DEFINITIONS,
+  emptyRewards,
+  levelProgress,
+  xpForLevel,
+} from "../lib/rewards";
 import { todayISO } from "../lib/srs";
 import { activeStreak, emptyStreakMeta } from "../lib/streak";
 import type { ProgressData } from "../lib/types";
@@ -75,6 +81,20 @@ export function SettingsScreen({
   );
   const currentSummary = progressSummary(progress);
   const importedSummary = pendingImport ? progressSummary(pendingImport) : null;
+  const rewards = progress.rewards ?? emptyRewards();
+  const level = levelProgress(rewards.xp);
+  const nextLevelXp = xpForLevel(level.level + 1);
+  const bestRetention = Math.max(
+    0,
+    ...Object.values(rewards.bestInterval),
+  );
+  const sourceRows: Array<{ label: string; value: number }> = [
+    { label: "Reviews", value: rewards.xpBySource.review },
+    { label: "Mastery", value: rewards.xpBySource.mastery },
+    { label: "Puzzles", value: rewards.xpBySource.puzzle },
+    { label: "Streak", value: rewards.xpBySource.streak },
+    { label: "Puzzle of the day", value: rewards.xpBySource.potd },
+  ];
 
   const handleSaveUsername = async () => {
     const raw = username.trim();
@@ -345,6 +365,87 @@ export function SettingsScreen({
             {progress.profile.chesscom.startingBand}.
           </p>
         )}
+      </section>
+
+      <section
+        id="rewards"
+        className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm"
+      >
+        <h2 className="font-display text-xl font-semibold text-ink">Rewards</h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          Training progress only — levels and badges are not a chess rating.
+        </p>
+        <div className="mt-3 rounded-2xl bg-paper p-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="font-display text-2xl font-semibold text-ink">
+              Level {level.level}
+            </p>
+            <p className="text-sm font-semibold text-ink-soft">
+              {rewards.xp} XP total
+            </p>
+          </div>
+          <div
+            role="progressbar"
+            aria-label={`Progress to level ${level.level + 1}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(level.fraction * 100)}
+            className="mt-2 h-3 overflow-hidden rounded-full bg-sand"
+          >
+            <div
+              className="h-full rounded-full bg-amber"
+              style={{ width: `${Math.round(level.fraction * 100)}%` }}
+            />
+          </div>
+          <p className="mt-2 text-sm text-ink-soft">
+            {nextLevelXp - rewards.xp} XP to level {level.level + 1}
+            {bestRetention > 0
+              ? ` · Best retention ${bestRetention} ${bestRetention === 1 ? "day" : "days"}`
+              : ""}
+          </p>
+        </div>
+
+        <h3 className="mt-4 text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
+          XP by source
+        </h3>
+        <dl className="mt-2 grid grid-cols-1 gap-2 min-[300px]:grid-cols-2">
+          {sourceRows.map((row) => (
+            <div
+              key={row.label}
+              className="flex items-baseline justify-between gap-2 rounded-xl bg-paper px-3 py-2 text-sm"
+            >
+              <dt className="text-ink-soft">{row.label}</dt>
+              <dd className="font-semibold tabular-nums text-ink">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <h3 className="mt-5 text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
+          Badges
+        </h3>
+        <ul className="mt-2 space-y-2">
+          {BADGE_DEFINITIONS.map((badge) => {
+            const earnedDate = rewards.badges[badge.id];
+            return (
+              <li
+                key={badge.id}
+                className={`rounded-2xl border px-3 py-2.5 text-sm leading-snug ${
+                  earnedDate
+                    ? "border-sage-deep bg-sage/70 text-pine"
+                    : "border-paper-deep bg-paper text-ink-soft"
+                }`}
+              >
+                <p className="font-semibold text-ink">
+                  {badge.name}{" "}
+                  <span className="font-normal text-ink-soft">
+                    {earnedDate ? `· Earned ${earnedDate}` : "· Locked"}
+                  </span>
+                </p>
+                <p className="mt-0.5">{badge.condition}</p>
+              </li>
+            );
+          })}
+        </ul>
       </section>
 
       <section className="rounded-3xl border border-brick/15 bg-card p-5 shadow-sm">

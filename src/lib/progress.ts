@@ -1,5 +1,10 @@
 import { emptyProfile } from "./profile";
-import { emptyRewards } from "./rewards";
+import {
+  applyReviewPass,
+  emptyRewards,
+  evaluateBadges,
+  todayReviewPass,
+} from "./rewards";
 import { isMastered, isDue, newCard, todayISO, grade } from "./srs";
 import {
   emptyStreakMeta,
@@ -12,6 +17,7 @@ import type {
   Repertoire,
   ReviewEntry,
   ReviewMode,
+  RewardsData,
   Streak,
 } from "./types";
 
@@ -126,17 +132,29 @@ function newReviewId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+export interface LineIdsByColor {
+  white: string[];
+  black: string[];
+}
+
 export interface GradedResult {
   progress: ProgressData;
   card: Card;
   review: ReviewEntry;
   streak: Streak;
   firstIntroduction: boolean;
+  xpGained: number;
+  masteryBonus: boolean;
+  bestInterval: number | null;
+  intervalAfterDays: number;
+  unlockedBadgeIds: string[];
 }
 
 /**
  * Grades a line (pass = no mistakes), appends a review log entry, updates the streak
  * and records the first introduction date. Pure: returns a new ProgressData.
+ * Scheduled Today passes also run the high-water XP, mastery, streak-bonus and
+ * badge rules from 03-rewards.md.
  */
 export function commitGrade(
   progress: ProgressData,
@@ -145,6 +163,7 @@ export function commitGrade(
   today: string,
   mode: ReviewMode = "session",
   timestamp: string = new Date().toISOString(),
+  lineIdsByColor: LineIdsByColor = { white: [], black: [] },
 ): GradedResult {
   const existing = progress.cards[lineId];
   const base = existing ?? newCard(lineId, today);
@@ -171,15 +190,71 @@ export function commitGrade(
     mode,
     timestamp,
   };
+  const cards = { ...progress.cards, [lineId]: card };
+  const reviews = [...progress.reviews, review];
+  const oldRewards = progress.rewards ?? emptyRewards();
+  let rewards: RewardsData = oldRewards;
+  if (passed && mode === "session") {
+    const failedEarlierToday = progress.reviews.some(
+      (entry) =>
+        entry.lineId === lineId && entry.date === today && entry.passed === false,
+    );
+    const firstAttemptToday = !progress.reviews.some(
+      (entry) => entry.lineId === lineId && entry.date === today,
+    );
+    rewards = applyReviewPass(
+      oldRewards,
+      {
+        lineId,
+        date: today,
+        intervalAfterDays: card.intervalDays,
+        mode,
+        due: dueBeforeAttempt,
+        failedEarlierToday,
+        firstAttemptToday,
+      },
+      {
+        streak,
+        today,
+        todayReviewPass: todayReviewPass(reviews, today),
+        streakMeta: streakResult.meta,
+      },
+    );
+    rewards = evaluateBadges(rewards, {
+      cards,
+      streak,
+      lineIdsByColor,
+      today,
+    });
+  }
+  const xpGained = rewards.xp - oldRewards.xp;
+  const masteryKey = `mastery:${lineId}`;
+  const masteryBonus =
+    !(masteryKey in oldRewards.granted) && masteryKey in rewards.granted;
+  const unlockedBadgeIds = Object.keys(rewards.badges).filter(
+    (id) => !oldRewards.badges[id],
+  );
   const next: ProgressData = {
     ...progress,
-    cards: { ...progress.cards, [lineId]: card },
-    reviews: [...progress.reviews, review],
+    cards,
+    reviews,
     streak,
     introduced,
     streakMeta: streakResult.meta,
+    rewards,
   };
-  return { progress: next, card, review, streak, firstIntroduction };
+  return {
+    progress: next,
+    card,
+    review,
+    streak,
+    firstIntroduction,
+    xpGained,
+    masteryBonus,
+    bestInterval: rewards.bestInterval[lineId] ?? null,
+    intervalAfterDays: card.intervalDays,
+    unlockedBadgeIds,
+  };
 }
 
 /** Applies a Rest Day when the Today queue is empty for `repertoire` on `today`. */

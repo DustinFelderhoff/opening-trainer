@@ -12,6 +12,7 @@ import {
   remainingNewAllowance,
   unintroducedLineIds,
 } from "./progress";
+import { emptyRewards } from "./rewards";
 import { newCard } from "./srs";
 import { emptyStreakMeta, streakStatus } from "./streak";
 import type { OpeningLine, ProgressData, Repertoire } from "./types";
@@ -90,6 +91,84 @@ describe("progress status and daily plan", () => {
     ]);
     // Idempotent: a second Learn completion does not change anything.
     expect(markLineLearned(learned, "l1", TODAY)).toBe(learned);
+  });
+
+  it("wires review XP, streak bonus and badges into commitGrade", () => {
+    const lineIdsByColor = { white: ["l1"], black: [] };
+    const first = commitGrade(
+      emptyProgress(),
+      "l1",
+      true,
+      TODAY,
+      "session",
+      undefined,
+      lineIdsByColor,
+    );
+    expect(first.xpGained).toBe(7); // first payable pass 5 + streak bonus 2
+    expect(first.progress.rewards?.xpBySource).toMatchObject({ review: 5, streak: 2 });
+    expect(first.progress.rewards?.bestInterval.l1).toBe(1);
+    expect(first.unlockedBadgeIds).toEqual(["first-recall"]);
+    expect(first.progress.rewards?.badges["first-recall"]).toBe(TODAY);
+
+    const practice = commitGrade(
+      first.progress,
+      "l1",
+      true,
+      TODAY,
+      "practice",
+      undefined,
+      lineIdsByColor,
+    );
+    expect(practice.xpGained).toBe(0);
+    expect(practice.progress.rewards).toBe(first.progress.rewards);
+
+    const failed = commitGrade(
+      first.progress,
+      "l1",
+      false,
+      TODAY,
+      "session",
+      undefined,
+      lineIdsByColor,
+    );
+    expect(failed.xpGained).toBe(0);
+    expect(failed.progress.rewards).toBe(first.progress.rewards);
+
+    // High-water pass with mastery payout.
+    const masteredBase = emptyProgress();
+    masteredBase.cards.l1 = {
+      lineId: "l1",
+      ease: 2.5,
+      intervalDays: 10,
+      reps: 3,
+      due: TODAY,
+      lapses: 0,
+    };
+    masteredBase.rewards = {
+      ...emptyRewards(),
+      bestInterval: { l1: 5 },
+      granted: { "review:l1:2026-01-01": "2026-01-01" },
+      xpBySource: { ...emptyRewards().xpBySource, review: 5 },
+      xp: 5,
+      stats: { ...emptyRewards().stats, passedReviews: 1 },
+    };
+    const mastered = commitGrade(
+      masteredBase,
+      "l1",
+      true,
+      TODAY,
+      "session",
+      undefined,
+      lineIdsByColor,
+    );
+    // intervalAfter = round(10*2.5)=25, payable retained 15 + mastery 50 + streak 2.
+    expect(mastered.intervalAfterDays).toBe(25);
+    expect(mastered.bestInterval).toBe(25);
+    expect(mastered.masteryBonus).toBe(true);
+    expect(mastered.xpGained).toBe(15 + 50 + 2);
+    expect(mastered.unlockedBadgeIds).toEqual(
+      expect.arrayContaining(["first-mastery", "london-mastered"]),
+    );
   });
 
   it("passing a new line creates a learning card due tomorrow and logs the review", () => {
