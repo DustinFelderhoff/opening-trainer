@@ -4,6 +4,7 @@ import {
   distinguishingMovesByLine,
   formatMoveLabel,
   formatMoveSequence,
+  lineButtonLabel,
 } from "./moveText";
 import type { OpeningLine } from "./types";
 
@@ -30,6 +31,30 @@ describe("move text helpers", () => {
 });
 
 describe("distinguishingMovesByLine", () => {
+  it("includes distinguishing moves in same-name line button labels", () => {
+    expect(lineButtonLabel("London System")).toBe("London System");
+    const lines = [
+      line("a", "London System", ["d4", "Nf6", "Nf3", "g6", "Bf4"]),
+      line("b", "London System", ["d4", "Nf6", "Nf3", "g6", "Bf4", "Bg7", "e3"]),
+      line("c", "London System", [
+        "d4",
+        "Nf6",
+        "Nf3",
+        "g6",
+        "Bf4",
+        "Bg7",
+        "e3",
+        "d6",
+      ]),
+    ];
+    const hints = distinguishingMovesByLine(lines);
+    const labels = lines.map((opening) =>
+      lineButtonLabel(opening.name, hints[opening.id]),
+    );
+    expect(labels.every((label) => label.startsWith("London System — "))).toBe(true);
+    expect(new Set(labels).size).toBe(3);
+  });
+
   it("keeps unique names unlabelled and gives duplicates unique suffixes", () => {
     const lines = [
       line("a", "London System", ["d4", "Nf6", "Nf3", "g6", "Bf4"]),

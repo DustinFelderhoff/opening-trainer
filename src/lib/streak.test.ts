@@ -68,6 +68,15 @@ describe("active streak for today", () => {
     expect(activeToday({ current: 0, longest: 0, lastReviewDate: null }, "2026-12-20")).toBe(0);
   });
 
+  it("keeps an imported streak whose last review date is in the future", () => {
+    const imported: Streak = { current: 2, longest: 4, lastReviewDate: "2026-12-20" };
+    expect(activeToday(imported, "2026-12-19")).toBe(2);
+    expect(activeToday(imported, "2026-12-20")).toBe(2);
+    // Still alive the day after, then breaks once a full day is missed.
+    expect(activeToday(imported, "2026-12-21")).toBe(2);
+    expect(activeToday(imported, "2026-12-22")).toBe(0);
+  });
+
   it("computes signed day gaps safely across months and years", () => {
     expect(daysBetween("2026-12-31", "2027-01-01")).toBe(1);
     expect(daysBetween("2026-12-19", "2026-12-19")).toBe(0);

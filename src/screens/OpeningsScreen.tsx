@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { OPENING_GROUPS, linesForGroup } from "../data";
-import { distinguishingMovesByLine } from "../lib/moveText";
+import { distinguishingMovesByLine, lineButtonLabel } from "../lib/moveText";
 import { lineStatus, type LineStatus } from "../lib/progress";
 import type { Color, ProgressData } from "../lib/types";
 import {
@@ -184,16 +184,19 @@ export function OpeningsScreen({
                             <button
                               type="button"
                               onClick={() => onLearn(line.id)}
-                              className="mt-1 flex min-h-11 w-full items-center py-1 text-left text-[15px] font-semibold leading-snug text-ink hover:text-pine"
+                              aria-label={lineButtonLabel(line.name, movesHint)}
+                              className="mt-1 flex min-h-11 w-full flex-wrap items-baseline gap-x-2 py-1 text-left text-[15px] font-semibold leading-snug text-ink hover:text-pine"
                             >
-                              {line.name}
+                              <span>{line.name}</span>
+                              {movesHint && (
+                                <span
+                                  aria-hidden="true"
+                                  className="text-sm font-normal text-ink-soft"
+                                >
+                                  — {movesHint}
+                                </span>
+                              )}
                             </button>
-                            {movesHint && (
-                              <p className="mt-2 rounded-xl bg-paper px-2.5 py-2 text-sm leading-snug text-ink-soft">
-                                <span className="sr-only">Distinguishing moves: </span>
-                                {movesHint}
-                              </p>
-                            )}
                             <div className="mt-3 grid grid-cols-2 gap-2">
                               <button
                                 type="button"

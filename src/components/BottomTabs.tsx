@@ -1,4 +1,3 @@
-import { useEffect, useRef } from "react";
 import { BookIcon, SlidersIcon, SunIcon } from "./Icons";
 
 export type Tab = "today" | "openings" | "settings";
@@ -15,43 +14,10 @@ const TABS: Array<{ id: Tab; label: string; Icon: typeof SunIcon }> = [
 ];
 
 export function BottomTabs({ active, onChange }: BottomTabsProps) {
-  const navRef = useRef<HTMLElement | null>(null);
-
-  // Publish the real rendered height so page content always reserves enough
-  // space for the bar at any zoom, font size or safe-area inset.
-  useEffect(() => {
-    const nav = navRef.current;
-    if (!nav) {
-      return;
-    }
-    const root = document.documentElement;
-    const update = () => {
-      root.style.setProperty(
-        "--tabbar-height",
-        `${Math.ceil(nav.getBoundingClientRect().height)}px`,
-      );
-    };
-    update();
-    let observer: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== "undefined") {
-      observer = new ResizeObserver(update);
-      observer.observe(nav);
-    }
-    window.addEventListener("resize", update);
-    window.addEventListener("orientationchange", update);
-    return () => {
-      observer?.disconnect();
-      window.removeEventListener("resize", update);
-      window.removeEventListener("orientationchange", update);
-      root.style.removeProperty("--tabbar-height");
-    };
-  }, []);
-
   return (
     <nav
-      ref={navRef}
       aria-label="Primary"
-      className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-paper-deep bg-card px-1 pt-1.5 shadow-[0_-6px_24px_rgba(28,42,36,0.08)]"
+      className="pb-safe sticky bottom-0 z-40 w-full shrink-0 border-t border-paper-deep bg-card px-1 pt-1.5 shadow-[0_-6px_24px_rgba(28,42,36,0.08)]"
     >
       <div className="mx-auto flex max-w-xl items-stretch justify-around">
         {TABS.map(({ id, label, Icon }) => {

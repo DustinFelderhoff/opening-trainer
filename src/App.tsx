@@ -341,11 +341,8 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-dvh bg-paper">
-      <main
-        className="pt-safe mx-auto min-h-dvh w-full max-w-xl px-4"
-        style={{ paddingBottom: "calc(var(--tabbar-height, 5rem) + 1.5rem)" }}
-      >
+    <div className="flex min-h-dvh flex-col bg-paper">
+      <main className="pt-safe mx-auto min-h-0 w-full max-w-xl flex-1 px-4 pb-6">
         {storageError && (
           <div
             role="alert"

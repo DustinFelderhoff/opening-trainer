@@ -27,6 +27,14 @@ export function formatMoveSequence(moves: string[], startIndex = 0): string {
 }
 
 /**
+ * Visible/accessible label for an opening line's name button. Same-name lines get
+ * their distinguishing move suffix inside the label so each button is unique.
+ */
+export function lineButtonLabel(name: string, distinguishingMoves?: string): string {
+  return distinguishingMoves ? `${name} — ${distinguishingMoves}` : name;
+}
+
+/**
  * For lines that share a name within the supplied set, returns the shortest
  * distinguishing SAN suffix for each line (or its full move list when the line
  * is a strict prefix of the others). Lines with unique names are omitted.

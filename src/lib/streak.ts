@@ -59,12 +59,14 @@ export function updateStreak(streak: Streak, reviewDate: string): Streak {
 
 /**
  * Streak to display on `today`. Yesterday's streak is still alive until today ends,
- * but once a full day has been missed it resets to 0.
+ * but once a full day has been missed it resets to 0. A last review date in the
+ * future (for example, imported from a device whose clock is ahead) is treated as
+ * today so the exported streak stays intact until a day is genuinely missed.
  */
 export function activeStreak(streak: Streak, today: string): number {
   if (!streak.lastReviewDate) {
     return 0;
   }
   const gap = daysBetween(streak.lastReviewDate, today);
-  return gap === 0 || gap === 1 ? streak.current : 0;
+  return gap <= 1 ? streak.current : 0;
 }
