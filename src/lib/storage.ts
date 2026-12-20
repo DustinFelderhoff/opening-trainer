@@ -1,5 +1,9 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import {
+  emptyGateCache,
+  type CheckpointGateCache,
+} from "./checkpointGate";
+import {
   decodeCompactJson,
   encodeAttemptRolling,
   encodeCompactJson,
@@ -151,6 +155,29 @@ function readIntroduced(value: unknown): Record<string, string> {
 
 function isIsoDateString(value: unknown): value is string {
   return typeof value === "string" && isIsoDate(value);
+}
+
+/** Loads the cached checkpoint-gate results from meta["checkpointGate"]. */
+export async function loadCheckpointGateCache(): Promise<CheckpointGateCache> {
+  const db = await getDB();
+  const row = await db.get("meta", "checkpointGate");
+  const value = row?.value;
+  if (
+    isRecord(value) &&
+    typeof value.cacheVersion === "string" &&
+    isRecord(value.results)
+  ) {
+    return value as unknown as CheckpointGateCache;
+  }
+  return emptyGateCache();
+}
+
+/** Persists checkpoint-gate results in meta["checkpointGate"]. */
+export async function saveCheckpointGateCache(
+  cache: CheckpointGateCache,
+): Promise<void> {
+  const db = await getDB();
+  await db.put("meta", { key: "checkpointGate", value: cache });
 }
 
 /** Loads cards, the review log, streak, introduction dates, rewards and profile. */

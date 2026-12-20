@@ -529,6 +529,15 @@ export function SettingsScreen({
             </p>
           </li>
           <li>
+            <p className="font-semibold text-ink">Stockfish 17.1 lite-single</p>
+            <p className="mt-0.5">
+              GPL-3.0 licence, by T. Romstad, M. Costalba, J. Kiiski, G. Linscott
+              and contributors. Used on-device via WebAssembly to verify the
+              Find-the-plan checkpoint options; loaded lazily and never bundled
+              into the initial app download.
+            </p>
+          </li>
+          <li>
             <p className="font-semibold text-ink">App libraries</p>
             <p className="mt-0.5">
               React (MIT), Vite (MIT), Tailwind CSS (MIT), idb (ISC), and vite-plugin-pwa

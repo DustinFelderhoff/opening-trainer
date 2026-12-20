@@ -2,9 +2,18 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BottomTabs, type Tab } from "./components/BottomTabs";
 import { findLine, repertoire } from "./data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "./lib/codec";
+import { CHECKPOINTS } from "./lib/checkpoints";
+import {
+  emptyGateCache,
+  gateResultReusable,
+  type CheckpointGateCache,
+} from "./lib/checkpointGate";
+import { runCheckpointGate } from "./lib/gateRunner";
+import { buildDailyPlan } from "./lib/plan";
 import {
   applyRestDayIfNeeded,
   buildTodayQueue,
+  commitCheckpointAttempt,
   commitGrade,
   commitPotdAttempt,
   commitPuzzleAttempt,
@@ -21,7 +30,9 @@ import type { BandId, PuzzleFocus, PuzzleSourceId } from "./lib/types";
 import {
   clearProgress,
   isNewerDatabaseError,
+  loadCheckpointGateCache,
   loadProgress,
+  saveCheckpointGateCache,
   saveProgress,
 } from "./lib/storage";
 import type { Color, ProgressData } from "./lib/types";
@@ -64,6 +75,62 @@ export default function App() {
   const [coreError, setCoreError] = useState<string | null>(null);
   const [coreRetryNonce, setCoreRetryNonce] = useState(0);
   const [autoStartPuzzleSet, setAutoStartPuzzleSet] = useState(false);
+  const [gateCache, setGateCache] = useState<CheckpointGateCache | null>(null);
+  const [gateRunning, setGateRunning] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let idleHandle: number | undefined;
+    let timeoutHandle: number | undefined;
+    const schedule = (fn: () => void) => {
+      if (typeof requestIdleCallback === "function") {
+        idleHandle = requestIdleCallback(() => fn(), { timeout: 500 });
+      } else {
+        timeoutHandle = window.setTimeout(fn, 0);
+      }
+    };
+    loadCheckpointGateCache()
+      .then((cached) => {
+        if (cancelled) return;
+        setGateCache(cached);
+        const needsRun = CHECKPOINTS.some(
+          (checkpoint) => !gateResultReusable(checkpoint, cached),
+        );
+        if (!needsRun) return;
+        schedule(() => {
+          if (cancelled) return;
+          setGateRunning(true);
+          void runCheckpointGate(CHECKPOINTS, cached, {
+            onUpdate: (next) => {
+              if (cancelled) return;
+              setGateCache(next);
+              void saveCheckpointGateCache(next).catch(() => undefined);
+            },
+          })
+            .then((result) => {
+              if (cancelled) return;
+              setGateCache(result.cache);
+              void saveCheckpointGateCache(result.cache).catch(() => undefined);
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              if (!cancelled) setGateRunning(false);
+            });
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setGateCache(emptyGateCache());
+      });
+    return () => {
+      cancelled = true;
+      if (idleHandle !== undefined && typeof cancelIdleCallback === "function") {
+        cancelIdleCallback(idleHandle);
+      }
+      if (timeoutHandle !== undefined) {
+        window.clearTimeout(timeoutHandle);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -431,6 +498,15 @@ export default function App() {
     };
   };
 
+  const handleCheckpointAttempt = (checkpointId: string, correct: boolean) => {
+    const current = progressRef.current;
+    if (!current) return;
+    const next = commitCheckpointAttempt(current, checkpointId, correct, todayISO());
+    progressRef.current = next;
+    setProgress(next);
+    persist(next);
+  };
+
   const handleSaveUsername = async (username: string | null) => {
     const current = progressRef.current;
     if (!current) return;
@@ -490,6 +566,17 @@ export default function App() {
   }
 
   const now = todayISO();
+  const dailyPlan = corePack
+    ? buildDailyPlan({
+        today: now,
+        progress,
+        profile: progress.profile ?? null,
+        repertoire,
+        corePack,
+        checkpoints: CHECKPOINTS,
+        gateCache: gateCache ?? emptyGateCache(),
+      })
+    : null;
   let content: ReactNode;
 
   if (view.kind === "tabs") {
@@ -510,6 +597,9 @@ export default function App() {
             setAutoStartPuzzleSet(true);
             setView({ kind: "tabs", tab: "puzzles" });
           }}
+          plan={dailyPlan}
+          gateRunning={gateRunning}
+          onCheckpointAttempt={handleCheckpointAttempt}
           onStartReview={handleStartReview}
         />
       );

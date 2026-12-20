@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { OPENING_GROUPS } from "../data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
+import { CHECKPOINT_BY_ID } from "../lib/checkpoints";
+import type { DailyPlan } from "../lib/plan";
 import type { PuzzleAttemptReward } from "../lib/puzzle";
 import { selectPuzzleOfDayRecord } from "../lib/puzzleContent";
 import {
@@ -23,6 +25,7 @@ import {
 import { activeStreak, emptyStreakMeta, streakStatus } from "../lib/streak";
 import type { ProgressData, Repertoire } from "../lib/types";
 import { PlayIcon } from "../components/Icons";
+import { CheckpointPlayer } from "./CheckpointPlayer";
 import { PuzzlePlayer } from "./PuzzlePlayer";
 
 export interface SessionSummary {
@@ -48,6 +51,9 @@ interface TodayScreenProps {
     potdDate?: string,
   ) => PuzzleAttemptReward;
   onStartPuzzleSet?: () => void;
+  plan?: DailyPlan | null;
+  gateRunning?: boolean;
+  onCheckpointAttempt: (checkpointId: string, correct: boolean) => void;
   onStartReview: () => void;
 }
 
@@ -76,17 +82,21 @@ export function TodayScreen({
   onRetryCore,
   onPuzzleAttempt,
   onStartPuzzleSet,
+  plan = null,
+  gateRunning = false,
+  onCheckpointAttempt,
   onStartReview,
 }: TodayScreenProps) {
   const [showPotd, setShowPotd] = useState(false);
+  const [showCheckpointId, setShowCheckpointId] = useState<string | null>(null);
   const rewards = progress.rewards ?? emptyRewards();
   const rewardsXp = rewards.xp;
   const level = levelProgress(rewardsXp);
   const nextLevelXp = xpForLevel(level.level + 1);
-  const plannedBand = plannedPuzzleBand(progress.profile, rewards);
-  const planned = plannedFocus(rewards);
+  const plannedBand = plan?.puzzles.band ?? plannedPuzzleBand(progress.profile, rewards);
+  const planned = plan?.puzzles.focus ?? plannedFocus(rewards);
   const plannedStats = puzzleBandStats(rewards, plannedBand);
-  const potdEntry = rewards.potdLog[today];
+  const potdEntry = plan?.puzzleOfTheDay ?? rewards.potdLog[today];
   const potdPuzzle = corePack ? selectPuzzleOfDayRecord(corePack, today) : null;
   const potdState =
     potdEntry && potdEntry.solved && potdEntry.firstTrySolved
@@ -102,12 +112,39 @@ export function TodayScreen({
         : planned === "middlegame-tactics"
           ? "Middlegame tactics"
           : "London";
-  const dueCount = dueLineIds(repertoire, progress, today).length;
+  const dueCount = plan?.lineReview.due.length ?? dueLineIds(repertoire, progress, today).length;
   const remainingNew = remainingNewAllowance(progress, today);
   const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
-  const newPlanned = Math.min(remainingNew, unintroducedCount);
-  const queueLength = dueCount + newPlanned;
+  const newPlanned =
+    plan?.lineReview.newLines.length ?? Math.min(remainingNew, unintroducedCount);
+  const queueLength = plan?.lineReview.queue.length ?? dueCount + newPlanned;
   const introducedToday = introducedTodayCount(progress, today);
+  const activeCheckpoint = showCheckpointId
+    ? CHECKPOINT_BY_ID.get(showCheckpointId)
+    : undefined;
+  if (activeCheckpoint) {
+    return (
+      <CheckpointPlayer
+        key={activeCheckpoint.id}
+        checkpoint={activeCheckpoint}
+        firstTryState={rewards.checkpointLog[activeCheckpoint.id] ?? null}
+        onAttempt={onCheckpointAttempt}
+        onExit={() => setShowCheckpointId(null)}
+      />
+    );
+  }
+  const visibleCheckpoints = plan
+    ? [
+        ...plan.checkpoints.suggestedIds,
+        ...plan.checkpoints.visibleIds.filter(
+          (id) => !plan.checkpoints.suggestedIds.includes(id),
+        ),
+      ]
+        .map((id) => CHECKPOINT_BY_ID.get(id))
+        .filter((checkpoint): checkpoint is NonNullable<typeof checkpoint> =>
+          Boolean(checkpoint),
+        )
+    : [];
   const streakMeta = progress.streakMeta ?? emptyStreakMeta();
   const status = streakStatus(progress.streak, streakMeta, today);
   const streakDays = activeStreak(progress.streak, streakMeta, today);
@@ -416,6 +453,84 @@ export function TodayScreen({
           </p>
         )}
       </section>
+
+      {plan && (
+        <section
+          aria-labelledby="checkpoints-heading"
+          className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2
+              id="checkpoints-heading"
+              className="font-display text-xl font-semibold text-ink"
+            >
+              Find the plan checkpoints
+            </h2>
+            {plan.checkpoints.suggestedIds.length > 0 && (
+              <span className="rounded-full bg-sage px-3 py-1 text-sm font-semibold text-pine">
+                {plan.checkpoints.suggestedIds.length} suggested
+              </span>
+            )}
+          </div>
+          {visibleCheckpoints.length > 0 ? (
+            <ul className="mt-3 space-y-2">
+              {visibleCheckpoints.map((checkpoint) => {
+                const log = rewards.checkpointLog[checkpoint.id];
+                return (
+                  <li
+                    key={checkpoint.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-paper p-3"
+                  >
+                    <div className="min-w-0 text-sm">
+                      <p className="font-semibold text-ink">
+                        {checkpoint.lineName}{" "}
+                        <span className="font-normal text-ink-soft">
+                          · {checkpoint.eco}
+                        </span>
+                      </p>
+                      <p className="mt-0.5 text-ink-soft">
+                        {log
+                          ? log.firstTry
+                            ? "First try correct"
+                            : `Attempted ${log.attempts}×`
+                          : plan.checkpoints.suggestedIds.includes(checkpoint.id)
+                            ? "Suggested after your recent line"
+                            : "Not tried yet"}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowCheckpointId(checkpoint.id)}
+                      className="min-h-11 shrink-0 rounded-xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
+                    >
+                      {log ? "Review" : "Start"}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+              {gateRunning
+                ? "Verifying checkpoints with the on-device engine…"
+                : "Verified checkpoints will appear here once the on-device engine has checked them."}
+            </p>
+          )}
+        </section>
+      )}
+
+      {plan && plan.reasons.length > 0 && (
+        <section className="rounded-2xl border border-paper-deep bg-card p-4 text-sm leading-relaxed text-ink-soft">
+          <h2 className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
+            Plan notes
+          </h2>
+          <ul className="mt-1 space-y-1">
+            {plan.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm">
         <h2 className="font-display text-xl font-semibold text-ink">Repertoire</h2>

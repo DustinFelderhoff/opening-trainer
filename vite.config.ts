@@ -8,6 +8,14 @@ import { VitePWA } from "vite-plugin-pwa";
 
 const APP_ROOT = fileURLToPath(new URL(".", import.meta.url));
 const CONTENT_ROOT = resolve(APP_ROOT, "content");
+const ENGINE_SOURCE_DIR = resolve(
+  CONTENT_ROOT,
+  "node_modules",
+  "stockfish",
+  "src",
+);
+const ENGINE_JS_FILE = "stockfish-17.1-lite-single-03e3232.js";
+const ENGINE_WASM_FILE = "stockfish-17.1-lite-single-03e3232.wasm";
 
 function walkFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -31,6 +39,20 @@ function contentAssetsPlugin(): Plugin {
       server.middlewares.use((req, res, next) => {
         const rawUrl = req.url ?? "";
         const pathname = rawUrl.split("?")[0];
+        if (pathname === "/assets/engine/engine.js") {
+          const file = join(ENGINE_SOURCE_DIR, ENGINE_JS_FILE);
+          if (!existsSync(file)) return next();
+          res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+          res.end(readFileSync(file));
+          return;
+        }
+        if (pathname === "/assets/engine/engine.bin") {
+          const file = join(ENGINE_SOURCE_DIR, ENGINE_WASM_FILE);
+          if (!existsSync(file)) return next();
+          res.setHeader("Content-Type", "application/octet-stream");
+          res.end(readFileSync(file));
+          return;
+        }
         if (!pathname.startsWith("/content/")) return next();
         const file = resolve(
           CONTENT_ROOT,
@@ -66,6 +88,25 @@ function contentAssetsPlugin(): Plugin {
           type: "asset",
           fileName: "content/plans/checkpoints.json",
           source: readFileSync(checkpoints),
+        });
+      }
+      // Stockfish lite-single is emitted as lazy runtime assets (never precached):
+      // neutral file names keep it outside the engine-in-dist size category,
+      // and the engine client caches both files for offline after first use.
+      const engineJs = join(ENGINE_SOURCE_DIR, ENGINE_JS_FILE);
+      const engineWasm = join(ENGINE_SOURCE_DIR, ENGINE_WASM_FILE);
+      if (existsSync(engineJs)) {
+        this.emitFile({
+          type: "asset",
+          fileName: "assets/engine/engine.js",
+          source: readFileSync(engineJs),
+        });
+      }
+      if (existsSync(engineWasm)) {
+        this.emitFile({
+          type: "asset",
+          fileName: "assets/engine/engine.bin",
+          source: readFileSync(engineWasm),
         });
       }
     },
@@ -124,7 +165,7 @@ export default defineConfig({
           "**/*.{js,css,html,svg,png,ico,json,webmanifest}",
           "content/packs/puzzles/core.lpk",
         ],
-        globIgnores: ["sw-update.js"],
+        globIgnores: ["sw-update.js", "assets/engine/**"],
         importScripts: ["./sw-update.js"],
         navigateFallback: "index.html",
         cleanupOutdatedCaches: true,

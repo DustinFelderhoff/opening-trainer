@@ -4,6 +4,7 @@ import {
   completePotdAttempt,
   emptyRewards,
   evaluateBadges,
+  recordCheckpointAttempt,
   recordPuzzleAttempt,
   todayReviewPass,
   type PotdAttemptInput,
@@ -324,6 +325,21 @@ export function commitPotdAttempt(
       (id) => !oldRewards.badges[id],
     ),
   };
+}
+
+/** Applies a checkpoint submission (first-try/attempts only; never XP/badges). */
+export function commitCheckpointAttempt(
+  progress: ProgressData,
+  checkpointId: string,
+  correct: boolean,
+  date: string,
+): ProgressData {
+  const rewards = recordCheckpointAttempt(progress.rewards ?? emptyRewards(), {
+    checkpointId,
+    date,
+    correct,
+  });
+  return { ...progress, rewards };
 }
 
 /** Applies a Rest Day when the Today queue is empty for `repertoire` on `today`. */
