@@ -10,6 +10,7 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
 } from "../components/Icons";
+import { sideToMoveName } from "../lib/chessText";
 import {
   createDrill,
   currentFen,
@@ -21,6 +22,7 @@ import {
   type DrillState,
   type ExpectedMove,
 } from "../lib/drill";
+import { formatMoveLabel, formatMoveSequence } from "../lib/moveText";
 import type { OpeningLine } from "../lib/types";
 
 export interface DrillSessionInfo {
@@ -156,8 +158,49 @@ export function DrillScreen({
       )
     : 0;
 
+  const playerName = line.color === "white" ? "White" : "Black";
+  const sideToMove = sideToMoveName(fen);
+  const lastMovePlayed =
+    drill.cursor > 0
+      ? formatMoveLabel(drill.cursor - 1, drill.moves[drill.cursor - 1])
+      : null;
+  const playedMoves =
+    drill.cursor > 0
+      ? formatMoveSequence(drill.moves.slice(0, drill.cursor))
+      : "none";
+  const boardLabel = `Chessboard for ${line.name}. ${sideToMove} to move. ${
+    lastMovePlayed ? `Last move ${lastMovePlayed}.` : "Starting position."
+  }`;
+  const boardDescription = `Drill mode. You play ${playerName}. Side to move: ${sideToMove}. ${
+    lastMovePlayed ? `Last move ${lastMovePlayed}.` : "No moves played yet."
+  }${
+    drill.lastOpponentMove && !result
+      ? ` Opponent auto-played ${drill.lastOpponentMove}.`
+      : ""
+  } ${result ? "Line complete." : "Your move — play the line from memory."} Moves played: ${playedMoves}.`;
+
+  const announcement = result
+    ? result.passed
+      ? "Line complete — clean sheet."
+      : `Line complete with ${result.mistakes} ${
+          result.mistakes === 1 ? "mistake" : "mistakes"
+        }.`
+    : hint
+      ? `Not in the line (${drill.mistakes} ${
+          drill.mistakes === 1 ? "mistake" : "mistakes"
+        }). The line move is ${hint.san}. Try again.`
+      : message;
+
   return (
     <div className="space-y-4">
+      <p
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        {announcement}
+      </p>
       <header>
         <div className="flex items-center justify-between gap-2">
           <button
@@ -169,7 +212,7 @@ export function DrillScreen({
             {session ? "End session" : "Openings"}
           </button>
           {session && (
-            <span className="rounded-full bg-sand px-3 py-1 text-xs font-semibold tabular-nums text-ink-soft">
+            <span className="rounded-full bg-sand px-3 py-1 text-sm font-semibold tabular-nums text-ink-soft">
               Line {session.index + 1} of {session.total}
             </span>
           )}
@@ -189,13 +232,13 @@ export function DrillScreen({
             />
           </div>
         )}
-        <p className="mt-3 text-[11px] font-bold uppercase tracking-[0.18em] text-amber">
+        <p className="mt-3 text-sm font-bold uppercase tracking-[0.18em] text-amber">
           Drill · {line.color === "white" ? "You play White" : "You play Black"}
         </p>
         <h1 className="mt-1 font-display text-2xl font-semibold leading-tight text-ink">
           {line.name}
         </h1>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
           <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
             {line.eco}
           </span>
@@ -205,15 +248,19 @@ export function DrillScreen({
         </div>
       </header>
 
-      <ChessBoard
-        fen={fen}
-        orientation={line.color}
-        interactiveColor={result ? undefined : line.color}
-        markers={markers}
-        arrows={arrows}
-        animatePosition
-        onAttempt={attemptMove}
-      />
+      <div className="-mx-4">
+        <ChessBoard
+          fen={fen}
+          orientation={line.color}
+          interactiveColor={result ? undefined : line.color}
+          markers={markers}
+          arrows={arrows}
+          animatePosition
+          onAttempt={attemptMove}
+          ariaLabel={boardLabel}
+          ariaDescription={boardDescription}
+        />
+      </div>
 
       {result ? (
         <section
@@ -222,7 +269,6 @@ export function DrillScreen({
               ? "border-sage-deep bg-sage/70"
               : "border-amber/25 bg-amber-soft/75"
           }`}
-          aria-live="polite"
         >
           <div className="flex items-start gap-3">
             <div
@@ -238,7 +284,7 @@ export function DrillScreen({
               )}
             </div>
             <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-ink-soft">
+              <p className="text-sm font-bold uppercase tracking-[0.18em] text-ink-soft">
                 Line complete
               </p>
               <h2 className="mt-0.5 font-display text-2xl font-semibold leading-tight text-ink">
@@ -295,8 +341,6 @@ export function DrillScreen({
         <>
           <div
             key={hint ? `hint-${hintNonce}` : "calm"}
-            role="status"
-            aria-live="polite"
             className={`rounded-2xl border p-4 text-sm leading-relaxed ${
               hint
                 ? "animate-nudge border-brick/20 bg-brick-soft text-brick"
@@ -312,7 +356,7 @@ export function DrillScreen({
                   The line move is <strong className="font-bold">{hint.san}</strong> (
                   {hint.from} → {hint.to}). Follow the arrow and try again.
                 </p>
-                <p className="mt-1 text-xs text-brick/90">
+                <p className="mt-1 text-sm text-brick">
                   This attempt is marked as a mistake, so the line will come back today.
                 </p>
               </div>
@@ -327,7 +371,7 @@ export function DrillScreen({
             )}
           </div>
 
-          <p className="text-center text-xs leading-relaxed text-ink-soft">
+          <p className="text-center text-sm leading-relaxed text-ink-soft">
             Drag a piece or tap its square, then tap the target square. You only move{" "}
             {line.color === "white" ? "White" : "Black"}; the app answers for your
             opponent.

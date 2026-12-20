@@ -244,7 +244,7 @@ export default function App() {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-paper px-6">
         <div className="text-center">
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber">
+          <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">
             Opening Trainer
           </p>
           <p className="mt-3 font-display text-2xl font-semibold text-ink">
@@ -333,12 +333,18 @@ export default function App() {
     }
   }
 
+  const activeTab: Tab = view.kind === "tabs" ? view.tab : view.returnTab;
+
+  const handleTabChange = (tab: Tab) => {
+    setSession(null);
+    setView({ kind: "tabs", tab });
+  };
+
   return (
     <div className="min-h-dvh bg-paper">
       <main
-        className={`pt-safe mx-auto min-h-dvh w-full max-w-xl px-4 ${
-          view.kind === "tabs" ? "pb-28" : "pb-8"
-        }`}
+        className="pt-safe mx-auto min-h-dvh w-full max-w-xl px-4"
+        style={{ paddingBottom: "calc(var(--tabbar-height, 5rem) + 1.5rem)" }}
       >
         {storageError && (
           <div
@@ -350,12 +356,7 @@ export default function App() {
         )}
         {content}
       </main>
-      {view.kind === "tabs" && (
-        <BottomTabs
-          active={view.tab}
-          onChange={(tab) => setView({ kind: "tabs", tab })}
-        />
-      )}
+      <BottomTabs active={activeTab} onChange={handleTabChange} />
     </div>
   );
 }

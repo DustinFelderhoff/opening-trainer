@@ -221,11 +221,18 @@ function parseReview(value: unknown, index: number): ReviewEntry {
   if (typeof passed !== "boolean") {
     throw new Error(`Review entry ${index + 1} has an invalid pass flag.`);
   }
-  const normalizedMode: ReviewMode = mode === "session" ? "session" : "practice";
-  const normalizedTimestamp =
-    typeof timestamp === "string" && timestamp.length > 0
-      ? timestamp
-      : `${date}T12:00:00.000Z`;
+  if (mode !== "session" && mode !== "practice") {
+    throw new Error(`Review entry ${index + 1} has an invalid mode.`);
+  }
+  const normalizedMode: ReviewMode = mode;
+  let normalizedTimestamp: string;
+  if (timestamp === undefined) {
+    normalizedTimestamp = `${date}T12:00:00.000Z`;
+  } else if (typeof timestamp !== "string" || timestamp.length === 0) {
+    throw new Error(`Review entry ${index + 1} has an invalid timestamp.`);
+  } else {
+    normalizedTimestamp = timestamp;
+  }
   return {
     id,
     lineId,

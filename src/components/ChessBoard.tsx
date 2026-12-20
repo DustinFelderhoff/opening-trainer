@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import {
   Chessboard,
   COLOR,
@@ -8,6 +8,7 @@ import {
 } from "cm-chessboard";
 import { Arrows, ARROW_TYPE } from "cm-chessboard/src/extensions/arrows/Arrows.js";
 import { Markers, MARKER_TYPE } from "cm-chessboard/src/extensions/markers/Markers.js";
+import { describeFen } from "../lib/chessText";
 import type { Color } from "../lib/types";
 
 export type AttemptOutcome = "correct" | "wrong" | "ignored";
@@ -35,6 +36,10 @@ interface ChessBoardProps {
   arrows?: BoardArrow[];
   animatePosition?: boolean;
   onAttempt?: (from: string, to: string) => AttemptOutcome;
+  /** Short accessible name for the board, e.g. "Chessboard: White to move". */
+  ariaLabel?: string;
+  /** Longer text alternative with position details and move list. */
+  ariaDescription?: string;
 }
 
 const BOARD_COLOR: Record<Color, BoardColor> = {
@@ -77,7 +82,10 @@ export function ChessBoard({
   arrows,
   animatePosition = true,
   onAttempt,
+  ariaLabel,
+  ariaDescription,
 }: ChessBoardProps) {
+  const descriptionId = useId();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const boardRef = useRef<Chessboard | null>(null);
   const initialRef = useRef({ fen, orientation });
@@ -173,5 +181,27 @@ export function ChessBoard({
     }
   }, [markersKey, arrowsKey]);
 
-  return <div ref={hostRef} className="board-wrap" />;
+  const positionDescription = describeFen(fen);
+  const label = ariaLabel ?? `Chessboard. ${positionDescription}`;
+  const description = ariaDescription
+    ? `${ariaDescription} ${positionDescription}`
+    : positionDescription;
+
+  return (
+    <div className="board-shell">
+      <div
+        className="board-wrap"
+        role="img"
+        aria-label={label}
+        aria-describedby={descriptionId}
+      >
+        {/* cm-chessboard renders an interactive SVG; hide its noisy internal
+            DOM from assistive tech and expose the described wrapper instead. */}
+        <div ref={hostRef} aria-hidden="true" />
+      </div>
+      <p id={descriptionId} className="sr-only">
+        {description}
+      </p>
+    </div>
+  );
 }

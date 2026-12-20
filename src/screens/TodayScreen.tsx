@@ -66,9 +66,9 @@ export function TodayScreen({
 
   return (
     <div className="space-y-5">
-      <header className="flex items-end justify-between gap-3">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber">
+          <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">
             Opening Trainer
           </p>
           <h1 className="mt-1 font-display text-3xl font-semibold leading-tight text-ink">
@@ -76,7 +76,7 @@ export function TodayScreen({
           </h1>
           <p className="mt-1 text-sm text-ink-soft">{formatDateLabel(today)}</p>
         </div>
-        <div className="rounded-full bg-sage px-3.5 py-1.5 text-xs font-semibold text-pine">
+        <div className="rounded-full bg-sage px-3.5 py-1.5 text-sm font-semibold text-pine">
           {introducedToday} new today
         </div>
       </header>
@@ -88,7 +88,7 @@ export function TodayScreen({
         />
         <div className="relative flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-sage-deep">
+            <p className="text-sm font-bold uppercase tracking-[0.2em] text-sage-deep">
               Current streak
             </p>
             <p className="mt-2 flex items-baseline gap-2">
@@ -99,7 +99,7 @@ export function TodayScreen({
                 {streakDays === 1 ? "day" : "days"}
               </span>
             </p>
-            <p className="mt-2 max-w-[16rem] text-sm leading-relaxed text-sage/90">
+            <p className="mt-2 max-w-[16rem] text-sm leading-relaxed text-sage">
               {streakHeadline}
             </p>
           </div>
@@ -120,7 +120,7 @@ export function TodayScreen({
             </svg>
           </div>
         </div>
-        <div className="relative mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-sage/85">
+        <div className="relative mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-sage">
           <span>
             Longest {progress.streak.longest}{" "}
             {progress.streak.longest === 1 ? "day" : "days"}
@@ -134,24 +134,24 @@ export function TodayScreen({
 
       <div className="grid grid-cols-2 gap-3">
         <div className="rounded-2xl border border-paper-deep bg-card p-4 shadow-sm">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-ink-soft">
+          <p className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
             Due today
           </p>
           <p className="mt-1.5 font-display text-4xl font-semibold leading-none tabular-nums text-ink">
             {dueCount}
           </p>
-          <p className="mt-2 text-xs leading-snug text-ink-soft">
+          <p className="mt-2 text-sm leading-snug text-ink-soft">
             {dueCount === 1 ? "line ready for review" : "lines ready for review"}
           </p>
         </div>
         <div className="rounded-2xl border border-paper-deep bg-card p-4 shadow-sm">
-          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-ink-soft">
+          <p className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
             New in plan
           </p>
           <p className="mt-1.5 font-display text-4xl font-semibold leading-none tabular-nums text-ink">
             {newPlanned}
           </p>
-          <p className="mt-2 text-xs leading-snug text-ink-soft">
+          <p className="mt-2 text-sm leading-snug text-ink-soft">
             {remainingNew === 0
               ? "Daily new-line limit reached"
               : `${remainingNew} of ${NEW_LINES_PER_DAY} ${
@@ -186,7 +186,7 @@ export function TodayScreen({
           </div>
         )}
 
-        <p className="mt-3 text-xs leading-relaxed text-ink-soft">
+        <p className="mt-3 text-sm leading-relaxed text-ink-soft">
           {remainingNew > 0
             ? `Your daily plan adds up to ${NEW_LINES_PER_DAY} new lines a day. `
             : "Today's new-line allowance is used up; due reviews still run as scheduled. "}
@@ -194,7 +194,7 @@ export function TodayScreen({
         </p>
 
         {lastSummary && (
-          <p className="mt-3 rounded-xl bg-paper px-3 py-2 text-xs leading-relaxed text-ink-soft">
+          <p className="mt-3 rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
             Last session: {lastSummary.passed} passed, {lastSummary.failed} to revisit
             {lastSummary.total === 1 ? " (1 line)" : ` (${lastSummary.total} lines)`}.
           </p>
@@ -229,7 +229,7 @@ export function TodayScreen({
                     {group.title}{" "}
                     <span className="font-normal text-ink-soft">· {group.sideLabel}</span>
                   </p>
-                  <p className="shrink-0 text-xs font-medium tabular-nums text-ink-soft">
+                  <p className="shrink-0 text-sm font-medium tabular-nums text-ink-soft">
                     {mastered}/{lines.length} mastered
                   </p>
                 </div>
@@ -246,7 +246,7 @@ export function TodayScreen({
                     style={{ width: `${percent}%` }}
                   />
                 </div>
-                <p className="mt-1.5 text-xs text-ink-soft">
+                <p className="mt-1.5 text-sm text-ink-soft">
                   {mastered} mastered · {learning} learning · {fresh} new
                 </p>
               </div>

@@ -50,6 +50,44 @@ describe("progress export/import", () => {
     ).toThrow(/missing/i);
   });
 
+  it("rejects valid JSON with the wrong shape", () => {
+    for (const wrong of [
+      { foo: "bar" },
+      [],
+      null,
+      "opening-trainer",
+      42,
+      true,
+    ]) {
+      expect(() => importJSON(JSON.stringify(wrong))).toThrow(
+        /not an Opening Trainer progress export/i,
+      );
+    }
+    expect(() =>
+      importJSON(
+        JSON.stringify({ app: "opening-trainer", version: 1, progress: [] }),
+      ),
+    ).toThrow(/missing its progress data|invalid/i);
+    expect(() =>
+      importJSON(
+        JSON.stringify({
+          app: "opening-trainer",
+          version: 1,
+          progress: { ...DATA, cards: [] },
+        }),
+      ),
+    ).toThrow(/invalid cards/i);
+    expect(() =>
+      importJSON(
+        JSON.stringify({
+          app: "opening-trainer",
+          version: 1,
+          progress: { ...DATA, reviews: {} },
+        }),
+      ),
+    ).toThrow(/invalid review log/i);
+  });
+
   it("rejects malformed cards, review logs and streaks", () => {
     const wrap = (progress: unknown) =>
       JSON.stringify({ app: "opening-trainer", version: 1, progress });
@@ -85,5 +123,13 @@ describe("progress export/import", () => {
     expect(() =>
       importJSON(wrap({ ...DATA, streak: { current: -1, longest: 0, lastReviewDate: null } })),
     ).toThrow(/streak current/i);
+
+    expect(() =>
+      importJSON(wrap({ ...DATA, reviews: [{ ...DATA.reviews[0], mode: "other" }] })),
+    ).toThrow(/invalid mode/i);
+
+    expect(() =>
+      importJSON(wrap({ ...DATA, reviews: [{ ...DATA.reviews[0], timestamp: 123 }] })),
+    ).toThrow(/invalid timestamp/i);
   });
 });

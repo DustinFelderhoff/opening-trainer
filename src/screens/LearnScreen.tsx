@@ -5,7 +5,9 @@ import {
   ChevronRightIcon,
   PlayIcon,
 } from "../components/Icons";
+import { sideToMoveName } from "../lib/chessText";
 import { fenAfterMoves, moveColorAt } from "../lib/drill";
+import { formatMoveLabel, formatMoveSequence } from "../lib/moveText";
 import type { OpeningLine } from "../lib/types";
 
 interface LearnScreenProps {
@@ -25,11 +27,6 @@ interface MoveRow {
   number: number;
   white: MoveCell | null;
   black: MoveCell | null;
-}
-
-function formatMoveLabel(index: number, san: string): string {
-  const moveNumber = Math.floor(index / 2) + 1;
-  return index % 2 === 0 ? `${moveNumber}. ${san}` : `${moveNumber}... ${san}`;
 }
 
 function buildRows(line: OpeningLine): MoveRow[] {
@@ -80,6 +77,16 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
         ? "That's the full line. Ready to try it from memory?"
         : `Just played ${lastMoveLabel}.`;
 
+  const sideToMove = sideToMoveName(fen);
+  const playedMoves =
+    step > 0 ? formatMoveSequence(line.moves.slice(0, step)) : "none";
+  const boardLabel = `Chessboard for ${line.name}. ${sideToMove} to move. ${
+    lastMoveLabel ? `Last move ${lastMoveLabel}.` : "Starting position."
+  }`;
+  const boardDescription = `Learn mode. You play ${
+    line.color === "white" ? "White" : "Black"
+  }. Side to move: ${sideToMove}. Step ${step} of ${total}. Moves played: ${playedMoves}.`;
+
   return (
     <div className="space-y-4">
       <header>
@@ -91,13 +98,13 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
           <ChevronLeftIcon className="h-5 w-5" />
           Openings
         </button>
-        <p className="mt-2 text-[11px] font-bold uppercase tracking-[0.18em] text-amber">
+        <p className="mt-2 text-sm font-bold uppercase tracking-[0.18em] text-amber">
           Learn · {line.color === "white" ? "You play White" : "You play Black"}
         </p>
         <h1 className="mt-1 font-display text-2xl font-semibold leading-tight text-ink">
           {line.name}
         </h1>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
           <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
             {line.eco}
           </span>
@@ -109,12 +116,21 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
         </div>
       </header>
 
-      <ChessBoard fen={fen} orientation={line.color} animatePosition />
+      <div className="-mx-4">
+        <ChessBoard
+          fen={fen}
+          orientation={line.color}
+          animatePosition
+          ariaLabel={boardLabel}
+          ariaDescription={boardDescription}
+        />
+      </div>
 
       <div
         className="rounded-2xl border border-paper-deep bg-card p-4 text-sm leading-relaxed text-ink-soft"
         role="status"
         aria-live="polite"
+        aria-atomic="true"
       >
         <div className="flex items-start gap-2.5">
           <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber" aria-hidden="true" />
@@ -157,22 +173,22 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
       <section className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="font-display text-lg font-semibold text-ink">Move list</h2>
-          <p className="text-[11px] text-ink-soft">
+          <p className="text-sm text-ink-soft">
             <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber align-middle" />
             your moves
           </p>
         </div>
-        <p className="mt-1 text-xs text-ink-soft">
+        <p className="mt-1 text-sm text-ink-soft">
           Tap any move to jump to that position.
         </p>
-        <div className="mt-3 max-h-48 overflow-y-auto rounded-2xl border border-paper-deep bg-paper/60">
+        <div className="mt-3 rounded-2xl border border-paper-deep bg-paper/60">
           <ol className="divide-y divide-paper-deep/70">
             {rows.map((row) => (
               <li
                 key={row.number}
-                className="grid grid-cols-[2rem_1fr_1fr] items-center gap-1 px-2.5 py-1"
+                className="grid grid-cols-[2.25rem_1fr_1fr] items-center gap-1 px-2.5 py-1"
               >
-                <span className="text-xs font-semibold tabular-nums text-ink-soft">
+                <span className="text-sm font-semibold tabular-nums text-ink-soft">
                   {row.number}.
                 </span>
                 {[row.white, row.black].map((cell, column) =>
@@ -182,14 +198,14 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
                       type="button"
                       onClick={() => setStep(cell.index + 1)}
                       aria-label={`Jump to move ${formatMoveLabel(cell.index, cell.san)}`}
-                      className={`flex min-h-10 items-center rounded-lg px-2 text-left text-sm font-semibold tabular-nums transition-colors ${
+                      className={`flex min-h-11 items-center rounded-lg px-2 text-left text-sm font-semibold tabular-nums transition-colors ${
                         cell.index === step - 1
                           ? "bg-amber-soft text-ink ring-1 ring-amber/50"
                           : cell.index < step
                             ? cell.isUserMove
                               ? "text-pine"
                               : "text-ink"
-                            : "text-ink-soft/55 hover:bg-card hover:text-ink"
+                            : "text-ink-soft hover:bg-card hover:text-ink"
                       }`}
                     >
                       {cell.san}

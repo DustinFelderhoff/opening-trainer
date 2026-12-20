@@ -1,4 +1,4 @@
-import { useRef, useState, type ChangeEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   DownloadIcon,
@@ -30,6 +30,13 @@ export function SettingsScreen({
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const noticeRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (notice && noticeRef.current) {
+      noticeRef.current.scrollIntoView({ block: "nearest" });
+    }
+  }, [notice]);
 
   const cardCount = Object.keys(progress.cards).length;
 
@@ -58,10 +65,10 @@ export function SettingsScreen({
   };
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    // Allow picking the same file again after a cancel or error.
-    event.target.value = "";
+    const input = event.target;
+    const file = input.files?.[0];
     if (!file) {
+      input.value = "";
       return;
     }
     try {
@@ -73,8 +80,14 @@ export function SettingsScreen({
       setPendingImport(null);
       setNotice({
         kind: "error",
-        text: error instanceof Error ? error.message : "Could not read that file.",
+        text:
+          error instanceof Error && error.message
+            ? error.message
+            : "Could not read that file.",
       });
+    } finally {
+      // Allow picking the same file again after a cancel or error.
+      input.value = "";
     }
   };
 
@@ -119,7 +132,7 @@ export function SettingsScreen({
   return (
     <div className="space-y-5">
       <header>
-        <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-amber">App</p>
+        <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">App</p>
         <h1 className="mt-1 font-display text-3xl font-semibold leading-tight text-ink">
           Settings
         </h1>
@@ -130,7 +143,10 @@ export function SettingsScreen({
 
       {notice && (
         <div
-          role="status"
+          ref={noticeRef}
+          role={notice.kind === "error" ? "alert" : "status"}
+          aria-live={notice.kind === "error" ? "assertive" : "polite"}
+          aria-atomic="true"
           className={`rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
             notice.kind === "ok"
               ? "border-sage-deep bg-sage/70 text-pine"
@@ -148,24 +164,24 @@ export function SettingsScreen({
           created or read on this device; nothing is uploaded.
         </p>
 
-        <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="mt-4 grid grid-cols-1 gap-2 min-[300px]:grid-cols-3">
           <div className="rounded-2xl bg-paper px-3 py-2.5 text-center">
             <p className="font-display text-2xl font-semibold leading-none tabular-nums text-ink">
               {cardCount}
             </p>
-            <p className="mt-1 text-[11px] font-medium text-ink-soft">cards</p>
+            <p className="mt-1 text-sm font-medium text-ink-soft">cards</p>
           </div>
           <div className="rounded-2xl bg-paper px-3 py-2.5 text-center">
             <p className="font-display text-2xl font-semibold leading-none tabular-nums text-ink">
               {progress.reviews.length}
             </p>
-            <p className="mt-1 text-[11px] font-medium text-ink-soft">reviews</p>
+            <p className="mt-1 text-sm font-medium text-ink-soft">reviews</p>
           </div>
           <div className="rounded-2xl bg-paper px-3 py-2.5 text-center">
             <p className="font-display text-2xl font-semibold leading-none tabular-nums text-ink">
               {progress.streak.current}
             </p>
-            <p className="mt-1 text-[11px] font-medium text-ink-soft">day streak</p>
+            <p className="mt-1 text-sm font-medium text-ink-soft">day streak</p>
           </div>
         </div>
 
@@ -227,45 +243,43 @@ export function SettingsScreen({
         <ul className="mt-4 space-y-4 text-sm leading-relaxed text-ink-soft">
           <li>
             <p className="font-semibold text-ink">Opening repertoire data</p>
-            <p className="mt-0.5">
-              <a
-                href="https://github.com/lichess-org/chess-openings"
-                target="_blank"
-                rel="noreferrer"
-                className="font-medium text-pine underline decoration-sage-deep underline-offset-2"
-              >
-                lichess-org/chess-openings
-              </a>{" "}
-              — CC0 1.0 Public Domain Dedication. Named openings and their SAN move
-              lists are bundled offline and validated with chess.js.
+            <a
+              href="https://github.com/lichess-org/chess-openings"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-11 items-center text-[15px] font-semibold text-pine underline decoration-sage-deep underline-offset-2"
+            >
+              lichess-org/chess-openings
+            </a>
+            <p>
+              CC0 1.0 Public Domain Dedication. Named openings and their SAN move lists
+              are bundled offline and validated with chess.js.
             </p>
           </li>
           <li>
             <p className="font-semibold text-ink">chess.js</p>
-            <p className="mt-0.5">
-              <a
-                href="https://github.com/jhlywa/chess.js"
-                target="_blank"
-                rel="noreferrer"
-                className="font-medium text-pine underline decoration-sage-deep underline-offset-2"
-              >
-                chess.js
-              </a>{" "}
-              — BSD-2-Clause licence. Move legality, SAN, PGN and FEN handling.
-            </p>
+            <a
+              href="https://github.com/jhlywa/chess.js"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-11 items-center text-[15px] font-semibold text-pine underline decoration-sage-deep underline-offset-2"
+            >
+              chess.js
+            </a>
+            <p>BSD-2-Clause licence. Move legality, SAN, PGN and FEN handling.</p>
           </li>
           <li>
             <p className="font-semibold text-ink">cm-chessboard</p>
-            <p className="mt-0.5">
-              <a
-                href="https://github.com/shaack/cm-chessboard"
-                target="_blank"
-                rel="noreferrer"
-                className="font-medium text-pine underline decoration-sage-deep underline-offset-2"
-              >
-                cm-chessboard
-              </a>{" "}
-              — MIT licence for the code, by Stefan Haack. Board rendering, drag/tap
+            <a
+              href="https://github.com/shaack/cm-chessboard"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-11 items-center text-[15px] font-semibold text-pine underline decoration-sage-deep underline-offset-2"
+            >
+              cm-chessboard
+            </a>
+            <p>
+              MIT licence for the code, by Stefan Haack. Board rendering, drag/tap
               input, markers and arrows.
             </p>
           </li>
@@ -275,7 +289,7 @@ export function SettingsScreen({
               Standard chess piece sprite from Wikimedia Commons by Cburnett and
               Rfc1394, adapted for cm-chessboard by Stefan Haack — CC BY-SA 3.0. The
               bundled file is{" "}
-              <code className="rounded bg-paper px-1 py-0.5 text-xs text-ink">
+              <code className="break-words rounded bg-paper px-1 py-0.5 text-sm text-ink">
                 assets/pieces/chessboard-sprite.svg
               </code>
               . The non-commercial “staunty” piece set is not used.

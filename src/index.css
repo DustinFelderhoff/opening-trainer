@@ -5,13 +5,15 @@
   --color-paper-deep: #ebe3d1;
   --color-card: #fffdf8;
   --color-ink: #1c2a24;
-  --color-ink-soft: #56675e;
+  /* Dark enough for 4.5:1 on paper, card, sand and paper-deep. */
+  --color-ink-soft: #4e5f56;
   --color-pine: #1f3a2e;
   --color-pine-light: #2a5542;
   --color-sage: #dfe8dc;
   --color-sage-deep: #b8ccb5;
   --color-sand: #efe7d4;
-  --color-amber: #a9650f;
+  /* Amber must stay readable as text on paper/card/sand and behind white text. */
+  --color-amber: #8a4f07;
   --color-amber-soft: #f7e6c8;
   --color-brick: #a33d2d;
   --color-brick-soft: #f7ddd7;
@@ -63,10 +65,16 @@
   }
 }
 
-/* cm-chessboard host */
-.board-wrap {
+/* cm-chessboard host: always a full square, sized to the available width and,
+   on short/landscape viewports, also capped by the viewport height. */
+.board-shell {
   width: 100%;
-  max-width: 480px;
+}
+
+.board-wrap {
+  position: relative;
+  width: min(100%, 480px, max(12rem, calc(100dvh - 14rem)));
+  aspect-ratio: 1 / 1;
   margin-inline: auto;
   border-radius: 1rem;
   overflow: hidden;
@@ -76,14 +84,18 @@
     0 12px 32px rgba(28, 42, 36, 0.14);
 }
 
+/* cm-chessboard writes pixel width/height inline from the host width. Keep the
+   wrapper filling the square host so the SVG can never be sized by the browser's
+   default 150px replaced-element height. */
 .board-wrap > div {
-  width: 100%;
+  width: 100% !important;
+  height: 100% !important;
 }
 
 .board-wrap svg {
   display: block;
-  width: 100%;
-  height: auto;
+  width: 100% !important;
+  height: 100% !important;
   touch-action: none;
 }
 

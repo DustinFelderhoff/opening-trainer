@@ -13,7 +13,10 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       injectRegister: "auto",
-      includeAssets: ["favicon.svg", "icons/*.png", "assets/**/*.svg"],
+      // globPatterns below already precaches favicon, icons and board assets.
+      // Listing them again via includeAssets creates duplicate precache URLs
+      // with conflicting revisions, which makes Workbox reject the install
+      // and leaves Cache Storage empty (offline reload fails).
       manifest: {
         name: "Opening Trainer",
         short_name: "Openings",
