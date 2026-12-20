@@ -263,6 +263,116 @@ export function commitGrade(
   };
 }
 
+function gradeCoachCard(
+  progress: ProgressData,
+  cardId: string,
+  passed: boolean,
+  today: string,
+  fromToday: boolean,
+  kind: "coach-puzzle" | "opening-card",
+): ProgressData {
+  const existing = progress.cards[cardId];
+  const base = existing ?? newCard(cardId, today);
+  const card = grade(base, passed, today);
+  const dueBefore = existing ? existing.due <= today : true;
+  const meta = progress.streakMeta ?? emptyStreakMeta();
+  const streakResult =
+    fromToday && dueBefore
+      ? recordKeptDay(progress.streak, meta, today)
+      : { streak: progress.streak, meta };
+  const review: ReviewEntry = {
+    id: newReviewId(),
+    lineId: cardId,
+    date: today,
+    passed,
+    mode: fromToday ? "session" : "practice",
+    timestamp: new Date().toISOString(),
+    kind,
+  };
+  return {
+    ...progress,
+    cards: { ...progress.cards, [cardId]: card },
+    reviews: [...progress.reviews, review],
+    streak: streakResult.streak,
+    streakMeta: streakResult.meta,
+  };
+}
+
+export interface CoachAttemptOutcome extends PuzzleGradeResult {}
+
+/** Grades a first attempt on a personal (own-game) puzzle card + puzzle rewards. */
+export function commitCoachPuzzleAttempt(
+  progress: ProgressData,
+  puzzleId: string,
+  payload: {
+    solved: boolean;
+    firstTrySolved: boolean;
+    attempts: number;
+    gradeCard?: boolean;
+  },
+  fromToday: boolean,
+  today: string,
+  lineIdsByColor: LineIdsByColor = { white: [], black: [] },
+): CoachAttemptOutcome {
+  let next = progress;
+  if (payload.gradeCard) {
+    next = gradeCoachCard(
+      next,
+      puzzleId,
+      payload.solved && payload.firstTrySolved,
+      today,
+      fromToday,
+      "coach-puzzle",
+    );
+  }
+  const oldRewards = next.rewards ?? emptyRewards();
+  const meta = next.streakMeta ?? emptyStreakMeta();
+  let rewards = recordPuzzleAttempt(
+    oldRewards,
+    {
+      puzzleId,
+      source: "coach-pack",
+      rating: null,
+      band: null,
+      focus: "own-game",
+      date: today,
+      solved: payload.solved,
+      firstTrySolved: payload.firstTrySolved,
+      attempts: payload.attempts,
+    },
+    {
+      today,
+      activeStreak: activeStreak(next.streak, meta, today),
+      todayReviewPass: todayReviewPass(next.reviews, today),
+    },
+  );
+  rewards = evaluateBadges(rewards, {
+    cards: next.cards,
+    streak: next.streak,
+    lineIdsByColor,
+    today,
+  });
+  next = { ...next, rewards };
+  return {
+    progress: next,
+    xpGained: rewards.xp - oldRewards.xp,
+    unlockedBadgeIds: Object.keys(rewards.badges).filter(
+      (id) => !oldRewards.badges[id],
+    ),
+  };
+}
+
+/** Grades a first attempt on an opening-deviation card (SM-2 + review, no XP). */
+export function commitCoachOpeningCardAttempt(
+  progress: ProgressData,
+  cardId: string,
+  passed: boolean,
+  fromToday: boolean,
+  today: string,
+): ProgressData {
+  return gradeCoachCard(progress, cardId, passed, today, fromToday, "opening-card");
+}
+
 export interface PuzzleGradeResult {
   progress: ProgressData;
   xpGained: number;
@@ -347,9 +457,11 @@ export function applyRestDayIfNeeded(
   progress: ProgressData,
   repertoire: Repertoire,
   today: string,
+  hasDuePersonal = false,
 ): ProgressData {
   const meta = progress.streakMeta ?? emptyStreakMeta();
-  const queueIsEmpty = buildTodayQueue(repertoire, progress, today).length === 0;
+  const queueIsEmpty =
+    !hasDuePersonal && buildTodayQueue(repertoire, progress, today).length === 0;
   const result = recordRestDayIfEmpty(progress.streak, meta, today, queueIsEmpty);
   if (result.streak === progress.streak && result.meta === meta) {
     return progress;

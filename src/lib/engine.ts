@@ -1,4 +1,5 @@
 import { GATE_DEPTH, type EngineScore } from "./checkpointGate";
+export type { EngineScore };
 
 const ENGINE_CACHE = "opening-trainer-engine-v1";
 const ENGINE_JS_PATH = "assets/engine/engine.js";
@@ -41,7 +42,19 @@ async function cachedBytes(url: string): Promise<Uint8Array> {
   return bytes;
 }
 
-class UciEngine {
+export interface EngineLine {
+  multipv: number;
+  score: EngineScore;
+  pvUci: string[];
+  depth: number;
+}
+
+export interface EngineAnalysis {
+  lines: EngineLine[];
+  bestMoveUci: string | null;
+}
+
+export class UciEngine {
   private worker: Worker;
   private lines: string[] = [];
   private waiters: Array<(line: string) => void> = [];
@@ -109,36 +122,70 @@ class UciEngine {
   }
 
   async evaluate(fen: string): Promise<EngineScore> {
+    const result = await this.analyse(fen, { depth: GATE_DEPTH, multipv: 1 });
+    return result.lines[0]?.score ?? { type: "cp", value: 0 };
+  }
+
+  async analyse(
+    fen: string,
+    { depth = 14, multipv = 1, timeoutMs = 30000 }: { depth?: number; multipv?: number; timeoutMs?: number } = {},
+  ): Promise<EngineAnalysis> {
     if (this.disposed) throw new Error("Engine disposed.");
+    this.send(`setoption name MultiPV value ${multipv}`);
     this.send("ucinewgame");
     this.send(`position fen ${fen}`);
-    this.send(`go depth ${GATE_DEPTH}`);
-    let lastScore: EngineScore = { type: "cp", value: 0 };
-    let lastDepth = -1;
+    this.send(`go depth ${depth}`);
+    const lines = new Map<number, EngineLine>();
+    let bestMoveUci: string | null = null;
+    const deadline = Date.now() + timeoutMs;
     for (;;) {
-      const line = await this.nextLine(15_000);
+      const line = await this.nextLine(Math.max(1, deadline - Date.now()));
       if (line === "__ENGINE_ERROR__") throw new Error("Engine worker error.");
-      if (line.startsWith("info ") && line.includes(" pv ")) {
-        const scoreMatch = / score (cp|mate) (-?\d+)/.exec(line);
-        const depthMatch = / depth (\d+)/.exec(line);
-        const depth = depthMatch ? Number(depthMatch[1]) : 0;
-        if (scoreMatch && depth >= lastDepth) {
-          lastDepth = depth;
-          lastScore = {
-            type: scoreMatch[1] === "mate" ? "mate" : "cp",
-            value: Number(scoreMatch[2]),
-          };
+      if (line.startsWith("bestmove")) {
+        const token = line.split(/\s+/)[1];
+        bestMoveUci = token && token !== "(none)" ? token : null;
+        break;
+      }
+      if (!line.startsWith("info ") || !line.includes(" pv ")) continue;
+      const tokens = line.split(/\s+/);
+      let scoreAt = -1;
+      for (let i = 0; i < tokens.length - 1; i += 1) {
+        if (tokens[i] === "score") {
+          scoreAt = i;
+          break;
         }
       }
-      if (line.startsWith("bestmove")) return lastScore;
+      const pvAt = tokens.indexOf("pv");
+      if (scoreAt === -1 || pvAt === -1) continue;
+      const type = tokens[scoreAt + 1];
+      const value = Number(tokens[scoreAt + 2]);
+      if ((type !== "cp" && type !== "mate") || !Number.isFinite(value)) continue;
+      const mpvAt = tokens.indexOf("multipv");
+      const mpvIndex = mpvAt !== -1 ? Number(tokens[mpvAt + 1]) : 1;
+      const depthAt = tokens.indexOf("depth");
+      const depthValue = depthAt !== -1 ? Number(tokens[depthAt + 1]) : depth;
+      const pvUci = tokens.slice(pvAt + 1).filter(Boolean);
+      if (pvUci.length === 0) continue;
+      lines.set(mpvIndex, {
+        multipv: mpvIndex,
+        score: { type, value },
+        pvUci,
+        depth: depthValue,
+      });
+      if (Date.now() > deadline) throw new Error("Engine timed out.");
     }
+    return {
+      lines: [...lines.values()].sort((a, b) => a.multipv - b.multipv),
+      bestMoveUci,
+    };
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    for (const waiter of this.waiters.splice(0)) waiter("__ENGINE_ERROR__");
     try {
-      this.send("quit");
+      this.worker.postMessage("quit");
     } catch {
       // ignore
     }
@@ -155,6 +202,63 @@ class UciEngine {
 
 let enginePromise: Promise<{ engine: UciEngine; loadMs: number }> | null = null;
 
+async function createWorkerEngine(): Promise<{ engine: UciEngine; loadMs: number }> {
+  const started = performance.now();
+  try {
+    performance.mark("opening-trainer-engine-start");
+  } catch {
+    // performance API may be unavailable
+  }
+  const jsUrl = assetUrl(ENGINE_JS_PATH);
+  const wasmUrl = assetUrl(ENGINE_WASM_PATH);
+  const [jsBytes, wasmBytes] = await Promise.all([
+    cachedBytes(jsUrl),
+    cachedBytes(wasmUrl),
+  ]);
+  const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
+    const out = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(out).set(bytes);
+    return out;
+  };
+  const jsBlobUrl = URL.createObjectURL(
+    new Blob([toArrayBuffer(jsBytes)], { type: "text/javascript" }),
+  );
+  const wasmBlobUrl = URL.createObjectURL(
+    new Blob([toArrayBuffer(wasmBytes)], { type: "application/wasm" }),
+  );
+  const worker = new Worker(`${jsBlobUrl}#${encodeURIComponent(wasmBlobUrl)}`);
+  const engine = new UciEngine(worker, [jsBlobUrl, wasmBlobUrl]);
+  try {
+    await engine.init();
+  } catch (error) {
+    engine.dispose();
+    throw error;
+  }
+  const loadMs = Math.round(performance.now() - started);
+  lastLoadMs = loadMs;
+  try {
+    performance.mark("opening-trainer-engine-loaded");
+    performance.measure(
+      "opening-trainer-engine-load",
+      "opening-trainer-engine-start",
+      "opening-trainer-engine-loaded",
+    );
+  } catch {
+    // performance API may be unavailable
+  }
+  return { engine, loadMs };
+}
+
+/** Creates a dedicated worker engine for one bounded run (caller must dispose). */
+export async function createEngineSession(): Promise<{
+  engine: UciEngine;
+  loadMs: number;
+  dispose: () => void;
+}> {
+  const { engine, loadMs } = await createWorkerEngine();
+  return { engine, loadMs, dispose: () => engine.dispose() };
+}
+
 export function getEngineLoadMsOrNull(): number | null {
   return lastLoadMs;
 }
@@ -163,48 +267,7 @@ let lastLoadMs: number | null = null;
 
 export function ensureEngine(): Promise<{ engine: UciEngine; loadMs: number }> {
   if (!enginePromise) {
-    enginePromise = (async () => {
-      const started = performance.now();
-      try {
-        performance.mark("opening-trainer-engine-start");
-      } catch {
-        // performance API may be unavailable
-      }
-      const jsUrl = assetUrl(ENGINE_JS_PATH);
-      const wasmUrl = assetUrl(ENGINE_WASM_PATH);
-      const [jsBytes, wasmBytes] = await Promise.all([
-        cachedBytes(jsUrl),
-        cachedBytes(wasmUrl),
-      ]);
-      const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
-        const out = new ArrayBuffer(bytes.byteLength);
-        new Uint8Array(out).set(bytes);
-        return out;
-      };
-      const jsBlobUrl = URL.createObjectURL(
-        new Blob([toArrayBuffer(jsBytes)], { type: "text/javascript" }),
-      );
-      const wasmBlobUrl = URL.createObjectURL(
-        new Blob([toArrayBuffer(wasmBytes)], { type: "application/wasm" }),
-      );
-      const worker = new Worker(`${jsBlobUrl}#${encodeURIComponent(wasmBlobUrl)}`);
-      const engine = new UciEngine(worker, [jsBlobUrl, wasmBlobUrl]);
-      await engine.init();
-      const loadMs = Math.round(performance.now() - started);
-      lastLoadMs = loadMs;
-      try {
-        performance.mark("opening-trainer-engine-loaded");
-        performance.measure(
-          "opening-trainer-engine-load",
-          "opening-trainer-engine-start",
-          "opening-trainer-engine-loaded",
-        );
-      } catch {
-        // performance API may be unavailable
-      }
-      const result = { engine, loadMs };
-      return result;
-    })().catch((error) => {
+    enginePromise = createWorkerEngine().catch((error) => {
       enginePromise = null;
       throw error;
     });

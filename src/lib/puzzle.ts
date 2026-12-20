@@ -39,6 +39,7 @@ export interface PuzzleAttemptPayload {
   solved: boolean;
   firstTrySolved: boolean;
   attempts: number;
+  gradeCard?: boolean;
 }
 
 export interface PuzzleAttemptReward {
@@ -126,6 +127,7 @@ export function attemptPuzzleMove(
   state: PuzzlePlayerState,
   from: string,
   to: string,
+  options: { firstMoveOnly?: boolean } = {},
 ): PuzzleAttemptResult {
   if (state.solved || state.revealed) {
     return { outcome: "ignored", state, failedNow: false, message: state.message };
@@ -203,6 +205,37 @@ export function attemptPuzzleMove(
       },
       failedNow,
       message,
+    };
+  }
+
+  if (options.firstMoveOnly) {
+    // PZ-1: the first solution move solves the puzzle; play out the rest of the
+    // solution line (opponent reply and continuation) so the board shows it.
+    for (let i = state.nextMoveIndex + 1; i < puzzle.moves.length; i += 1) {
+      const parsed = parseUci(puzzle.moves[i]);
+      if (!parsed) break;
+      try {
+        chess.move({
+          from: parsed.from,
+          to: parsed.to,
+          ...(parsed.promotion ? { promotion: parsed.promotion } : {}),
+        });
+      } catch {
+        break;
+      }
+    }
+    return {
+      outcome: "solved",
+      state: {
+        ...state,
+        fen: chess.fen(),
+        nextMoveIndex: puzzle.moves.length,
+        solved: true,
+        hint: null,
+        message: "Correct!",
+      },
+      failedNow: false,
+      message: "Correct!",
     };
   }
 

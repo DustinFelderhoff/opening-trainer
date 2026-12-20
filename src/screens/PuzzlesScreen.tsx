@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
+import type { CoachOpeningCard, CoachPack } from "../lib/coachPack";
+import { mapCoachPackPuzzles, mapOpeningCards } from "../lib/coachPack";
 import { todayISO } from "../lib/srs";
 import {
   loadPuzzlesForFilter,
@@ -16,7 +18,8 @@ import {
   puzzleBandStats,
 } from "../lib/rewards";
 import type { BandId, ProgressData } from "../lib/types";
-import type { PuzzleAttemptReward } from "../lib/puzzle";
+import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "../lib/puzzle";
+import { OpeningCardPlayer } from "./OpeningCardPlayer";
 import { PuzzlePlayer } from "./PuzzlePlayer";
 
 interface PuzzlesScreenProps {
@@ -26,14 +29,18 @@ interface PuzzlesScreenProps {
   onRetryCore: () => void;
   onPuzzleAttempt: (
     puzzle: PuzzleRecord,
-    payload: {
-      solved: boolean;
-      firstTrySolved: boolean;
-      attempts: number;
-    },
+    payload: PuzzleAttemptPayload,
     isPotd: boolean,
     potdDate?: string,
+    fromToday?: boolean,
   ) => PuzzleAttemptReward;
+  coachPack?: CoachPack | null;
+  onOpeningCardAttempt: (
+    card: CoachOpeningCard,
+    passed: boolean,
+    fromToday: boolean,
+  ) => void;
+  onShowLine: (lineId: string) => void;
   autoStartSet?: boolean;
   onAutoStartHandled?: () => void;
 }
@@ -68,10 +75,15 @@ export function PuzzlesScreen({
   coreError,
   onRetryCore,
   onPuzzleAttempt,
+  coachPack = null,
+  onOpeningCardAttempt,
+  onShowLine,
   autoStartSet = false,
   onAutoStartHandled,
 }: PuzzlesScreenProps) {
   const rewards = progress.rewards ?? emptyRewards();
+  const [personalCardId, setPersonalCardId] = useState<string | null>(null);
+  const [openingCardId, setOpeningCardId] = useState<string | null>(null);
   const [band, setBand] = useState<BandId>(() =>
     plannedPuzzleBand(progress.profile, rewards),
   );
@@ -194,6 +206,47 @@ export function PuzzlesScreen({
       current ? { ...current, solvedFirstTry: current.solvedFirstTry + 1 } : current,
     );
   };
+
+  const mappedPersonal = coachPack ? mapCoachPackPuzzles(coachPack) : [];
+  const openingCards = coachPack
+    ? mapOpeningCards(coachPack)
+        .filter((entry) => entry.valid)
+        .map((entry) => entry.card)
+    : [];
+  const activePersonal = personalCardId
+    ? mappedPersonal.find((entry) => entry.puzzle.id === personalCardId)
+    : undefined;
+  const activeOpeningCard = openingCardId
+    ? openingCards.find((card) => card.id === openingCardId)
+    : undefined;
+  const today = todayISO();
+
+  if (activePersonal) {
+    return (
+      <PuzzlePlayer
+        key={activePersonal.record.id}
+        puzzle={activePersonal.record}
+        coachPuzzle={activePersonal.puzzle}
+        fromToday={false}
+        onRecordAttempt={onPuzzleAttempt}
+        onExit={() => setPersonalCardId(null)}
+        exitLabel="Back to puzzles"
+      />
+    );
+  }
+  if (activeOpeningCard) {
+    return (
+      <OpeningCardPlayer
+        key={activeOpeningCard.id}
+        card={activeOpeningCard}
+        fromToday={false}
+        onAttempt={onOpeningCardAttempt}
+        onShowLine={onShowLine}
+        onExit={() => setOpeningCardId(null)}
+        exitLabel="Back to puzzles"
+      />
+    );
+  }
 
   if (sequence) {
     const current = sequence.puzzles[sequence.index];
@@ -415,16 +468,91 @@ export function PuzzlesScreen({
                 </div>
               </div>
             )}
-            {focus === "own-game" && (
-              <p className="mt-2 rounded-2xl bg-paper p-4 text-sm text-ink-soft">
-                Your own-game puzzles will appear here after a personal coach pack
-                is imported.
-              </p>
-            )}
             {!loading && !loadError && focus !== "own-game" && puzzles.length === 0 && (
               <p className="mt-2 rounded-2xl bg-paper p-4 text-sm text-ink-soft">
                 No puzzles are available for this band and focus.
               </p>
+            )}
+
+            {focus === "own-game" && (
+              <div className="mt-3 space-y-4">
+                {mappedPersonal.length === 0 && openingCards.length === 0 && (
+                  <p className="rounded-2xl bg-paper p-4 text-sm text-ink-soft">
+                    Analyse your games or import a coach pack in Settings to see your
+                    own-game puzzles and opening cards here.
+                  </p>
+                )}
+                {mappedPersonal.length > 0 && (
+                  <div>
+                    <h3 className="font-display text-lg font-semibold text-ink">
+                      Personal puzzles
+                    </h3>
+                    <ul className="mt-2 space-y-2">
+                      {mappedPersonal.map(({ puzzle, record }) => {
+                        const card = progress.cards[record.id];
+                        const due = !card || card.due <= today;
+                        return (
+                          <li
+                            key={record.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-paper-deep bg-card p-3 text-sm"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold text-ink">{puzzle.title}</p>
+                              <p className="text-ink-soft">
+                                vs {puzzle.source.opponent} · move{" "}
+                                {puzzle.source.moveNumber} ·{" "}
+                                {due ? "Due today" : `Due ${card.due}`}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setPersonalCardId(record.id)}
+                              className="min-h-11 shrink-0 rounded-xl bg-pine px-4 text-sm font-semibold text-white"
+                            >
+                              Start
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+                {openingCards.length > 0 && (
+                  <div>
+                    <h3 className="font-display text-lg font-semibold text-ink">
+                      Opening cards
+                    </h3>
+                    <ul className="mt-2 space-y-2">
+                      {openingCards.map((cardDef) => {
+                        const card = progress.cards[cardDef.id];
+                        const due = !card || card.due <= today;
+                        return (
+                          <li
+                            key={cardDef.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-paper-deep bg-card p-3 text-sm"
+                          >
+                            <div className="min-w-0">
+                              <p className="font-semibold text-ink">{cardDef.title}</p>
+                              <p className="text-ink-soft">
+                                {due ? "Due today" : `Due ${card.due}`} ·{" "}
+                                {cardDef.sourceCount}{" "}
+                                {cardDef.sourceCount === 1 ? "game" : "games"}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setOpeningCardId(cardDef.id)}
+                              className="min-h-11 shrink-0 rounded-xl bg-pine px-4 text-sm font-semibold text-white"
+                            >
+                              Start
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </div>
             )}
 
             {puzzles.length > 0 && (

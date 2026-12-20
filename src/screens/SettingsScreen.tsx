@@ -6,6 +6,10 @@ import {
   UploadIcon,
 } from "../components/Icons";
 import { exportJSON, progressSummary, readProgressFile } from "../lib/storage";
+import {
+  coachPackStatusLine,
+  type CoachPack,
+} from "../lib/coachPack";
 import { ensurePersisted, type PersistenceInfo } from "../lib/persist";
 import { normalizeChesscomUsername } from "../lib/profile";
 import {
@@ -18,8 +22,24 @@ import { todayISO } from "../lib/srs";
 import { activeStreak, emptyStreakMeta } from "../lib/streak";
 import type { ProgressData } from "../lib/types";
 
+export interface CoachRunViewLike {
+  running: boolean;
+  text: string;
+  percent: number;
+  result: string | null;
+  error: string | null;
+}
+
 interface SettingsScreenProps {
   progress: ProgressData;
+  coachPack: CoachPack | null;
+  coachRun: CoachRunViewLike;
+  onAnalyseGames: () => void;
+  onCancelAnalysis: () => void;
+  onImportCoachPack: (pack: CoachPack) => Promise<void>;
+  onDecodeCoachPackFile: (
+    bytes: Uint8Array,
+  ) => Promise<{ ok: true; pack: CoachPack } | { ok: false; message: string }>;
   onReplaceProgress: (data: ProgressData) => Promise<void>;
   onResetProgress: () => Promise<void>;
   onSaveUsername: (username: string | null) => Promise<void>;
@@ -33,6 +53,12 @@ interface Notice {
 
 export function SettingsScreen({
   progress,
+  coachPack,
+  coachRun,
+  onAnalyseGames,
+  onCancelAnalysis,
+  onImportCoachPack,
+  onDecodeCoachPackFile,
   onReplaceProgress,
   onResetProgress,
   onSaveUsername,
@@ -47,6 +73,7 @@ export function SettingsScreen({
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const packInputRef = useRef<HTMLInputElement | null>(null);
   const noticeRef = useRef<HTMLDivElement | null>(null);
   const [persistence, setPersistence] = useState<PersistenceInfo | null>(null);
   const [username, setUsername] = useState(progress.profile?.username ?? "");
@@ -145,6 +172,68 @@ export function SettingsScreen({
       showNotice("ok", "Progress exported. Keep the JSON file somewhere safe.");
     } catch {
       showNotice("error", "Could not export progress in this browser.");
+    }
+  };
+
+  const handleCoachPackFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.target;
+    const file = input.files?.[0];
+    if (!file) {
+      input.value = "";
+      return;
+    }
+    const pending = file.arrayBuffer();
+    input.value = "";
+    let bytes: Uint8Array;
+    let decoded: { ok: true; pack: CoachPack } | { ok: false; message: string };
+    try {
+      bytes = new Uint8Array(await pending);
+      decoded = await onDecodeCoachPackFile(bytes);
+    } catch {
+      showNotice(
+        "error",
+        "Import failed: that coach pack file could not be read. Your progress was not changed.",
+      );
+      return;
+    }
+    if (!decoded.ok) {
+      showNotice("error", decoded.message);
+      return;
+    }
+    const pack = decoded.pack;
+    try {
+      await onImportCoachPack(pack);
+      showNotice(
+        "ok",
+        `Coach pack imported: ${pack.source.gamesAnalysed} games, ${pack.puzzles.length} puzzles, ${pack.openingCards.length} opening cards.`,
+      );
+    } catch {
+      showNotice(
+        "error",
+        "Import failed: could not save the coach pack on this device. Your progress was not changed.",
+      );
+    }
+  };
+
+  const handleExportCoachPack = () => {
+    if (!coachPack) return;
+    try {
+      const json = JSON.stringify(coachPack, null, 2);
+      const blob = new Blob([json], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "coach-pack.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showNotice(
+        "ok",
+        "Coach pack exported. It contains your personal games analysis — keep the file private.",
+      );
+    } catch {
+      showNotice("error", "Could not export the coach pack in this browser.");
     }
   };
 
@@ -368,6 +457,105 @@ export function SettingsScreen({
       </section>
 
       <section
+        id="personal-coach"
+        className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm"
+      >
+        <h2 className="font-display text-xl font-semibold text-ink">Personal coach</h2>
+        <p className="mt-1 text-sm text-ink-soft">
+          Analyse your latest 20 public Chess.com games on this device. Everything
+          stays in this browser.
+        </p>
+        <button
+          type="button"
+          disabled={coachRun.running || !progress.profile?.username}
+          onClick={onAnalyseGames}
+          className="mt-4 min-h-14 w-full rounded-2xl bg-pine px-4 text-[15px] font-semibold text-white transition-colors hover:bg-pine-light disabled:opacity-50"
+        >
+          {coachRun.running ? "Analysing…" : "Analyse my latest 20 games"}
+        </button>
+        {!progress.profile?.username && (
+          <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
+            Enter and save a Chess.com username above first.
+          </p>
+        )}
+
+        {coachRun.running && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mt-3 rounded-2xl border border-paper-deep bg-paper p-4 text-sm leading-relaxed text-ink"
+          >
+            <p className="font-semibold">
+              {coachRun.text} ({Math.round(coachRun.percent)}%)
+            </p>
+            <button
+              type="button"
+              onClick={onCancelAnalysis}
+              className="mt-2 min-h-11 rounded-xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+
+        {!coachRun.running && (coachRun.error || coachRun.result) && (
+          <p
+            role={coachRun.error ? "alert" : "status"}
+            aria-live={coachRun.error ? "assertive" : "polite"}
+            className={`mt-3 rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
+              coachRun.error
+                ? "border-brick/20 bg-brick-soft text-brick"
+                : "border-sage-deep bg-sage/70 text-pine"
+            }`}
+          >
+            {coachRun.error ?? coachRun.result}
+          </p>
+        )}
+
+        {coachPack && (
+          <p
+            className="mt-3 rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft"
+            role="status"
+          >
+            {coachPackStatusLine(coachPack)}
+          </p>
+        )}
+
+        <div className="mt-4 space-y-2">
+          <button
+            type="button"
+            disabled={coachRun.running}
+            onClick={() => packInputRef.current?.click()}
+            className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-paper-deep bg-paper px-4 text-[15px] font-semibold text-ink transition-colors hover:bg-paper-deep disabled:opacity-50"
+          >
+            <UploadIcon className="h-5 w-5" />
+            Import coach pack
+          </button>
+          <input
+            ref={packInputRef}
+            type="file"
+            accept="application/json,.json,.lcj,application/octet-stream"
+            className="sr-only"
+            tabIndex={-1}
+            aria-label="Choose a coach pack file to import"
+            onChange={(event) => {
+              void handleCoachPackFileChange(event);
+            }}
+          />
+          {coachPack && (
+            <button
+              type="button"
+              onClick={handleExportCoachPack}
+              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-paper-deep bg-paper px-4 text-[15px] font-semibold text-ink transition-colors hover:bg-paper-deep"
+            >
+              <DownloadIcon className="h-5 w-5" />
+              Export coach pack
+            </button>
+          )}
+        </div>
+      </section>
+
+      <section
         id="rewards"
         className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm"
       >
@@ -452,8 +640,9 @@ export function SettingsScreen({
         <h2 className="font-display text-xl font-semibold text-ink">Reset progress</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">
           Deletes every card, review log entry, streak, reward, saved Chess.com
-          username and introduction date stored on this device. Export a backup first
-          if you might want it back.
+          username and personal analysis (including your personal puzzles, opening
+          cards and saved plan) stored on this device. Export a backup first if you
+          might want it back.
         </p>
         <button
           type="button"
@@ -579,7 +768,7 @@ export function SettingsScreen({
       <ConfirmDialog
         open={resetDialogOpen}
         title="Reset all progress?"
-        body="This permanently deletes every card, review log entry, streak, reward, saved Chess.com username and introduction date on this device. This cannot be undone."
+        body="This permanently deletes every card, review log entry, streak, reward, saved Chess.com username, personal analysis, saved coach pack and introduction date on this device. This also removes your saved Chess.com username and personal analysis. This cannot be undone."
         confirmLabel="Reset progress"
         tone="danger"
         busy={busy}

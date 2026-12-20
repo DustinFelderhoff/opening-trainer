@@ -1,7 +1,22 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { BottomTabs, type Tab } from "./components/BottomTabs";
 import { findLine, repertoire } from "./data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "./lib/codec";
+import type { CoachOpeningCard, CoachPack } from "./lib/coachPack";
+import { dueCoachOpeningCardIds, dueCoachPuzzleIds } from "./lib/coachPack";
+import {
+  cancelledMessage,
+  CoachCancelledError,
+  CoachRunError,
+  workerFailedMessage,
+} from "./lib/coachErrors";
 import { CHECKPOINTS } from "./lib/checkpoints";
 import {
   emptyGateCache,
@@ -14,6 +29,8 @@ import {
   applyRestDayIfNeeded,
   buildTodayQueue,
   commitCheckpointAttempt,
+  commitCoachOpeningCardAttempt,
+  commitCoachPuzzleAttempt,
   commitGrade,
   commitPotdAttempt,
   commitPuzzleAttempt,
@@ -43,10 +60,25 @@ import { PuzzlesScreen } from "./screens/PuzzlesScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { TodayScreen, type SessionSummary } from "./screens/TodayScreen";
 
+const LazyPlanScreen = lazy(() =>
+  import("./screens/PlanScreen").then((module) => ({
+    default: module.PlanScreen,
+  })),
+);
+
 type View =
   | { kind: "tabs"; tab: Tab }
   | { kind: "learn"; lineId: string; returnTab: Tab }
-  | { kind: "drill"; lineId: string; returnTab: Tab };
+  | { kind: "drill"; lineId: string; returnTab: Tab }
+  | { kind: "plan"; returnTab: Tab };
+
+export interface CoachRunView {
+  running: boolean;
+  text: string;
+  percent: number;
+  result: string | null;
+  error: string | null;
+}
 
 interface ReviewSession {
   queue: string[];
@@ -77,6 +109,22 @@ export default function App() {
   const [autoStartPuzzleSet, setAutoStartPuzzleSet] = useState(false);
   const [gateCache, setGateCache] = useState<CheckpointGateCache | null>(null);
   const [gateRunning, setGateRunning] = useState(false);
+  const [coachPack, setCoachPack] = useState<CoachPack | null>(null);
+  const [coachRun, setCoachRun] = useState<CoachRunView>({
+    running: false,
+    text: "",
+    percent: 0,
+    result: null,
+    error: null,
+  });
+  const coachAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      coachAbortRef.current?.abort();
+    },
+    [],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -173,12 +221,29 @@ export default function App() {
   useEffect(() => {
     void ensurePersisted();
     let cancelled = false;
-    loadProgress()
-      .then((data) => {
+    Promise.all([
+      loadProgress(),
+      import("./lib/coachHistory")
+        .then((module) => module.loadStoredCoachPack())
+        .catch(() => null),
+    ])
+      .then(([data, storedPack]) => {
         if (cancelled) {
           return;
         }
-        const adjusted = applyRestDayIfNeeded(data, repertoire, todayISO());
+        const today = todayISO();
+        const hasDuePersonal = storedPack
+          ? dueCoachPuzzleIds(storedPack, data, today).length +
+              dueCoachOpeningCardIds(storedPack, data, today).length >
+            0
+          : false;
+        const adjusted = applyRestDayIfNeeded(
+          data,
+          repertoire,
+          today,
+          hasDuePersonal,
+        );
+        setCoachPack(storedPack);
         progressRef.current = adjusted;
         setProgress(adjusted);
         if (adjusted !== data) {
@@ -418,16 +483,40 @@ export default function App() {
     payload: PuzzleAttemptPayload,
     isPotd: boolean,
     potdDate?: string,
+    fromToday?: boolean,
   ): PuzzleAttemptReward => {
     const current = progressRef.current;
     if (!current) return { xpGained: 0, unlockedBadgeIds: [] };
     const today = todayISO();
+    if (puzzle.id.startsWith("pz-") || puzzle.source === "coach-pack") {
+      const result = commitCoachPuzzleAttempt(
+        current,
+        puzzle.id,
+        payload,
+        Boolean(fromToday),
+        today,
+        lineIdsByColor,
+      );
+      progressRef.current = result.progress;
+      setProgress(result.progress);
+      persist(result.progress);
+      if (result.unlockedBadgeIds.length > 0) {
+        setBadgeAnnouncements((previous) => [
+          ...previous,
+          ...result.unlockedBadgeIds.filter((id) => !previous.includes(id)),
+        ]);
+      }
+      return {
+        xpGained: result.xpGained,
+        unlockedBadgeIds: result.unlockedBadgeIds,
+      };
+    }
     const source: PuzzleSourceId = puzzle.id.startsWith("lx-")
       ? "lichess-open-masters"
       : "lichess-puzzle-db";
     const band = (
       ["800-999", "1000-1199", "1200-1399", "1400-1599", "1600-1800"].includes(
-        puzzle.band,
+        puzzle.band ?? "",
       )
         ? puzzle.band
         : "800-999"
@@ -453,7 +542,7 @@ export default function App() {
             ? "lichess-open-masters"
             : "lichess-puzzle-db",
           band,
-          rating: puzzle.rating,
+          rating: puzzle.rating ?? 0,
           focus,
           date,
           solved: payload.solved,
@@ -470,7 +559,7 @@ export default function App() {
         {
           puzzleId: puzzle.id,
           source,
-          rating: puzzle.rating,
+          rating: puzzle.rating ?? 0,
           band,
           focus,
           date: today,
@@ -507,6 +596,155 @@ export default function App() {
     persist(next);
   };
 
+  const handleOpeningCardAttempt = (
+    card: CoachOpeningCard,
+    passed: boolean,
+    fromToday: boolean,
+  ) => {
+    const current = progressRef.current;
+    if (!current) return;
+    const next = commitCoachOpeningCardAttempt(
+      current,
+      card.id,
+      passed,
+      fromToday,
+      todayISO(),
+    );
+    progressRef.current = next;
+    setProgress(next);
+    persist(next);
+  };
+
+  const handleShowLine = (lineId: string) => {
+    const line = findLine(lineId);
+    if (!line) return;
+    const returnTab: Tab = view.kind === "tabs" ? view.tab : view.returnTab;
+    setSession(null);
+    setView({ kind: "learn", lineId, returnTab });
+  };
+
+  const handleAnalyseGames = async () => {
+    if (coachAbortRef.current) return;
+    const current = progressRef.current;
+    const username = current?.profile?.username ?? null;
+    if (!username) {
+      setCoachRun({
+        running: false,
+        text: "",
+        percent: 0,
+        result: null,
+        error: "Enter a Chess.com username in Settings first.",
+      });
+      return;
+    }
+    const controller = new AbortController();
+    coachAbortRef.current = controller;
+    setCoachRun({
+      running: true,
+      text: "Checking Chess.com…",
+      percent: 0,
+      result: null,
+      error: null,
+    });
+    try {
+      const { runCoachAnalysis } = await import("./lib/coachRun");
+      const { pack, summary } = (await runCoachAnalysis({
+        username,
+        repertoire,
+        requestedGames: 20,
+        signal: controller.signal,
+        onProgress: (progress: { text?: string; percent?: number }) => {
+          if (controller.signal.aborted) return;
+          setCoachRun((previous) =>
+            previous.running
+              ? {
+                  ...previous,
+                  text: progress.text ?? previous.text,
+                  percent:
+                    typeof progress.percent === "number"
+                      ? progress.percent
+                      : previous.percent,
+                }
+              : previous,
+          );
+        },
+      })) as {
+        pack: CoachPack;
+        summary: {
+          generatedAt?: string;
+          totals?: unknown;
+          byMotif?: unknown;
+          repertoire?: unknown;
+        };
+      };
+      if (controller.signal.aborted) {
+        throw new CoachCancelledError();
+      }
+      const { saveStoredCoachPack, appendCoachHistory, buildCoachHistoryEntry } =
+        await import("./lib/coachHistory");
+      await saveStoredCoachPack(pack);
+      try {
+        await appendCoachHistory(buildCoachHistoryEntry(pack, summary));
+      } catch {
+        // The pack itself is saved; history is best-effort bookkeeping.
+      }
+      setCoachPack(pack);
+      const message = `Analysed ${pack.source.gamesAnalysed} games: ${pack.puzzles.length} puzzles, ${pack.openingCards.length} opening cards.`;
+      setCoachRun({
+        running: false,
+        text: message,
+        percent: 100,
+        result: message,
+        error: null,
+      });
+    } catch (error: unknown) {
+      if (error instanceof CoachCancelledError || controller.signal.aborted) {
+        setCoachRun({
+          running: false,
+          text: "",
+          percent: 0,
+          result: null,
+          error: cancelledMessage(),
+        });
+      } else if (error instanceof CoachRunError) {
+        setCoachRun({
+          running: false,
+          text: "",
+          percent: 0,
+          result: null,
+          error: error.message,
+        });
+      } else {
+        setCoachRun({
+          running: false,
+          text: "",
+          percent: 0,
+          result: null,
+          error: workerFailedMessage(),
+        });
+      }
+    } finally {
+      if (coachAbortRef.current === controller) {
+        coachAbortRef.current = null;
+      }
+    }
+  };
+
+  const handleCancelAnalysis = () => {
+    coachAbortRef.current?.abort();
+  };
+
+  const handleCoachPackImported = async (pack: CoachPack) => {
+    const { saveStoredCoachPack } = await import("./lib/coachHistory");
+    await saveStoredCoachPack(pack);
+    setCoachPack(pack);
+    setCoachRun((previous) => ({
+      ...previous,
+      result: null,
+      error: null,
+    }));
+  };
+
   const handleSaveUsername = async (username: string | null) => {
     const current = progressRef.current;
     if (!current) return;
@@ -522,10 +760,14 @@ export default function App() {
   };
 
   const handleResetProgress = async () => {
+    coachAbortRef.current?.abort();
+    coachAbortRef.current = null;
     await clearProgress();
     const fresh = emptyProgress();
     progressRef.current = fresh;
     setProgress(fresh);
+    setCoachPack(null);
+    setCoachRun({ running: false, text: "", percent: 0, result: null, error: null });
     setSession(null);
     setLastSummary(null);
     setStorageError(null);
@@ -575,6 +817,7 @@ export default function App() {
         corePack,
         checkpoints: CHECKPOINTS,
         gateCache: gateCache ?? emptyGateCache(),
+        coachPack,
       })
     : null;
   let content: ReactNode;
@@ -593,6 +836,10 @@ export default function App() {
           coreError={coreError}
           onRetryCore={() => setCoreRetryNonce((n) => n + 1)}
           onPuzzleAttempt={handlePuzzleAttempt}
+          coachPack={coachPack}
+          onOpeningCardAttempt={handleOpeningCardAttempt}
+          onShowLine={handleShowLine}
+          onOpenPlan={() => setView({ kind: "plan", returnTab: "today" })}
           onStartPuzzleSet={() => {
             setAutoStartPuzzleSet(true);
             setView({ kind: "tabs", tab: "puzzles" });
@@ -621,6 +868,9 @@ export default function App() {
           coreError={coreError}
           onRetryCore={() => setCoreRetryNonce((n) => n + 1)}
           onPuzzleAttempt={handlePuzzleAttempt}
+          coachPack={coachPack}
+          onOpeningCardAttempt={handleOpeningCardAttempt}
+          onShowLine={handleShowLine}
           autoStartSet={autoStartPuzzleSet}
           onAutoStartHandled={() => setAutoStartPuzzleSet(false)}
         />
@@ -629,12 +879,58 @@ export default function App() {
       content = (
         <SettingsScreen
           progress={progress}
+          coachPack={coachPack}
+          coachRun={coachRun}
+          onAnalyseGames={() => {
+            void handleAnalyseGames();
+          }}
+          onCancelAnalysis={handleCancelAnalysis}
+          onImportCoachPack={handleCoachPackImported}
+          onDecodeCoachPackFile={async (bytes) => {
+            const { decodeCoachPackBytes } = await import("./lib/coachHistory");
+            const decoded = decodeCoachPackBytes(bytes);
+            return decoded.ok
+              ? { ok: true, pack: decoded.pack }
+              : { ok: false, message: decoded.message };
+          }}
           onReplaceProgress={handleReplaceProgress}
           onResetProgress={handleResetProgress}
           onSaveUsername={handleSaveUsername}
         />
       );
     }
+  } else if (view.kind === "plan") {
+    content = coachPack ? (
+      <Suspense
+        fallback={
+          <p role="status" className="text-sm text-ink-soft">
+            Loading your plan…
+          </p>
+        }
+      >
+        <LazyPlanScreen
+          pack={coachPack}
+          onExit={() => setView({ kind: "tabs", tab: view.returnTab })}
+        />
+      </Suspense>
+    ) : (
+      <div className="rounded-3xl border border-paper-deep bg-card p-6 text-center shadow-sm">
+        <h1 className="font-display text-2xl font-semibold text-ink">
+          No personal plan yet
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+          Save your Chess.com username and analyse your latest games in Settings, or
+          import a coach pack there.
+        </p>
+        <button
+          type="button"
+          onClick={() => setView({ kind: "tabs", tab: view.returnTab })}
+          className="mt-4 min-h-12 rounded-2xl bg-pine px-5 text-sm font-semibold text-white"
+        >
+          Back
+        </button>
+      </div>
+    );
   } else {
     const line = findLine(view.lineId);
     if (!line) {
@@ -698,6 +994,31 @@ export default function App() {
             {storageError}
           </div>
         )}
+        {coachRun.running && !(view.kind === "tabs" && view.tab === "settings") && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-4 rounded-2xl border border-paper-deep bg-card px-4 py-3 text-sm leading-relaxed text-ink shadow-sm"
+          >
+            <p className="font-semibold">Analysis running</p>
+            <p className="mt-0.5 text-ink-soft">
+              {coachRun.text} ({Math.round(coachRun.percent)}%)
+            </p>
+          </div>
+        )}
+        {!(view.kind === "tabs" && view.tab === "settings") &&
+          (coachRun.error || coachRun.result) && (
+            <div
+              role={coachRun.error ? "alert" : "status"}
+              className={`mb-4 rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
+                coachRun.error
+                  ? "border-brick/20 bg-brick-soft text-brick"
+                  : "border-sage-deep bg-sage/70 text-pine"
+              }`}
+            >
+              {coachRun.error ?? coachRun.result}
+            </div>
+          )}
         {content}
       </main>
       <BottomTabs active={activeTab} onChange={handleTabChange} />

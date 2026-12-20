@@ -130,8 +130,8 @@ describe("buildDailyPlan", () => {
     // Only introduced line checkpoints are suggested; content order.
     expect(plan.checkpoints.suggestedIds).toEqual(["london-nbd2"]);
     expect(plan.personal).toEqual({
-      duePuzzleIds: [],
-      dueOpeningCardIds: [],
+      duePuzzleIds: ["pz-u-1"],
+      dueOpeningCardIds: ["od-1"],
       packId: "pack-1",
     });
     expect(plan.streak).toEqual({ active: 3, qualifyingDoneToday: false });

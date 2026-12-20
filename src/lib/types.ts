@@ -37,6 +37,8 @@ export interface ReviewEntry {
   mode: ReviewMode;
   /** Full timestamp, used only to keep the log in chronological order. */
   timestamp: string;
+  /** Optional additive marker for non-line coach reviews. */
+  kind?: "coach-puzzle" | "opening-card";
 }
 
 export interface Streak {

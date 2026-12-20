@@ -8,14 +8,25 @@ import { VitePWA } from "vite-plugin-pwa";
 
 const APP_ROOT = fileURLToPath(new URL(".", import.meta.url));
 const CONTENT_ROOT = resolve(APP_ROOT, "content");
-const ENGINE_SOURCE_DIR = resolve(
-  CONTENT_ROOT,
-  "node_modules",
-  "stockfish",
-  "src",
-);
 const ENGINE_JS_FILE = "stockfish-17.1-lite-single-03e3232.js";
 const ENGINE_WASM_FILE = "stockfish-17.1-lite-single-03e3232.wasm";
+const ENGINE_SOURCE_CANDIDATES = [
+  resolve(APP_ROOT, "node_modules", "stockfish", "src"),
+  resolve(CONTENT_ROOT, "node_modules", "stockfish", "src"),
+];
+
+/** Finds the installed stockfish package directory used to emit the on-device engine. */
+function findEngineSourceDir(): string | null {
+  for (const dir of ENGINE_SOURCE_CANDIDATES) {
+    if (
+      existsSync(join(dir, ENGINE_JS_FILE)) &&
+      existsSync(join(dir, ENGINE_WASM_FILE))
+    ) {
+      return dir;
+    }
+  }
+  return null;
+}
 
 function walkFiles(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -40,15 +51,17 @@ function contentAssetsPlugin(): Plugin {
         const rawUrl = req.url ?? "";
         const pathname = rawUrl.split("?")[0];
         if (pathname === "/assets/engine/engine.js") {
-          const file = join(ENGINE_SOURCE_DIR, ENGINE_JS_FILE);
-          if (!existsSync(file)) return next();
+          const sourceDir = findEngineSourceDir();
+          const file = sourceDir ? join(sourceDir, ENGINE_JS_FILE) : "";
+          if (!sourceDir || !existsSync(file)) return next();
           res.setHeader("Content-Type", "text/javascript; charset=utf-8");
           res.end(readFileSync(file));
           return;
         }
         if (pathname === "/assets/engine/engine.bin") {
-          const file = join(ENGINE_SOURCE_DIR, ENGINE_WASM_FILE);
-          if (!existsSync(file)) return next();
+          const sourceDir = findEngineSourceDir();
+          const file = sourceDir ? join(sourceDir, ENGINE_WASM_FILE) : "";
+          if (!sourceDir || !existsSync(file)) return next();
           res.setHeader("Content-Type", "application/octet-stream");
           res.end(readFileSync(file));
           return;
@@ -93,22 +106,25 @@ function contentAssetsPlugin(): Plugin {
       // Stockfish lite-single is emitted as lazy runtime assets (never precached):
       // neutral file names keep it outside the engine-in-dist size category,
       // and the engine client caches both files for offline after first use.
-      const engineJs = join(ENGINE_SOURCE_DIR, ENGINE_JS_FILE);
-      const engineWasm = join(ENGINE_SOURCE_DIR, ENGINE_WASM_FILE);
-      if (existsSync(engineJs)) {
-        this.emitFile({
-          type: "asset",
-          fileName: "assets/engine/engine.js",
-          source: readFileSync(engineJs),
-        });
+      const engineSourceDir = findEngineSourceDir();
+      if (!engineSourceDir) {
+        this.error(
+          "Stockfish engine assets are missing. Install dependencies with `npm install` in app/ (the `stockfish` package is a devDependency) and build again.",
+        );
+        return;
       }
-      if (existsSync(engineWasm)) {
-        this.emitFile({
-          type: "asset",
-          fileName: "assets/engine/engine.bin",
-          source: readFileSync(engineWasm),
-        });
-      }
+      const engineJs = join(engineSourceDir, ENGINE_JS_FILE);
+      const engineWasm = join(engineSourceDir, ENGINE_WASM_FILE);
+      this.emitFile({
+        type: "asset",
+        fileName: "assets/engine/engine.js",
+        source: readFileSync(engineJs),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "assets/engine/engine.bin",
+        source: readFileSync(engineWasm),
+      });
     },
   };
 }

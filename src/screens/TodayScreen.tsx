@@ -3,7 +3,6 @@ import { OPENING_GROUPS } from "../data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
 import { CHECKPOINT_BY_ID } from "../lib/checkpoints";
 import type { DailyPlan } from "../lib/plan";
-import type { PuzzleAttemptReward } from "../lib/puzzle";
 import { selectPuzzleOfDayRecord } from "../lib/puzzleContent";
 import {
   dueLineIds,
@@ -13,6 +12,9 @@ import {
   remainingNewAllowance,
   unintroducedLineIds,
 } from "../lib/progress";
+import type { CoachOpeningCard, CoachPack } from "../lib/coachPack";
+import { dueCoachOpeningCardIds, dueCoachPuzzleIds } from "../lib/coachPack";
+import { mapCoachPackPuzzles, mapOpeningCards } from "../lib/coachPack";
 import {
   BADGE_DEFINITIONS,
   emptyRewards,
@@ -22,6 +24,8 @@ import {
   puzzleBandStats,
   xpForLevel,
 } from "../lib/rewards";
+import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "../lib/puzzle";
+import { OpeningCardPlayer } from "./OpeningCardPlayer";
 import { activeStreak, emptyStreakMeta, streakStatus } from "../lib/streak";
 import type { ProgressData, Repertoire } from "../lib/types";
 import { PlayIcon } from "../components/Icons";
@@ -46,10 +50,19 @@ interface TodayScreenProps {
   onRetryCore: () => void;
   onPuzzleAttempt: (
     puzzle: PuzzleRecord,
-    payload: { solved: boolean; firstTrySolved: boolean; attempts: number },
+    payload: PuzzleAttemptPayload,
     isPotd: boolean,
     potdDate?: string,
+    fromToday?: boolean,
   ) => PuzzleAttemptReward;
+  coachPack?: CoachPack | null;
+  onOpeningCardAttempt: (
+    card: CoachOpeningCard,
+    passed: boolean,
+    fromToday: boolean,
+  ) => void;
+  onShowLine: (lineId: string) => void;
+  onOpenPlan?: () => void;
   onStartPuzzleSet?: () => void;
   plan?: DailyPlan | null;
   gateRunning?: boolean;
@@ -81,6 +94,10 @@ export function TodayScreen({
   coreError,
   onRetryCore,
   onPuzzleAttempt,
+  coachPack = null,
+  onOpeningCardAttempt,
+  onShowLine,
+  onOpenPlan,
   onStartPuzzleSet,
   plan = null,
   gateRunning = false,
@@ -89,6 +106,14 @@ export function TodayScreen({
 }: TodayScreenProps) {
   const [showPotd, setShowPotd] = useState(false);
   const [showCheckpointId, setShowCheckpointId] = useState<string | null>(null);
+  const [personalSession, setPersonalSession] = useState<{
+    ids: string[];
+    index: number;
+  } | null>(null);
+  const [openingSession, setOpeningSession] = useState<{
+    ids: string[];
+    index: number;
+  } | null>(null);
   const rewards = progress.rewards ?? emptyRewards();
   const rewardsXp = rewards.xp;
   const level = levelProgress(rewardsXp);
@@ -122,6 +147,93 @@ export function TodayScreen({
   const activeCheckpoint = showCheckpointId
     ? CHECKPOINT_BY_ID.get(showCheckpointId)
     : undefined;
+  const mappedPersonal = coachPack ? mapCoachPackPuzzles(coachPack) : [];
+  const validOpeningCards = coachPack
+    ? mapOpeningCards(coachPack)
+        .filter((entry) => entry.valid)
+        .map((entry) => entry.card)
+    : [];
+  const personalById = new Map(
+    mappedPersonal.map((entry) => [entry.puzzle.id, entry] as const),
+  );
+  const openingById = new Map(
+    validOpeningCards.map((card) => [card.id, card] as const),
+  );
+  const duePersonalIds = (
+    plan?.personal.duePuzzleIds ?? dueCoachPuzzleIds(coachPack, progress, today)
+  ).filter((id) => personalById.has(id));
+  const dueOpeningIds = (
+    plan?.personal.dueOpeningCardIds ??
+    dueCoachOpeningCardIds(coachPack, progress, today)
+  ).filter((id) => openingById.has(id));
+
+  if (personalSession) {
+    const currentId = personalSession.ids[personalSession.index];
+    const activePersonal = currentId ? personalById.get(currentId) : undefined;
+    if (activePersonal) {
+      const hasNext = personalSession.index + 1 < personalSession.ids.length;
+      return (
+        <PuzzlePlayer
+          key={activePersonal.record.id}
+          puzzle={activePersonal.record}
+          coachPuzzle={activePersonal.puzzle}
+          fromToday
+          onRecordAttempt={onPuzzleAttempt}
+          onExit={() => setPersonalSession(null)}
+          exitLabel="Back to Today"
+          onNext={
+            hasNext
+              ? () =>
+                  setPersonalSession((current) =>
+                    current ? { ...current, index: current.index + 1 } : current,
+                  )
+              : undefined
+          }
+          nextLabel="Next due puzzle"
+          sessionInfo={
+            personalSession.ids.length > 1
+              ? {
+                  index: personalSession.index,
+                  total: personalSession.ids.length,
+                }
+              : null
+          }
+        />
+      );
+    }
+  }
+  if (openingSession) {
+    const currentId = openingSession.ids[openingSession.index];
+    const activeCard = currentId ? openingById.get(currentId) : undefined;
+    if (activeCard) {
+      const hasNext = openingSession.index + 1 < openingSession.ids.length;
+      return (
+        <OpeningCardPlayer
+          key={activeCard.id}
+          card={activeCard}
+          fromToday
+          onAttempt={onOpeningCardAttempt}
+          onShowLine={onShowLine}
+          onExit={() => setOpeningSession(null)}
+          exitLabel="Back to Today"
+          onNext={
+            hasNext
+              ? () =>
+                  setOpeningSession((current) =>
+                    current ? { ...current, index: current.index + 1 } : current,
+                  )
+              : undefined
+          }
+          nextLabel="Next due card"
+          sessionInfo={
+            openingSession.ids.length > 1
+              ? { index: openingSession.index, total: openingSession.ids.length }
+              : null
+          }
+        />
+      );
+    }
+  }
   if (activeCheckpoint) {
     return (
       <CheckpointPlayer
@@ -334,6 +446,54 @@ export function TodayScreen({
         )}
       </section>
 
+      {coachPack && mappedPersonal.length > 0 && (
+        <section className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-xl font-semibold text-ink">
+              Personal puzzles
+            </h2>
+            <span className="text-sm font-semibold text-ink-soft">
+              {duePersonalIds.length} due today
+            </span>
+          </div>
+          {duePersonalIds.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setPersonalSession({ ids: [...duePersonalIds], index: 0 })}
+              className="mt-3 min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white"
+            >
+              Practise due personal puzzles ({duePersonalIds.length})
+            </button>
+          ) : (
+            <p className="mt-2 text-sm text-ink-soft">No personal puzzles due today.</p>
+          )}
+        </section>
+      )}
+
+      {coachPack && validOpeningCards.length > 0 && (
+        <section className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-display text-xl font-semibold text-ink">
+              Opening cards due
+            </h2>
+            <span className="text-sm font-semibold text-ink-soft">
+              {dueOpeningIds.length} due today
+            </span>
+          </div>
+          {dueOpeningIds.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => setOpeningSession({ ids: [...dueOpeningIds], index: 0 })}
+              className="mt-3 min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white"
+            >
+              Practise due opening cards ({dueOpeningIds.length})
+            </button>
+          ) : (
+            <p className="mt-2 text-sm text-ink-soft">No opening cards due today.</p>
+          )}
+        </section>
+      )}
+
       <section className="relative overflow-hidden rounded-3xl bg-pine p-5 text-paper shadow-[0_12px_32px_rgba(31,58,46,0.22)]">
         <div
           className="pointer-events-none absolute -right-10 -top-14 h-44 w-44 rounded-full bg-pine-light/80"
@@ -453,6 +613,16 @@ export function TodayScreen({
           </p>
         )}
       </section>
+
+      {coachPack && onOpenPlan && (
+        <button
+          type="button"
+          onClick={onOpenPlan}
+          className="min-h-11 w-full rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-pine hover:bg-paper"
+        >
+          My plan
+        </button>
+      )}
 
       {plan && (
         <section

@@ -6,6 +6,7 @@ import {
   type BoardMarker,
 } from "../components/ChessBoard";
 import type { PuzzleRecord } from "../lib/codec";
+import type { CoachPuzzle } from "../lib/coachPack";
 import {
   attemptPuzzleMove,
   createPuzzleState,
@@ -31,7 +32,10 @@ export interface PuzzlePlayerProps {
     payload: PuzzleAttemptPayload,
     isPotd: boolean,
     potdDate?: string,
+    fromToday?: boolean,
   ) => PuzzleAttemptReward;
+  fromToday?: boolean;
+  coachPuzzle?: CoachPuzzle | null;
   onExit: () => void;
   exitLabel?: string;
   onSolved?: (firstTry: boolean) => void;
@@ -65,6 +69,8 @@ export function PuzzlePlayer({
   isPotd = false,
   potdDate,
   onRecordAttempt,
+  fromToday = false,
+  coachPuzzle = null,
   onExit,
   exitLabel = "Back",
   onSolved,
@@ -94,23 +100,31 @@ export function PuzzlePlayer({
     setPlayer(next);
   };
 
-  const recordFailure = (state: PuzzlePlayerState, reveal: boolean) => {
+  const recordFailure = (
+    state: PuzzlePlayerState,
+    reveal: boolean,
+    gradeCard: boolean,
+  ) => {
     onRecordAttempt(
       puzzle,
       {
         solved: false,
         firstTrySolved: false,
         attempts: failureAttempts(state, reveal),
+        gradeCard,
       },
       isPotd,
       potdDate,
+      fromToday,
     );
   };
 
   const attemptMove = (from: string, to: string): AttemptOutcome => {
     const current = playerRef.current;
     if (result) return "ignored";
-    const attempt = attemptPuzzleMove(puzzle, current, from, to);
+    const attempt = attemptPuzzleMove(puzzle, current, from, to, {
+      firstMoveOnly: Boolean(coachPuzzle),
+    });
     if (attempt.outcome === "illegal") {
       setFeedback(attempt.message);
       return "ignored";
@@ -120,7 +134,7 @@ export function PuzzlePlayer({
       setHintVisible(true);
       setFeedback(attempt.message);
       if (attempt.failedNow) {
-        recordFailure(attempt.state, false);
+        recordFailure(attempt.state, false, true);
       }
       return "wrong";
     }
@@ -138,9 +152,11 @@ export function PuzzlePlayer({
           solved: true,
           firstTrySolved: firstTry,
           attempts: firstTry ? 1 : puzzleAttemptCount(attempt.state),
+          gradeCard: firstTry,
         },
         isPotd,
         potdDate,
+        fromToday,
       );
       setResult({
         solved: true,
@@ -169,7 +185,7 @@ export function PuzzlePlayer({
     updatePlayer(revealed.state);
     setHintVisible(false);
     if (revealed.failedNow) {
-      recordFailure(revealed.state, true);
+      recordFailure(revealed.state, true, true);
     }
     setResult({
       solved: false,
@@ -210,9 +226,9 @@ export function PuzzlePlayer({
     ? [{ from: hint.from, to: hint.to, kind: "warning" }]
     : [];
   const sideName = solverColor === "white" ? "White" : "Black";
-  const boardLabel = `${isPotd ? "Puzzle of the day" : "Puzzle"} ${
-    puzzle.rating
-  }, ${puzzle.band}, ${focusLabel(puzzle.focus)}. You play ${sideName}.`;
+  const boardLabel = coachPuzzle
+    ? `Personal puzzle from your game, ${focusLabel(puzzle.focus)}. You play ${sideName}.`
+    : `Puzzle ${puzzle.rating ?? ""} ${puzzle.band ?? ""}, ${focusLabel(puzzle.focus)}. You play ${sideName}.`;
   const boardDescription = `Puzzle mode. You play ${sideName}. ${feedback}`;
   const announcement = terminal
     ? feedback
@@ -247,14 +263,40 @@ export function PuzzlePlayer({
           {isPotd ? "Daily tactic" : "Find the best move"}
         </h1>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
-          <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
-            {puzzle.rating}
-          </span>
-          <span>{puzzle.band}</span>
+          {typeof puzzle.rating === "number" && (
+            <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
+              {puzzle.rating}
+            </span>
+          )}
+          {typeof puzzle.band === "string" && !!puzzle.band && (
+            <span>{puzzle.band}</span>
+          )}
           <span aria-hidden="true">·</span>
           <span>{focusLabel(puzzle.focus)}</span>
           <span>{sideName} to move</span>
         </div>
+        {coachPuzzle && (
+          <div className="mt-2 rounded-2xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
+            <p>
+              From your game vs {coachPuzzle.source.opponent}, move{" "}
+              {coachPuzzle.source.moveNumber}, {coachPuzzle.source.playedSan} was
+              played.{" "}
+              {coachPuzzle.source.gameUrl && (
+                <a
+                  href={coachPuzzle.source.gameUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold text-pine underline decoration-sage-deep underline-offset-2"
+                >
+                  View game on Chess.com
+                </a>
+              )}
+            </p>
+            {coachPuzzle.motifEvidence.length > 0 && (
+              <p className="mt-1">{coachPuzzle.motifEvidence.join("; ")}</p>
+            )}
+          </div>
+        )}
         {puzzle.themes.length > 0 && (
           <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Puzzle themes">
             {puzzle.themes.map((theme) => (
@@ -292,13 +334,37 @@ export function PuzzlePlayer({
           }`}
         >
           <h2 className="font-display text-2xl font-semibold leading-tight text-ink">
-            {result.solved
-              ? result.firstTry
-                ? "Solved on the first try"
-                : "Solved — no XP for this retry"
-              : "Solution shown — no XP"}
+            {coachPuzzle
+              ? result.solved
+                ? result.firstTry
+                  ? "Correct — solved on the first try"
+                  : "Correct — solved"
+                : "Solution shown — no XP"
+              : result.solved
+                ? result.firstTry
+                  ? "Solved on the first try"
+                  : "Solved — no XP for this retry"
+                : "Solution shown — no XP"}
           </h2>
           <div className="mt-2 space-y-1 text-sm leading-relaxed text-ink-soft">
+            {coachPuzzle && (
+              <p className="text-ink">
+                Solution line:{" "}
+                <strong className="font-bold">
+                  {coachPuzzle.solutionSan.join(" ")}
+                </strong>
+              </p>
+            )}
+            {coachPuzzle && coachPuzzle.motifEvidence.length > 0 && (
+              <p>{coachPuzzle.motifEvidence.join("; ")}</p>
+            )}
+            {coachPuzzle && (
+              <p>
+                From your game vs {coachPuzzle.source.opponent}, move{" "}
+                {coachPuzzle.source.moveNumber}, {coachPuzzle.source.playedSan} was
+                played.
+              </p>
+            )}
             {result.xpGained > 0 && (
               <p className="text-base font-bold text-pine">
                 +{result.xpGained} XP
@@ -356,10 +422,24 @@ export function PuzzlePlayer({
             }`}
           >
             <p>{feedback}</p>
+            {activeFailed && coachPuzzle && (
+              <p className="mt-1 text-ink">
+                You played {coachPuzzle.source.playedSan} in this game (move{" "}
+                {coachPuzzle.source.moveNumber}).
+              </p>
+            )}
             {activeFailed && hint && (
               <p className="mt-1 text-ink">
                 Expected move: <strong className="font-bold">{hint.san}</strong>{" "}
                 ({hint.from} → {hint.to})
+              </p>
+            )}
+            {coachPuzzle && activeFailed && (
+              <p className="mt-1 text-ink">
+                Solution line:{" "}
+                <strong className="font-bold">
+                  {coachPuzzle.solutionSan.join(" ")}
+                </strong>
               </p>
             )}
           </div>

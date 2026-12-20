@@ -18,15 +18,13 @@ import {
   plannedPuzzleBand,
   type CorePackLike,
 } from "./rewards";
+import {
+  dueCoachOpeningCardIds,
+  dueCoachPuzzleIds,
+  type CoachPackIds,
+} from "./coachPack";
 import { activeStreak, emptyStreakMeta } from "./streak";
 import type { BandId, PotdEntry, ProfileData, ProgressData } from "./types";
-
-export interface CoachPackLike {
-  id?: string;
-  username?: string;
-  puzzles?: Array<{ id: string }>;
-  openingCards?: Array<{ id: string }>;
-}
 
 export interface DailyPlanInput {
   today: string;
@@ -36,7 +34,7 @@ export interface DailyPlanInput {
   corePack: CorePackLike;
   checkpoints?: CheckpointRecord[];
   gateCache?: CheckpointGateCache | null;
-  coachPack?: CoachPackLike | null;
+  coachPack?: CoachPackIds | null;
 }
 
 export interface DailyPlan {
@@ -76,6 +74,10 @@ export interface DailyPlan {
   reasons: string[];
 }
 
+function packIdOf(pack: CoachPackIds): string | null {
+  return pack.id ?? pack.username ?? null;
+}
+
 /**
  * Pure deterministic daily plan (04-content-spec.md §6.1): no I/O, network,
  * randomness or clock beyond the supplied `today`.
@@ -111,6 +113,7 @@ export function buildDailyPlan(input: DailyPlanInput): DailyPlan {
     .filter(
       (puzzle) =>
         typeof puzzle.rating === "number" &&
+        typeof puzzle.band === "string" &&
         typeof puzzle.focus === "string" &&
         puzzle.focus !== "own-game",
     )
@@ -148,22 +151,8 @@ export function buildDailyPlan(input: DailyPlanInput): DailyPlan {
     .map(({ checkpoint }) => checkpoint.id);
 
   const pack = input.coachPack ?? null;
-  const puzzleIds = new Set((pack?.puzzles ?? []).map((p) => p.id));
-  const openingIds = new Set((pack?.openingCards ?? []).map((c) => c.id));
-  const duePuzzleIds: string[] = [];
-  const dueOpeningCardIds: string[] = [];
-  if (pack) {
-    for (const card of Object.values(progress.cards)) {
-      if (card.due > today) continue;
-      if (card.lineId.startsWith("pz-") && puzzleIds.has(card.lineId)) {
-        duePuzzleIds.push(card.lineId);
-      } else if (card.lineId.startsWith("od-") && openingIds.has(card.lineId)) {
-        dueOpeningCardIds.push(card.lineId);
-      }
-    }
-    duePuzzleIds.sort();
-    dueOpeningCardIds.sort();
-  }
+  const duePuzzleIds = dueCoachPuzzleIds(pack, progress, today);
+  const dueOpeningCardIds = dueCoachOpeningCardIds(pack, progress, today);
 
   const meta = progress.streakMeta ?? emptyStreakMeta();
   const active = activeStreak(progress.streak, meta, today);
@@ -203,7 +192,7 @@ export function buildDailyPlan(input: DailyPlanInput): DailyPlan {
     personal: {
       duePuzzleIds,
       dueOpeningCardIds,
-      packId: pack ? (pack.id ?? pack.username ?? "coach-pack") : null,
+      packId: pack ? (packIdOf(pack) ?? "coach-pack") : null,
     },
     streak: { active, qualifyingDoneToday },
     reasons,

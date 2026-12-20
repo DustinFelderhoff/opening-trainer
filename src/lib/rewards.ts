@@ -983,9 +983,9 @@ export function plannedFocus(
 
 export interface PuzzleCandidate {
   id: string;
-  band: string;
+  band: string | null;
   focus: string;
-  rating: number;
+  rating: number | null;
 }
 
 /** Picks up to `count` puzzles in `band`, preferring unattempted matching focus. */
@@ -1007,7 +1007,7 @@ export function pickPuzzleSet<T extends PuzzleCandidate>(
     .filter(({ puzzle }) => puzzle.band === band && !excluded.has(puzzle.id))
     .sort(
       (a, b) =>
-        a.puzzle.rating - b.puzzle.rating || a.index - b.index,
+        (a.puzzle.rating ?? 0) - (b.puzzle.rating ?? 0) || a.index - b.index,
     )
     .map(({ puzzle }) => puzzle);
   const unattempted = inBand.filter((puzzle) => !attempted.has(puzzle.id));
@@ -1034,11 +1034,11 @@ export function pickPuzzleSet<T extends PuzzleCandidate>(
 
 export interface PotdPuzzleRecord {
   id: string;
-  band: string;
+  band: string | null;
   focus?: string;
   source?: string;
   sourceId?: string;
-  rating?: number;
+  rating?: number | null;
 }
 
 export interface CorePackLike {
@@ -1071,9 +1071,10 @@ export function ensurePuzzleOfDay(
     (isOpenMasters
       ? `${today.slice(0, 7)}:${puzzle.id.replace(/^lx-/, "").replace(/-p/, ":")}`
       : puzzle.id);
-  const band: BandId = BAND_SET.has(puzzle.band)
-    ? (puzzle.band as BandId)
-    : "800-999";
+  const band: BandId =
+    puzzle.band !== null && BAND_SET.has(puzzle.band)
+      ? (puzzle.band as BandId)
+      : "800-999";
   const entry: PotdEntry = {
     puzzleId: puzzle.id,
     source,

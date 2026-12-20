@@ -157,6 +157,19 @@ function isIsoDateString(value: unknown): value is string {
   return typeof value === "string" && isIsoDate(value);
 }
 
+/** Reads one meta record's value (used for coach packs/caches/gate state). */
+export async function getMetaValue(key: string): Promise<unknown> {
+  const db = await getDB();
+  const row = await db.get("meta", key);
+  return row?.value;
+}
+
+/** Writes one meta record without touching progress or other meta keys. */
+export async function setMetaValue(key: string, value: unknown): Promise<void> {
+  const db = await getDB();
+  await db.put("meta", { key, value });
+}
+
 /** Loads the cached checkpoint-gate results from meta["checkpointGate"]. */
 export async function loadCheckpointGateCache(): Promise<CheckpointGateCache> {
   const db = await getDB();
@@ -378,7 +391,7 @@ function parseReview(value: unknown, index: number): ReviewEntry {
   if (!isRecord(value)) {
     failImport(`Review entry ${index + 1} is not an object.`);
   }
-  const { id, lineId, date, passed, mode, timestamp } = value;
+  const { id, lineId, date, passed, mode, timestamp, kind } = value;
   if (typeof id !== "string" || id.length === 0) {
     failImport(`Review entry ${index + 1} has an invalid id.`);
   }
@@ -410,6 +423,7 @@ function parseReview(value: unknown, index: number): ReviewEntry {
     passed,
     mode: normalizedMode,
     timestamp: normalizedTimestamp,
+    ...(kind === "coach-puzzle" || kind === "opening-card" ? { kind } : {}),
   };
 }
 

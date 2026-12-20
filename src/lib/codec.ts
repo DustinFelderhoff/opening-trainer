@@ -1130,13 +1130,18 @@ export interface PuzzleRecord {
   id: string;
   fen: string;
   moves: string[];
-  rating: number;
-  band: string;
+  rating: number | null;
+  band: string | null;
   focus: string;
   themes: string[];
   openingTags: string[];
   popularity: number;
   nbPlays: number;
+  /** Runtime puzzle origin (coach personal puzzles use "coach-pack"). */
+  source?: "lichess-puzzle-db" | "lichess-open-masters" | "coach-pack";
+  sourceId?: string;
+  ratingKind?: "none" | "lichess";
+  setup?: string | null;
 }
 
 export interface PuzzleChunkManifestEntry {
@@ -1238,7 +1243,7 @@ function writePuzzleRecord(
   void openingTags;
   if (withIndex) w.varint(originalIndex);
   writePuzzleId(w, p.id);
-  const bandIdx = PUZZLE_BANDS.indexOf(p.band as (typeof PUZZLE_BANDS)[number]);
+  const bandIdx = PUZZLE_BANDS.indexOf((p.band ?? "") as (typeof PUZZLE_BANDS)[number]);
   const focusIdx = PUZZLE_FOCUSES.indexOf(p.focus as (typeof PUZZLE_FOCUSES)[number]);
   const fenBuf = tryPackFen(p.fen);
   const movesPacked =
@@ -1255,7 +1260,7 @@ function writePuzzleRecord(
   if (bandSentinel) flags |= 1 << 7;
   if (focusSentinel) flags |= 3 << 3;
   w.u8(flags);
-  if (bandSentinel) w.str(p.band);
+  if (bandSentinel) w.str(p.band ?? "");
   if (focusSentinel) w.str(p.focus);
   if (fenBuf) w.bytes(fenBuf);
   else w.str(p.fen);
@@ -1264,7 +1269,7 @@ function writePuzzleRecord(
     if (movesPacked) w.u16(tryPackUci(move)!);
     else w.str(move);
   }
-  w.varint(p.rating);
+  w.varint(p.rating ?? 0);
   w.svarint(p.popularity);
   w.varint(p.nbPlays);
   writeIndexList(w, p.themes ?? [], themeIdx);
