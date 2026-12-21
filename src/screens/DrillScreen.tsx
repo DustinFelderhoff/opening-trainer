@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { BoardInstruction } from "../components/BoardInstruction";
 import {
   ChessBoard,
   type AttemptOutcome,
@@ -58,9 +59,9 @@ function welcomeMessage(state: DrillState): string {
     return "This line has no moves.";
   }
   if (state.lastOpponentMove) {
-    return `Opponent played ${state.lastOpponentMove}. Your move — play the line from memory.`;
+    return `Opponent played ${state.lastOpponentMove}. Your move — tap a piece, then its target square.`;
   }
-  return "Your move. Play the line from memory.";
+  return "Your move. Tap a piece, then its target square to play the line from memory.";
 }
 
 export function DrillScreen({
@@ -76,7 +77,6 @@ export function DrillScreen({
   const [fen, setFen] = useState(() => currentFen(drill));
   const [message, setMessage] = useState(() => welcomeMessage(drill));
   const [hint, setHint] = useState<ExpectedMove | null>(null);
-  const [hintNonce, setHintNonce] = useState(0);
   const [result, setResult] = useState<DrillResult | null>(null);
   const resultRef = useRef<DrillResult | null>(null);
   const [gradeOutcome, setGradeOutcome] = useState<GradeOutcome | null>(null);
@@ -152,7 +152,6 @@ export function DrillScreen({
     setDrill(moveResult.state);
     const expected = expectedMove(moveResult.state);
     setHint(expected);
-    setHintNonce((nonce) => nonce + 1);
     setMessage(
       `Not in the line. The book move is ${moveResult.expectedSan ?? "the line move"}. Try again.`,
     );
@@ -218,6 +217,10 @@ export function DrillScreen({
         }). The line move is ${hint.san}. Try again.`
       : message;
 
+  const boardInstruction = hint
+    ? `Not in the line — play ${hint.san} (${hint.from} → ${hint.to}). Try again.`
+    : message;
+
   return (
     <div className="space-y-4">
       <p
@@ -276,6 +279,11 @@ export function DrillScreen({
       </header>
 
       <div className="-mx-4">
+        {!result && (
+          <BoardInstruction tone={hint ? "warning" : "calm"} announce={false}>
+            {boardInstruction}
+          </BoardInstruction>
+        )}
         <ChessBoard
           fen={fen}
           orientation={line.color}
@@ -289,7 +297,7 @@ export function DrillScreen({
         />
       </div>
 
-      {result ? (
+      {result && (
         <section
           className={`rounded-3xl border p-5 shadow-sm ${
             result.passed
@@ -381,46 +389,6 @@ export function DrillScreen({
             </div>
           )}
         </section>
-      ) : (
-        <>
-          <div
-            key={hint ? `hint-${hintNonce}` : "calm"}
-            className={`rounded-2xl border p-4 text-sm leading-relaxed ${
-              hint
-                ? "animate-nudge border-brick/20 bg-brick-soft text-brick"
-                : "border-paper-deep bg-card text-ink-soft"
-            }`}
-          >
-            {hint ? (
-              <div>
-                <p className="font-semibold text-brick">
-                  Not in the line — the piece snapped back.
-                </p>
-                <p className="mt-1 text-ink">
-                  The line move is <strong className="font-bold">{hint.san}</strong> (
-                  {hint.from} → {hint.to}). Follow the arrow and try again.
-                </p>
-                <p className="mt-1 text-sm text-brick">
-                  This attempt is marked as a mistake, so the line will come back today.
-                </p>
-              </div>
-            ) : (
-              <div className="flex items-start gap-2.5">
-                <span
-                  className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber"
-                  aria-hidden="true"
-                />
-                <p>{message}</p>
-              </div>
-            )}
-          </div>
-
-          <p className="text-center text-sm leading-relaxed text-ink-soft">
-            Drag a piece or tap its square, then tap the target square. You only move{" "}
-            {line.color === "white" ? "White" : "Black"}; the app answers for your
-            opponent.
-          </p>
-        </>
       )}
     </div>
   );

@@ -71,11 +71,26 @@
   width: 100%;
 }
 
+.board-wrap,
+.board-instruction {
+  width: min(100%, 480px, max(12rem, calc(100dvh - 23rem)));
+  margin-inline: auto;
+}
+
+.board-instruction {
+  margin-bottom: 0.5rem;
+}
+
+@media (max-width: 480px) and (max-height: 800px) {
+  .board-wrap,
+  .board-instruction {
+    width: min(100%, 480px, max(17.5rem, calc(100dvh - 28rem)));
+  }
+}
+
 .board-wrap {
   position: relative;
-  width: min(100%, 480px, max(12rem, calc(100dvh - 14rem)));
   aspect-ratio: 1 / 1;
-  margin-inline: auto;
   border-radius: 1rem;
   overflow: hidden;
   background-color: var(--color-pine);

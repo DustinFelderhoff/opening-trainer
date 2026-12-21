@@ -8,6 +8,11 @@ import App from "./App";
 
 registerSW({
   immediate: true,
+  onNeedReload() {
+    const marker = window as Window & { __openingTrainerUpdate?: boolean };
+    marker.__openingTrainerUpdate = true;
+    window.dispatchEvent(new Event("opening-trainer:update-available"));
+  },
   onRegisteredSW(_url, registration) {
     if (!registration) {
       return;

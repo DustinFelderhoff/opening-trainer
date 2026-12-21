@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { BoardInstruction } from "../components/BoardInstruction";
 import { ChessBoard } from "../components/ChessBoard";
 import {
   ChevronLeftIcon,
@@ -72,10 +73,10 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
 
   const statusMessage =
     step === 0
-      ? "Starting position. Step through the line at your own pace."
+      ? `Tap Next to play ${nextMoveLabel} — step through at your own pace.`
       : final
-        ? "That's the full line. Ready to try it from memory?"
-        : `Just played ${lastMoveLabel}.`;
+        ? "That's the full line. Ready to try it from memory? Tap Drill this line."
+        : `Just played ${lastMoveLabel}. Next: ${nextMoveLabel}.`;
 
   const sideToMove = sideToMoveName(fen);
   const playedMoves =
@@ -90,17 +91,19 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
   return (
     <div className="space-y-4">
       <header>
-        <button
-          type="button"
-          onClick={onExit}
-          className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
-        >
-          <ChevronLeftIcon className="h-5 w-5" />
-          Openings
-        </button>
-        <p className="mt-2 text-sm font-bold uppercase tracking-[0.18em] text-amber">
-          Learn · {line.color === "white" ? "You play White" : "You play Black"}
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+          <button
+            type="button"
+            onClick={onExit}
+            className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
+          >
+            <ChevronLeftIcon className="h-5 w-5" />
+            Openings
+          </button>
+          <p className="text-sm font-bold uppercase tracking-[0.18em] text-amber">
+            Learn · {line.color === "white" ? "You play White" : "You play Black"}
+          </p>
+        </div>
         <h1 className="mt-1 font-display text-2xl font-semibold leading-tight text-ink">
           {line.name}
         </h1>
@@ -117,6 +120,7 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
       </header>
 
       <div className="-mx-4">
+        <BoardInstruction>{statusMessage}</BoardInstruction>
         <ChessBoard
           fen={fen}
           orientation={line.color}
@@ -124,18 +128,6 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
           ariaLabel={boardLabel}
           ariaDescription={boardDescription}
         />
-      </div>
-
-      <div
-        className="rounded-2xl border border-paper-deep bg-card p-4 text-sm leading-relaxed text-ink-soft"
-        role="status"
-        aria-live="polite"
-        aria-atomic="true"
-      >
-        <div className="flex items-start gap-2.5">
-          <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber" aria-hidden="true" />
-          <p>{statusMessage}</p>
-        </div>
       </div>
 
       <div className="grid grid-cols-2 gap-2">

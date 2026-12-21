@@ -100,6 +100,9 @@ export default function App() {
     black: false,
   });
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
+  const [updateAvailable, setUpdateAvailable] = useState(() =>
+    Boolean((window as Window & { __openingTrainerUpdate?: boolean }).__openingTrainerUpdate),
+  );
   const [badgeAnnouncements, setBadgeAnnouncements] = useState<string[]>([]);
   const [storageError, setStorageError] = useState<string | null>(null);
   const [blockingStorageError, setBlockingStorageError] = useState<string | null>(null);
@@ -109,6 +112,12 @@ export default function App() {
   const [autoStartPuzzleSet, setAutoStartPuzzleSet] = useState(false);
   const [gateCache, setGateCache] = useState<CheckpointGateCache | null>(null);
   const [gateRunning, setGateRunning] = useState(false);
+  useEffect(() => {
+    const showUpdate = () => setUpdateAvailable(true);
+    window.addEventListener("opening-trainer:update-available", showUpdate);
+    return () =>
+      window.removeEventListener("opening-trainer:update-available", showUpdate);
+  }, []);
   const [coachPack, setCoachPack] = useState<CoachPack | null>(null);
   const [coachRun, setCoachRun] = useState<CoachRunView>({
     running: false,
@@ -1021,7 +1030,24 @@ export default function App() {
           )}
         {content}
       </main>
-      <BottomTabs active={activeTab} onChange={handleTabChange} />
+      <div className="sticky bottom-0 z-40 w-full shrink-0">
+        {updateAvailable && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="border-t border-amber/30 bg-amber-soft"
+          >
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="mx-auto flex min-h-12 w-full max-w-xl items-center justify-center px-4 text-sm font-semibold text-ink hover:bg-amber-soft/70"
+            >
+              Update to the latest version
+            </button>
+          </div>
+        )}
+        <BottomTabs active={activeTab} onChange={handleTabChange} />
+      </div>
     </div>
   );
 }
