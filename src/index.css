@@ -1,23 +1,61 @@
 @import "tailwindcss";
 
 @theme {
-  --color-paper: #f5f1e6;
-  --color-paper-deep: #ebe3d1;
-  --color-card: #fffdf8;
-  --color-ink: #1c2a24;
-  /* Dark enough for 4.5:1 on paper, card, sand and paper-deep. */
-  --color-ink-soft: #4e5f56;
-  --color-pine: #1f3a2e;
-  --color-pine-light: #2a5542;
-  --color-sage: #dfe8dc;
-  --color-sage-deep: #b8ccb5;
-  --color-sand: #efe7d4;
-  /* Amber must stay readable as text on paper/card/sand and behind white text. */
-  --color-amber: #8a4f07;
-  --color-amber-soft: #f7e6c8;
-  --color-brick: #a33d2d;
-  --color-brick-soft: #f7ddd7;
+  /* Chess.com-inspired dark palette: charcoal surfaces, green accents, cream/green board. */
+  --color-paper: #312e2b;
+  --color-paper-deep: #45413c;
+  --color-card: #262421;
+  --color-ink: #f5f3ef;
+  --color-ink-soft: #c9c5bd;
+  --color-pine: #3f6b2f;
+  --color-pine-light: #4f8039;
+  --color-sage: #2f3d29;
+  --color-sage-deep: #557a45;
+  --color-sand: #3d3a36;
+  --color-amber: #8a5a12;
+  --color-amber-soft: #3a2f1f;
+  --color-brick: #8f3528;
+  --color-brick-soft: #3b2420;
   --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
+}
+
+/* Dark surfaces use lighter text versions of the accent tokens; buttons keep
+   the darker background tokens so white button text stays high-contrast. */
+:root {
+  color-scheme: dark;
+}
+
+.text-pine,
+.hover\:text-pine:hover {
+  color: #a9d37b;
+}
+
+.text-amber {
+  color: #e5b25d;
+}
+
+.text-amber-soft {
+  color: #f0d49b;
+}
+
+.text-brick {
+  color: #ff9b8a;
+}
+
+.text-sage {
+  color: #d6e4cc;
+}
+
+.text-sage-deep {
+  color: #c3d9b8;
+}
+
+.text-paper {
+  color: #f5f3ef;
+}
+
+:focus-visible {
+  outline-color: #e5b25d;
 }
 
 @layer base {
@@ -112,6 +150,23 @@
   width: 100% !important;
   height: 100% !important;
   touch-action: none;
+}
+
+/* Chess.com-style board: cream light squares, green dark squares. */
+.board-wrap .cm-chessboard .board .square.white {
+  fill: #ebecd0;
+}
+
+.board-wrap .cm-chessboard .board .square.black {
+  fill: #739552;
+}
+
+.board-wrap .cm-chessboard .coordinates .coordinate.white {
+  fill: #739552;
+}
+
+.board-wrap .cm-chessboard .coordinates .coordinate.black {
+  fill: #ebecd0;
 }
 
 @keyframes soft-shake {
