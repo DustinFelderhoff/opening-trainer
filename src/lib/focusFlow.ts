@@ -1,0 +1,352 @@
+import {
+  CARO_KANN_LINE_IDS,
+  FOCUS_LINES_PER_UNIT,
+  FOCUS_PUZZLES_PER_SET,
+  GAMES_FOCUS_UNAVAILABLE_REASON,
+  LONDON_LINE_IDS,
+  TACTICS_AVAILABLE_BANDS,
+  TACTICS_UNIT_COUNT,
+} from "../data/focusPaths";
+import type { CoachPack } from "./coachPack";
+import type { BandId, OpeningLine, Repertoire } from "./types";
+
+export type FocusId = "london" | "caro-kann" | "tactics" | "games";
+export type FocusNodeKind = "learn" | "drill" | "puzzles" | "puzzle";
+export type FocusPuzzleFocus = "london" | "caro-kann" | "middlegame-tactics";
+
+export interface FocusNode {
+  id: string;
+  kind: FocusNodeKind;
+  title: string;
+  lineId?: string;
+  puzzleId?: string;
+  puzzleFocus?: FocusPuzzleFocus;
+  coachPuzzleId?: string;
+}
+
+export interface FocusUnit {
+  id: string;
+  title: string;
+  nodes: FocusNode[];
+}
+
+export interface FocusPath {
+  id: FocusId;
+  title: string;
+  subtitle: string;
+  units: FocusUnit[];
+  available: boolean;
+  unavailableReason?: string;
+}
+
+export const FOCUS_ORDER: readonly FocusId[] = [
+  "london",
+  "caro-kann",
+  "tactics",
+  "games",
+];
+
+export interface BuildFocusPathsInput {
+  repertoire: Repertoire;
+  band: BandId;
+  coachPack?: CoachPack | null;
+}
+
+function buildOpeningPath(
+  id: "london" | "caro-kann",
+  title: string,
+  subtitle: string,
+  openingLabel: string,
+  lineIds: readonly string[],
+  repertoire: Repertoire,
+): FocusPath {
+  const byId = new Map<string, OpeningLine>(
+    repertoire.openings.map((line) => [line.id, line] as const),
+  );
+  const lines = lineIds
+    .map((lineId) => byId.get(lineId))
+    .filter((line): line is OpeningLine => line !== undefined);
+  const units: FocusUnit[] = [];
+  for (let start = 0; start < lines.length; start += FOCUS_LINES_PER_UNIT) {
+    const unitIndex = units.length + 1;
+    const chunk = lines.slice(start, start + FOCUS_LINES_PER_UNIT);
+    const nodes: FocusNode[] = [];
+    for (const line of chunk) {
+      nodes.push({
+        id: `${id}:u${unitIndex}:learn:${line.id}`,
+        kind: "learn",
+        title: `Learn: ${line.name}`,
+        lineId: line.id,
+      });
+      nodes.push({
+        id: `${id}:u${unitIndex}:drill:${line.id}`,
+        kind: "drill",
+        title: `Drill: ${line.name}`,
+        lineId: line.id,
+      });
+    }
+    nodes.push({
+      id: `${id}:u${unitIndex}:puzzles`,
+      kind: "puzzles",
+      title: `Puzzles: ${openingLabel} set`,
+      puzzleFocus: id,
+    });
+    units.push({
+      id: `${id}:u${unitIndex}`,
+      title: `Unit ${unitIndex} · ${openingLabel} basics`,
+      nodes,
+    });
+  }
+  if (units.length === 0) {
+    return {
+      id,
+      title,
+      subtitle,
+      units: [],
+      available: false,
+      unavailableReason: `No ${openingLabel} lines were found in the repertoire.`,
+    };
+  }
+  return { id, title, subtitle, units, available: true };
+}
+
+function buildTacticsPath(band: BandId): FocusPath {
+  const units: FocusUnit[] = [];
+  for (let unitIndex = 1; unitIndex <= TACTICS_UNIT_COUNT; unitIndex += 1) {
+    units.push({
+      id: `tactics:u${unitIndex}`,
+      title: `Unit ${unitIndex} · Tactics basics`,
+      nodes: [
+        {
+          id: `tactics:u${unitIndex}:puzzles`,
+          kind: "puzzles",
+          title: `Tactics set ${unitIndex}`,
+          puzzleFocus: "middlegame-tactics",
+        },
+      ],
+    });
+  }
+  const available = TACTICS_AVAILABLE_BANDS.includes(band);
+  const path: FocusPath = {
+    id: "tactics",
+    title: "Tactics",
+    subtitle: `${FOCUS_PUZZLES_PER_SET}-puzzle sets at your planned band`,
+    units,
+    available,
+  };
+  if (!available) {
+    path.unavailableReason = `No middlegame tactics puzzles are available at your planned band (${band}) yet.`;
+  }
+  return path;
+}
+
+function buildGamesPath(coachPack: CoachPack | null | undefined): FocusPath {
+  const nodes: FocusNode[] = [];
+  const seen = new Set<string>();
+  const sourcePuzzles = [
+    ...(coachPack?.puzzles ?? []),
+    ...(coachPack?.crushPuzzles ?? []),
+  ];
+  for (const puzzle of sourcePuzzles) {
+    if (!puzzle || typeof puzzle.id !== "string" || puzzle.id.length === 0) {
+      continue;
+    }
+    const nodeId = `games:puzzle:${puzzle.id}`;
+    if (seen.has(nodeId)) continue;
+    seen.add(nodeId);
+    const title =
+      typeof puzzle.title === "string" && puzzle.title.trim().length > 0
+        ? puzzle.title.trim()
+        : "Your game puzzle";
+    nodes.push({
+      id: nodeId,
+      kind: "puzzle",
+      title,
+      coachPuzzleId: puzzle.id,
+    });
+  }
+  if (nodes.length === 0) {
+    return {
+      id: "games",
+      title: "Your games",
+      subtitle: "Puzzles from your analysed Chess.com games",
+      units: [],
+      available: false,
+      unavailableReason: GAMES_FOCUS_UNAVAILABLE_REASON,
+    };
+  }
+  return {
+    id: "games",
+    title: "Your games",
+    subtitle: "Puzzles from your analysed Chess.com games",
+    units: [
+      {
+        id: "games:u1",
+        title: "Unit 1 · Your games",
+        nodes,
+      },
+    ],
+    available: true,
+  };
+}
+
+/** Builds the four Focus flow paths in display order: London, Caro-Kann, Tactics, Games. */
+export function buildFocusPaths({
+  repertoire,
+  band,
+  coachPack = null,
+}: BuildFocusPathsInput): FocusPath[] {
+  return [
+    buildOpeningPath(
+      "london",
+      "London System",
+      "White repertoire · lessons, drills and puzzles",
+      "London",
+      LONDON_LINE_IDS,
+      repertoire,
+    ),
+    buildOpeningPath(
+      "caro-kann",
+      "Caro-Kann Defense",
+      "Black repertoire · lessons, drills and puzzles",
+      "Caro-Kann",
+      CARO_KANN_LINE_IDS,
+      repertoire,
+    ),
+    buildTacticsPath(band),
+    buildGamesPath(coachPack),
+  ];
+}
+
+/** Flattens a path's nodes in unit order. */
+export function focusPathNodes(path: FocusPath): FocusNode[] {
+  return path.units.flatMap((unit) => unit.nodes);
+}
+
+export interface FocusProgressEntry {
+  completed: string[];
+  updatedAt?: string;
+}
+
+export interface FocusFlowState {
+  version: 1;
+  lastFocus: FocusId | null;
+  focuses: Partial<Record<FocusId, FocusProgressEntry>>;
+}
+
+export function emptyFocusFlowState(): FocusFlowState {
+  return { version: 1, lastFocus: null, focuses: {} };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function isFocusId(value: unknown): value is FocusId {
+  return typeof value === "string" && (FOCUS_ORDER as readonly string[]).includes(value);
+}
+
+export function isNodeComplete(
+  state: FocusFlowState,
+  focusId: FocusId,
+  nodeId: string,
+): boolean {
+  return state.focuses[focusId]?.completed.includes(nodeId) ?? false;
+}
+
+/** Marks a node complete; returns the same state when it was already complete. */
+export function completeFocusNode(
+  state: FocusFlowState,
+  focusId: FocusId,
+  nodeId: string,
+  nowIso: string = new Date().toISOString(),
+): FocusFlowState {
+  const entry = state.focuses[focusId];
+  if (entry?.completed.includes(nodeId)) {
+    return state;
+  }
+  const completed = [...(entry?.completed ?? []), nodeId];
+  return {
+    ...state,
+    focuses: {
+      ...state.focuses,
+      [focusId]: { completed, updatedAt: nowIso },
+    },
+  };
+}
+
+/** Records the focus the learner is currently following. */
+export function selectFocus(state: FocusFlowState, focusId: FocusId): FocusFlowState {
+  if (state.lastFocus === focusId) {
+    return state;
+  }
+  return { ...state, lastFocus: focusId };
+}
+
+/** First node in path order that is not complete yet, or null when the path is done. */
+export function nextFocusNode(
+  path: FocusPath,
+  state: FocusFlowState,
+): FocusNode | null {
+  const completed = new Set(state.focuses[path.id]?.completed ?? []);
+  for (const node of focusPathNodes(path)) {
+    if (!completed.has(node.id)) return node;
+  }
+  return null;
+}
+
+/** Counts completed nodes that still exist in the path. */
+export function focusPathProgress(
+  path: FocusPath,
+  state: FocusFlowState,
+): { done: number; total: number } {
+  const nodes = focusPathNodes(path);
+  const completed = new Set(state.focuses[path.id]?.completed ?? []);
+  let done = 0;
+  for (const node of nodes) {
+    if (completed.has(node.id)) done += 1;
+  }
+  return { done, total: nodes.length };
+}
+
+/** The saved focus path when it exists and is available, else null (picker). */
+export function pickCurrentFocus(
+  state: FocusFlowState,
+  paths: readonly FocusPath[],
+): FocusPath | null {
+  if (!state.lastFocus) return null;
+  const path = paths.find((candidate) => candidate.id === state.lastFocus);
+  if (!path || !path.available) return null;
+  return path;
+}
+
+/** Lenient validation of a persisted FocusFlowState; never throws. */
+export function readFocusFlowState(value: unknown): FocusFlowState {
+  if (!isRecord(value) || value.version !== 1) {
+    return emptyFocusFlowState();
+  }
+  const lastFocus = isFocusId(value.lastFocus) ? value.lastFocus : null;
+  const focuses: Partial<Record<FocusId, FocusProgressEntry>> = {};
+  if (isRecord(value.focuses)) {
+    for (const focusId of FOCUS_ORDER) {
+      const raw = value.focuses[focusId];
+      if (!isRecord(raw) || !Array.isArray(raw.completed)) continue;
+      const completed: string[] = [];
+      for (const nodeId of raw.completed) {
+        if (
+          typeof nodeId === "string" &&
+          nodeId.length > 0 &&
+          !completed.includes(nodeId)
+        ) {
+          completed.push(nodeId);
+        }
+      }
+      const entry: FocusProgressEntry = { completed };
+      if (typeof raw.updatedAt === "string" && raw.updatedAt.length > 0) {
+        entry.updatedAt = raw.updatedAt;
+      }
+      focuses[focusId] = entry;
+    }
+  }
+  return { version: 1, lastFocus, focuses };
+}

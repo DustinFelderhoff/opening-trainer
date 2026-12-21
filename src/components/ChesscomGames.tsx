@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { coachPackStatusLine, type CoachPack } from "../lib/coachPack";
+import { ChevronDownIcon } from "./Icons";
 
 interface ChesscomGamesProps {
   coachPack: CoachPack | null;
@@ -16,6 +17,7 @@ interface ChesscomGamesProps {
   onOpenSettings?: () => void;
   onOpenCrush?: () => void;
   crushCount?: number;
+  onReviewGame?: (gameId: string) => void;
 }
 
 function formatGameDate(value: string): string {
@@ -39,23 +41,42 @@ export function ChesscomGames({
   onOpenSettings,
   onOpenCrush,
   crushCount = 0,
+  onReviewGame,
 }: ChesscomGamesProps) {
   const [showAll, setShowAll] = useState(false);
+  const [expanded, setExpanded] = useState(true);
   const games = coachPack?.games ?? [];
   const visibleGames = showAll ? games : games.slice(0, 5);
   const running = Boolean(coachRun?.running);
+  const anyReview = games.some((game) => Boolean(game.review));
+  const bodyId = "chesscom-games-body";
 
   return (
     <section
       aria-labelledby="chesscom-games-heading"
       className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm"
     >
-      <h2
-        id="chesscom-games-heading"
-        className="font-display text-xl font-semibold text-ink"
-      >
-        Your Chess.com games
-      </h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2
+          id="chesscom-games-heading"
+          className="font-display text-xl font-semibold text-ink"
+        >
+          Your Chess.com games
+        </h2>
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          aria-expanded={expanded}
+          aria-controls={bodyId}
+          aria-label={expanded ? "Collapse Chess.com games" : "Expand Chess.com games"}
+          className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-xl border border-paper-deep bg-paper text-ink-soft hover:bg-paper-deep hover:text-ink"
+        >
+          <ChevronDownIcon
+            className={`h-5 w-5 transition-transform ${expanded ? "" : "-rotate-90"}`}
+          />
+        </button>
+      </div>
+      <div id={bodyId} hidden={!expanded}>
       <p className="mt-1 text-sm leading-relaxed text-ink-soft">
         Evaluations of your latest public Chess.com games, analysed on this device.
       </p>
@@ -122,6 +143,11 @@ export function ChesscomGames({
           <p className="mt-3 rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
             {coachPackStatusLine(coachPack)}
           </p>
+          {!anyReview && (
+            <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+              Run Get latest games to enable reviews.
+            </p>
+          )}
           <ul className="mt-3 space-y-2">
             {visibleGames.map((game) => {
               const opening =
@@ -171,6 +197,16 @@ export function ChesscomGames({
                       View game on Chess.com
                     </a>
                   </p>
+                  {game.review && onReviewGame && (
+                    <button
+                      type="button"
+                      onClick={() => onReviewGame(game.id)}
+                      aria-label={`Review game vs ${game.opponent.username}`}
+                      className="mt-2 min-h-11 rounded-xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
+                    >
+                      Review
+                    </button>
+                  )}
                 </li>
               );
             })}
@@ -192,6 +228,7 @@ export function ChesscomGames({
             : "Your saved Chess.com username is needed before games can be fetched."}
         </p>
       )}
+      </div>
     </section>
   );
 }

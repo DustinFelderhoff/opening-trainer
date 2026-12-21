@@ -1,5 +1,5 @@
 import { Chess } from "chess.js";
-import type { CoachPack } from "./coachPack";
+import { COACH_MOVE_CLASSIFICATIONS, type CoachPack } from "./coachPack";
 import { decodeCompactJson } from "./codec";
 import { normalizeChesscomUsername } from "./profile";
 import { COACH_MOTIFS } from "./coach/motifs";
@@ -7,8 +7,118 @@ import { COACH_MOTIFS } from "./coach/motifs";
 const INVALID_MESSAGE =
   "Import failed: that file is not a valid coach pack. Your progress was not changed.";
 
+const MOVE_CLASSIFICATION_SET = new Set<string>(COACH_MOVE_CLASSIFICATIONS);
+const MAX_REVIEW_MOVES = 1000;
+const MAX_SAN_LENGTH = 24;
+const MAX_PV_SAN = 12;
+const MAX_MOTIF_LENGTH = 40;
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isValidEvalWhite(value: unknown): boolean {
+  if (!isObject(value)) return false;
+  if (value.kind === "cp") return isFiniteNumber(value.cp);
+  if (value.kind === "mate") return isFiniteNumber(value.mate);
+  if (value.kind === "terminal") {
+    return value.winner === "white" || value.winner === "black" || value.winner === "draw";
+  }
+  return false;
+}
+
+function isBoundedNumber(value: unknown, min: number, max: number): boolean {
+  return isFiniteNumber(value) && value >= min && value <= max;
+}
+
+function isValidReview(review: unknown): boolean {
+  if (!isObject(review)) return false;
+  if (!isValidEvalWhite(review.startEval)) return false;
+  if (!isBoundedNumber(review.startWinPctWhite, 0, 100)) return false;
+  if (!Array.isArray(review.moves) || review.moves.length > MAX_REVIEW_MOVES) return false;
+  for (const move of review.moves) {
+    if (!isObject(move)) return false;
+    if (!isFiniteNumber(move.ply) || !Number.isInteger(move.ply) || move.ply < 1) {
+      return false;
+    }
+    if (
+      typeof move.san !== "string" ||
+      move.san.length === 0 ||
+      move.san.length > MAX_SAN_LENGTH
+    ) {
+      return false;
+    }
+    if (typeof move.uci !== "string" || move.uci.length < 4 || move.uci.length > 5) {
+      return false;
+    }
+    if (typeof move.byUser !== "boolean") return false;
+    if (
+      typeof move.classification !== "string" ||
+      !MOVE_CLASSIFICATION_SET.has(move.classification)
+    ) {
+      return false;
+    }
+    if (!isBoundedNumber(move.winPctLoss, 0, 100)) return false;
+    if (
+      move.cpLoss !== null &&
+      (!isFiniteNumber(move.cpLoss) || move.cpLoss < 0)
+    ) {
+      return false;
+    }
+    if (!isValidEvalWhite(move.evalAfter)) return false;
+    if (!isBoundedNumber(move.winPctWhiteAfter, 0, 100)) return false;
+    if (
+      move.bestMoveSan !== null &&
+      move.bestMoveSan !== undefined &&
+      (typeof move.bestMoveSan !== "string" ||
+        move.bestMoveSan.length === 0 ||
+        move.bestMoveSan.length > MAX_SAN_LENGTH)
+    ) {
+      return false;
+    }
+    if (
+      move.bestMoveUci !== null &&
+      move.bestMoveUci !== undefined &&
+      (typeof move.bestMoveUci !== "string" ||
+        move.bestMoveUci.length < 4 ||
+        move.bestMoveUci.length > 5)
+    ) {
+      return false;
+    }
+    if (
+      move.pvSan !== undefined &&
+      (!Array.isArray(move.pvSan) ||
+        move.pvSan.length > MAX_PV_SAN ||
+        !move.pvSan.every(
+          (san: unknown) =>
+            typeof san === "string" && san.length > 0 && san.length <= MAX_SAN_LENGTH,
+        ))
+    ) {
+      return false;
+    }
+    if (
+      move.motifs !== undefined &&
+      (!Array.isArray(move.motifs) ||
+        !move.motifs.every(
+          (motif: unknown) =>
+            typeof motif === "string" &&
+            motif.length > 0 &&
+            motif.length <= MAX_MOTIF_LENGTH,
+        ))
+    ) {
+      return false;
+    }
+  }
+  if (!isObject(review.accuracy)) return false;
+  for (const key of ["user", "opponent"]) {
+    const value = review.accuracy[key];
+    if (value !== null && !isBoundedNumber(value, 0, 100)) return false;
+  }
+  return true;
 }
 
 /** Validates an imported coach pack (JSON or LCJ1 decoded) using chess.js. */
@@ -31,6 +141,9 @@ export function validateCoachPack(
   const gameUrls = new Set<string>();
   for (const game of value.games) {
     if (!isObject(game) || typeof game.id !== "string" || typeof game.url !== "string") {
+      return fail;
+    }
+    if (game.review !== undefined && !isValidReview(game.review)) {
       return fail;
     }
     gameUrls.add(game.url);

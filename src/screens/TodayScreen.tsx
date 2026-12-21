@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { OPENING_GROUPS } from "../data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
 import { CHECKPOINT_BY_ID } from "../lib/checkpoints";
@@ -34,6 +34,12 @@ import { ChesscomGames } from "../components/ChesscomGames";
 import { CheckpointPlayer } from "./CheckpointPlayer";
 import { PuzzlePlayer } from "./PuzzlePlayer";
 
+const LazyGameReview = lazy(() =>
+  import("../components/GameReview").then((module) => ({
+    default: module.GameReview,
+  })),
+);
+
 export interface SessionSummary {
   total: number;
   passed: number;
@@ -65,6 +71,8 @@ interface TodayScreenProps {
   ) => void;
   onShowLine: (lineId: string) => void;
   onOpenPlan?: () => void;
+  onOpenFocusFlow?: () => void;
+  focusSummary?: { title: string; done: number; total: number } | null;
   onStartPuzzleSet?: () => void;
   plan?: DailyPlan | null;
   gateRunning?: boolean;
@@ -111,6 +119,8 @@ export function TodayScreen({
   onOpeningCardAttempt,
   onShowLine,
   onOpenPlan,
+  onOpenFocusFlow,
+  focusSummary = null,
   onStartPuzzleSet,
   plan = null,
   gateRunning = false,
@@ -123,6 +133,7 @@ export function TodayScreen({
   onOpenSettings,
 }: TodayScreenProps) {
   const [showPotd, setShowPotd] = useState(false);
+  const [reviewGameId, setReviewGameId] = useState<string | null>(null);
   const [showCheckpointId, setShowCheckpointId] = useState<string | null>(null);
   const [personalSession, setPersonalSession] = useState<{
     ids: string[];
@@ -185,6 +196,26 @@ export function TodayScreen({
     dueCoachOpeningCardIds(coachPack, progress, today)
   ).filter((id) => openingById.has(id));
   const crushCount = coachPack?.crushPuzzles?.length ?? 0;
+  const reviewGame = reviewGameId
+    ? coachPack?.games.find((game) => game.id === reviewGameId && game.review) ?? null
+    : null;
+
+  if (reviewGame) {
+    return (
+      <Suspense
+        fallback={
+          <p role="status" className="text-sm text-ink-soft">
+            Loading game review…
+          </p>
+        }
+      >
+        <LazyGameReview
+          game={reviewGame}
+          onExit={() => setReviewGameId(null)}
+        />
+      </Suspense>
+    );
+  }
 
   if (personalSession) {
     const currentId = personalSession.ids[personalSession.index];
@@ -344,6 +375,67 @@ export function TodayScreen({
         </div>
       )}
 
+      {onOpenFocusFlow && (
+        <section
+          aria-labelledby="focus-flow-heading"
+          className="relative overflow-hidden rounded-3xl border border-sage-deep bg-card p-5 shadow-sm"
+        >
+          <div
+            className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-sage/60"
+            aria-hidden="true"
+          />
+          <div className="relative">
+            <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">
+              Guided path
+            </p>
+            <h2
+              id="focus-flow-heading"
+              className="mt-1 font-display text-2xl font-semibold leading-tight text-ink"
+            >
+              Focus flow
+            </h2>
+            <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+              Guided lessons, drills and puzzles — keep going like a path.
+            </p>
+            {focusSummary && (
+              <div className="mt-3">
+                <p className="text-sm font-semibold text-ink">
+                  {focusSummary.title} · {focusSummary.done} of {focusSummary.total}{" "}
+                  steps
+                </p>
+                <div
+                  role="progressbar"
+                  aria-label={`${focusSummary.title} focus flow progress`}
+                  aria-valuemin={0}
+                  aria-valuemax={Math.max(1, focusSummary.total)}
+                  aria-valuenow={focusSummary.done}
+                  className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-sand"
+                >
+                  <div
+                    className="h-full rounded-full bg-amber transition-[width]"
+                    style={{
+                      width: `${
+                        focusSummary.total > 0
+                          ? Math.round((focusSummary.done / focusSummary.total) * 100)
+                          : 0
+                      }%`,
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={onOpenFocusFlow}
+              className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-pine px-5 text-base font-semibold text-white shadow-sm transition-colors hover:bg-pine-light active:scale-[0.99]"
+            >
+              <PlayIcon className="h-5 w-5" />
+              {focusSummary ? "Continue learning" : "Start focus flow"}
+            </button>
+          </div>
+        </section>
+      )}
+
       <ChesscomGames
         coachPack={coachPack}
         coachRun={coachRun}
@@ -353,6 +445,7 @@ export function TodayScreen({
         onOpenSettings={onOpenSettings}
         onOpenCrush={onOpenCrush}
         crushCount={crushCount}
+        onReviewGame={setReviewGameId}
       />
 
       <section className="rounded-2xl border border-paper-deep bg-card p-4 shadow-sm">

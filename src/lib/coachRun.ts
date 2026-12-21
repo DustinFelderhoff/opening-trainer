@@ -10,6 +10,7 @@ import {
   buildRepertoireTries,
   checkRepertoire,
 } from "./coach/repertoire";
+import { buildGameReview } from "./gameReview";
 import { buildSummary } from "./coach/summary";
 import { ANALYSIS_SETTINGS } from "./coach/settings";
 import { createEngineSession } from "./engine";
@@ -249,6 +250,7 @@ export async function runCoachAnalysis({
               : null,
           }
         : null,
+      review: buildGameReview(analysis),
     }));
 
     const pack = {

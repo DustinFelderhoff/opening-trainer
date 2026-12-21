@@ -1,6 +1,7 @@
 // @ts-nocheck
 // Per-game Stockfish analysis: eval per ply, user-move classification, motif tags.
 import { Chess } from "chess.js";
+import { classifyMove } from "../gameReview";
 import { parsePgn, parseTimeControl } from "./pgn";
 import { ANALYSIS_SETTINGS } from "./settings";
 import {
@@ -169,41 +170,7 @@ export async function analysePositions(engine, fens, depth, maxPvPlies) {
   return positions;
 }
 
-/** Classify a user move from before/after white-POV evals. */
-export function classifyMove(beforeEvalWhite, afterEvalWhite, userColor) {
-  const userIsWhite = userColor === "white";
-  const winBefore = userIsWhite ? winPctWhite(beforeEvalWhite) : 100 - winPctWhite(beforeEvalWhite);
-  const winAfter = userIsWhite ? winPctWhite(afterEvalWhite) : 100 - winPctWhite(afterEvalWhite);
-  const winLoss = round1(Math.max(0, winBefore - winAfter));
-  const cpBefore = cpWhiteIfCp(beforeEvalWhite);
-  const cpAfter = cpWhiteIfCp(afterEvalWhite);
-  const cpLoss =
-    cpBefore !== null && cpAfter !== null
-      ? Math.round(Math.max(0, (cpBefore - cpAfter) * (userIsWhite ? 1 : -1)))
-      : null;
-  const th = ANALYSIS_SETTINGS.classification;
-  let classification = "ok";
-  if (winLoss >= th.winPctLoss.blunder || (cpLoss !== null && cpLoss >= th.cpLoss.blunder)) {
-    classification = "blunder";
-  } else if (
-    winLoss >= th.winPctLoss.mistake ||
-    (cpLoss !== null && cpLoss >= th.cpLoss.mistake)
-  ) {
-    classification = "mistake";
-  } else if (
-    winLoss >= th.winPctLoss.inaccuracy ||
-    (cpLoss !== null && cpLoss >= th.cpLoss.inaccuracy)
-  ) {
-    classification = "inaccuracy";
-  }
-  return {
-    classification,
-    winLoss,
-    cpLoss,
-    winPctBefore: round1(winBefore),
-    winPctAfter: round1(winAfter),
-  };
-}
+export { classifyMove };
 
 /** +1 when a white-POV mate score means the user is the side delivering mate, -1 when the user is being mated. */
 function mateSignForUser(mateValue, userColor) {

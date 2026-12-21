@@ -24,6 +24,14 @@ import {
   type CheckpointGateCache,
 } from "./lib/checkpointGate";
 import { runCheckpointGate } from "./lib/gateRunner";
+import {
+  buildFocusPaths,
+  emptyFocusFlowState,
+  focusPathProgress,
+  pickCurrentFocus,
+  type FocusFlowState,
+} from "./lib/focusFlow";
+import { loadFocusFlowState } from "./lib/focusFlowStorage";
 import { buildDailyPlan } from "./lib/plan";
 import {
   applyRestDayIfNeeded,
@@ -41,9 +49,9 @@ import { emptyProfile } from "./lib/profile";
 import { ensurePersisted } from "./lib/persist";
 import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "./lib/puzzle";
 import { loadCorePack } from "./lib/puzzleContent";
-import { ensurePuzzleOfDay, emptyRewards } from "./lib/rewards";
+import { ensurePuzzleOfDay, emptyRewards, plannedPuzzleBand } from "./lib/rewards";
 import { todayISO } from "./lib/srs";
-import type { BandId, PuzzleFocus, PuzzleSourceId } from "./lib/types";
+import type { BandId, PuzzleFocus, PuzzleSourceId, ReviewMode } from "./lib/types";
 import {
   clearProgress,
   isNewerDatabaseError,
@@ -53,7 +61,7 @@ import {
   saveProgress,
 } from "./lib/storage";
 import type { Color, ProgressData } from "./lib/types";
-import { DrillScreen } from "./screens/DrillScreen";
+import { DrillScreen, type GradeOutcome } from "./screens/DrillScreen";
 import { LearnScreen } from "./screens/LearnScreen";
 import { OpeningsScreen } from "./screens/OpeningsScreen";
 import { PuzzlesScreen } from "./screens/PuzzlesScreen";
@@ -66,11 +74,18 @@ const LazyPlanScreen = lazy(() =>
   })),
 );
 
+const LazyFocusFlowScreen = lazy(() =>
+  import("./screens/FocusFlowScreen").then((module) => ({
+    default: module.FocusFlowScreen,
+  })),
+);
+
 type View =
   | { kind: "tabs"; tab: Tab }
   | { kind: "learn"; lineId: string; returnTab: Tab }
   | { kind: "drill"; lineId: string; returnTab: Tab }
-  | { kind: "plan"; returnTab: Tab };
+  | { kind: "plan"; returnTab: Tab }
+  | { kind: "focus"; returnTab: Tab };
 
 export interface CoachRunView {
   running: boolean;
@@ -113,6 +128,21 @@ export default function App() {
   const [autoStartPuzzleSet, setAutoStartPuzzleSet] = useState(false);
   const [gateCache, setGateCache] = useState<CheckpointGateCache | null>(null);
   const [gateRunning, setGateRunning] = useState(false);
+  const [focusFlowState, setFocusFlowState] = useState<FocusFlowState | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadFocusFlowState()
+      .then((loaded) => {
+        if (!cancelled) setFocusFlowState(loaded);
+      })
+      .catch(() => {
+        if (!cancelled) setFocusFlowState(emptyFocusFlowState());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   useEffect(() => {
     const showUpdate = () => setUpdateAvailable(true);
     window.addEventListener("opening-trainer:update-available", showUpdate);
@@ -342,30 +372,30 @@ export default function App() {
     updateProgress((current) => markLineLearned(current, lineId, todayISO()));
   };
 
-  const handleGrade = (passed: boolean) => {
-    if (view.kind !== "drill") {
-      return null;
-    }
+  const lineIdsByColor = {
+    white: repertoire.openings
+      .filter((opening) => opening.color === "white")
+      .map((opening) => opening.id),
+    black: repertoire.openings
+      .filter((opening) => opening.color === "black")
+      .map((opening) => opening.id),
+  };
+
+  const gradeLine = (
+    lineId: string,
+    passed: boolean,
+    mode: ReviewMode,
+  ): GradeOutcome | null => {
     const current = progressRef.current;
     if (!current) {
       return null;
     }
-    const lineId = view.lineId;
-    const inSession = session !== null;
-    const lineIdsByColor = {
-      white: repertoire.openings
-        .filter((opening) => opening.color === "white")
-        .map((opening) => opening.id),
-      black: repertoire.openings
-        .filter((opening) => opening.color === "black")
-        .map((opening) => opening.id),
-    };
     const result = commitGrade(
       current,
       lineId,
       passed,
       todayISO(),
-      inSession ? "session" : "practice",
+      mode,
       undefined,
       lineIdsByColor,
     );
@@ -378,7 +408,35 @@ export default function App() {
         ...result.unlockedBadgeIds.filter((id) => !previous.includes(id)),
       ]);
     }
-    if (inSession) {
+    return {
+      xpGained: result.xpGained,
+      masteryBonus: result.masteryBonus,
+      bestInterval: result.bestInterval,
+      intervalAfterDays: result.intervalAfterDays,
+      unlockedBadgeIds: result.unlockedBadgeIds,
+    };
+  };
+
+  const handleGradeLine = (lineId: string, passed: boolean): GradeOutcome =>
+    gradeLine(lineId, passed, "session") ?? {
+      xpGained: 0,
+      masteryBonus: false,
+      bestInterval: null,
+      intervalAfterDays: 0,
+      unlockedBadgeIds: [],
+    };
+
+  const handleGrade = (passed: boolean): GradeOutcome | null => {
+    if (view.kind !== "drill") {
+      return null;
+    }
+    const inSession = session !== null;
+    const outcome = gradeLine(
+      view.lineId,
+      passed,
+      inSession ? "session" : "practice",
+    );
+    if (inSession && outcome) {
       setSession((previous) =>
         previous
           ? {
@@ -389,13 +447,7 @@ export default function App() {
           : previous,
       );
     }
-    return {
-      xpGained: result.xpGained,
-      masteryBonus: result.masteryBonus,
-      bestInterval: result.bestInterval,
-      intervalAfterDays: result.intervalAfterDays,
-      unlockedBadgeIds: result.unlockedBadgeIds,
-    };
+    return outcome;
   };
 
   const handleContinueSession = () => {
@@ -477,15 +529,6 @@ export default function App() {
     setLastSummary(null);
     setStorageError(null);
     setView({ kind: "tabs", tab: "today" });
-  };
-
-  const lineIdsByColor = {
-    white: repertoire.openings
-      .filter((opening) => opening.color === "white")
-      .map((opening) => opening.id),
-    black: repertoire.openings
-      .filter((opening) => opening.color === "black")
-      .map((opening) => opening.id),
   };
 
   const handlePuzzleAttempt = (
@@ -778,6 +821,7 @@ export default function App() {
     progressRef.current = fresh;
     setProgress(fresh);
     setCoachPack(null);
+    setFocusFlowState(emptyFocusFlowState());
     setCoachRun({ running: false, text: "", percent: 0, result: null, error: null });
     setSession(null);
     setLastSummary(null);
@@ -831,6 +875,24 @@ export default function App() {
         coachPack,
       })
     : null;
+  const focusBand: BandId =
+    dailyPlan?.puzzles.band ??
+    plannedPuzzleBand(progress.profile ?? null, progress.rewards ?? emptyRewards());
+  const focusPaths = buildFocusPaths({
+    repertoire,
+    band: focusBand,
+    coachPack,
+  });
+  const focusCurrent = focusFlowState
+    ? pickCurrentFocus(focusFlowState, focusPaths)
+    : null;
+  const focusSummary =
+    focusFlowState && focusCurrent
+      ? {
+          title: focusCurrent.title,
+          ...focusPathProgress(focusCurrent, focusFlowState),
+        }
+      : null;
   let content: ReactNode;
 
   if (view.kind === "tabs") {
@@ -851,6 +913,8 @@ export default function App() {
           onOpeningCardAttempt={handleOpeningCardAttempt}
           onShowLine={handleShowLine}
           onOpenPlan={() => setView({ kind: "plan", returnTab: "today" })}
+          onOpenFocusFlow={() => setView({ kind: "focus", returnTab: "today" })}
+          focusSummary={focusSummary}
           onStartPuzzleSet={() => {
             setAutoStartPuzzleSet(true);
             setView({ kind: "tabs", tab: "puzzles" });
@@ -926,6 +990,30 @@ export default function App() {
         />
       );
     }
+  } else if (view.kind === "focus") {
+    content = (
+      <Suspense
+        fallback={
+          <p role="status" className="text-sm text-ink-soft">
+            Loading focus flow…
+          </p>
+        }
+      >
+        <LazyFocusFlowScreen
+          progress={progress}
+          repertoire={repertoire}
+          corePack={corePack}
+          coachPack={coachPack}
+          today={now}
+          band={focusBand}
+          onPuzzleAttempt={handlePuzzleAttempt}
+          onGradeLine={handleGradeLine}
+          onLineLearned={handleLearned}
+          onExit={() => setView({ kind: "tabs", tab: view.returnTab })}
+          onStateChange={setFocusFlowState}
+        />
+      </Suspense>
+    );
   } else if (view.kind === "plan") {
     content = coachPack ? (
       <Suspense

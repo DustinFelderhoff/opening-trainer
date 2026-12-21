@@ -80,6 +80,70 @@ export interface CoachOpeningCard {
   deviationStats?: unknown;
 }
 
+export type CoachEvalWhite =
+  | { kind: "cp"; cp: number }
+  | { kind: "mate"; mate: number }
+  | { kind: "terminal"; winner: "white" | "black" | "draw" };
+
+export const COACH_MOVE_CLASSIFICATIONS = [
+  "ok",
+  "inaccuracy",
+  "mistake",
+  "blunder",
+] as const;
+
+export type CoachMoveClassification = (typeof COACH_MOVE_CLASSIFICATIONS)[number];
+
+export interface CoachGameReviewMove {
+  ply: number;
+  san: string;
+  uci: string;
+  byUser: boolean;
+  classification: CoachMoveClassification;
+  winPctLoss: number;
+  cpLoss: number | null;
+  evalAfter: CoachEvalWhite;
+  winPctWhiteAfter: number;
+  bestMoveSan: string | null;
+  bestMoveUci: string | null;
+  pvSan: string[];
+  motifs?: string[];
+}
+
+export interface CoachGameReview {
+  startEval: CoachEvalWhite;
+  startWinPctWhite: number;
+  moves: CoachGameReviewMove[];
+  accuracy: {
+    user: number | null;
+    opponent: number | null;
+  };
+}
+
+export interface CoachGame {
+  id: string;
+  url: string;
+  date: string;
+  timeClass: string | null;
+  timeControl: string | null;
+  rated: boolean | null;
+  userColor: "white" | "black";
+  user: { username: string; rating: number | null };
+  opponent: { username: string; rating: number | null };
+  result: "win" | "draw" | "loss";
+  termination: string | null;
+  opening: { ecoCode: string | null; ecoName: string | null };
+  family: string | null;
+  plyCount: number;
+  userMoves: number;
+  counts: { inaccuracy: number; mistake: number; blunder: number };
+  totalWinPctLoss: number;
+  avgWinPctLossPerUserMove: number;
+  repertoire: unknown;
+  /** Compact per-move review for offline game review. Absent in older packs. */
+  review?: CoachGameReview;
+}
+
 export interface CoachPack {
   schema: "coach-pack";
   schemaVersion: 1;
@@ -102,27 +166,7 @@ export interface CoachPack {
     [key: string]: unknown;
   };
   planPath?: string | null;
-  games: Array<{
-    id: string;
-    url: string;
-    date: string;
-    timeClass: string | null;
-    timeControl: string | null;
-    rated: boolean | null;
-    userColor: "white" | "black";
-    user: { username: string; rating: number | null };
-    opponent: { username: string; rating: number | null };
-    result: "win" | "draw" | "loss";
-    termination: string | null;
-    opening: { ecoCode: string | null; ecoName: string | null };
-    family: string | null;
-    plyCount: number;
-    userMoves: number;
-    counts: { inaccuracy: number; mistake: number; blunder: number };
-    totalWinPctLoss: number;
-    avgWinPctLossPerUserMove: number;
-    repertoire: unknown;
-  }>;
+  games: CoachGame[];
   puzzles: CoachPuzzle[];
   crushPuzzles?: CoachPuzzle[];
   openingCards: CoachOpeningCard[];
