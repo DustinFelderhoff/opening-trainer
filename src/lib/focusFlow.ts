@@ -223,6 +223,52 @@ export function focusPathNodes(path: FocusPath): FocusNode[] {
   return path.units.flatMap((unit) => unit.nodes);
 }
 
+export interface FocusPuzzleCandidate {
+  id: string;
+  rating: number | null;
+}
+
+/** Extracts the 1-based unit number from a node id like "tactics:u3:puzzles". */
+export function focusNodeUnitIndex(nodeId: string): number | null {
+  const match = /:u(\d+):/.exec(nodeId);
+  if (!match) return null;
+  const unitIndex = Number(match[1]);
+  return Number.isInteger(unitIndex) && unitIndex >= 1 ? unitIndex : null;
+}
+
+/**
+ * Deterministically partitions the candidate pool by rating then id into
+ * `unitCount` slices and returns the slice for the node's unit, so different
+ * units draw distinct puzzles before any attempts diversify the pool. Falls back
+ * to the full sorted pool when the unit cannot be parsed or its slice is empty.
+ */
+export function slicePuzzlesForUnit<T extends FocusPuzzleCandidate>(
+  puzzles: readonly T[],
+  nodeId: string,
+  unitCount: number,
+): T[] {
+  const sorted = [...puzzles].sort((a, b) => {
+    const ratingA =
+      typeof a.rating === "number" && Number.isFinite(a.rating)
+        ? a.rating
+        : Number.POSITIVE_INFINITY;
+    const ratingB =
+      typeof b.rating === "number" && Number.isFinite(b.rating)
+        ? b.rating
+        : Number.POSITIVE_INFINITY;
+    if (ratingA !== ratingB) return ratingA - ratingB;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+  const unitIndex = focusNodeUnitIndex(nodeId);
+  if (unitIndex === null || unitCount <= 1 || unitIndex > unitCount) {
+    return sorted;
+  }
+  const start = Math.floor(((unitIndex - 1) * sorted.length) / unitCount);
+  const end = Math.floor((unitIndex * sorted.length) / unitCount);
+  const slice = sorted.slice(start, end);
+  return slice.length > 0 ? slice : sorted;
+}
+
 export interface FocusProgressEntry {
   completed: string[];
   updatedAt?: string;

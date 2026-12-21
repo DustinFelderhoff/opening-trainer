@@ -24,6 +24,7 @@ import {
   nextFocusNode,
   pickCurrentFocus,
   selectFocus,
+  slicePuzzlesForUnit,
   type FocusFlowState,
   type FocusId,
   type FocusNode,
@@ -55,6 +56,7 @@ export interface FocusFlowScreenProps {
   onLineLearned: (lineId: string) => void;
   onExit: () => void;
   onStateChange?: (state: FocusFlowState) => void;
+  initialState?: FocusFlowState | null;
 }
 
 type PuzzleStepState =
@@ -106,9 +108,13 @@ export function FocusFlowScreen({
   onLineLearned,
   onExit,
   onStateChange,
+  initialState,
 }: FocusFlowScreenProps) {
-  const [flowState, setFlowState] = useState<FocusFlowState | null>(null);
-  const flowStateRef = useRef<FocusFlowState | null>(null);
+  const initialStateRef = useRef<FocusFlowState | null | undefined>(initialState);
+  const [flowState, setFlowState] = useState<FocusFlowState | null>(
+    () => initialStateRef.current ?? null,
+  );
+  const flowStateRef = useRef<FocusFlowState | null>(initialStateRef.current ?? null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
   const [puzzleStep, setPuzzleStep] = useState<PuzzleStepState | null>(null);
@@ -118,6 +124,9 @@ export function FocusFlowScreen({
   progressRef.current = progress;
 
   useEffect(() => {
+    // App owns the initial load when it already has the state; only fall back to
+    // loading here when opened before App's read resolved.
+    if (initialStateRef.current) return;
     let cancelled = false;
     loadFocusFlowState()
       .then((loaded) => {
@@ -190,6 +199,7 @@ export function FocusFlowScreen({
   const activeNodeKey = activeNode?.id ?? null;
   const activeNodeKind = activeNode?.kind ?? null;
   const activePuzzleFocus = activeNode?.puzzleFocus ?? null;
+  const activeUnitCount = currentFocus?.units.length ?? 1;
 
   useEffect(() => {
     if (!activeNodeKey || activeNodeKind !== "puzzles") {
@@ -207,14 +217,26 @@ export function FocusFlowScreen({
       .then((loaded) => {
         if (cancelled) return;
         const rewards = progressRef.current.rewards ?? emptyRewards();
-        const picked = pickPuzzleSet(
-          loaded,
+        const unitCount = activeUnitCount > 0 ? activeUnitCount : 1;
+        const sliced = slicePuzzlesForUnit(loaded, activeNodeKey, unitCount);
+        let picked = pickPuzzleSet(
+          sliced,
           rewards,
           band,
           focus,
           FOCUS_PUZZLES_PER_SET,
           [],
         );
+        if (picked.length === 0) {
+          picked = pickPuzzleSet(
+            loaded,
+            rewards,
+            band,
+            focus,
+            FOCUS_PUZZLES_PER_SET,
+            [],
+          );
+        }
         if (picked.length === 0) {
           setPuzzleStep({ status: "empty" });
         } else {
@@ -234,7 +256,14 @@ export function FocusFlowScreen({
     return () => {
       cancelled = true;
     };
-  }, [corePack, band, activeNodeKey, activeNodeKind, activePuzzleFocus]);
+  }, [
+    corePack,
+    band,
+    activeNodeKey,
+    activeNodeKind,
+    activePuzzleFocus,
+    activeUnitCount,
+  ]);
 
   if (!flowState) {
     return (

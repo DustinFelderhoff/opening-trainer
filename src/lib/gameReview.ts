@@ -7,6 +7,9 @@ import {
 } from "./coachPack";
 import { ANALYSIS_SETTINGS } from "./coach/settings";
 import { cpWhiteIfCp, round1, winPctWhite } from "./coach/util";
+import { computeAccuracy } from "./gameReviewFormat";
+
+export { accuracyFromAvgWinPctLoss, computeAccuracy } from "./gameReviewFormat";
 
 /** Classify any move (user or opponent) from before/after white-POV evals. */
 export function classifyMove(
@@ -65,30 +68,22 @@ export function isCoachMoveClassification(
   );
 }
 
-/**
- * Lichess-style accuracy from average win-percentage loss:
- * 103.1668 * exp(-0.04354 * avgWinPctLoss) - 3.1669, clamped to 0..100, 1 decimal.
- */
-export function accuracyFromAvgWinPctLoss(avgWinPctLoss: number): number {
-  if (!Number.isFinite(avgWinPctLoss)) return 0;
-  const raw = 103.1668 * Math.exp(-0.04354 * Math.max(0, avgWinPctLoss)) - 3.1669;
-  return round1(Math.max(0, Math.min(100, raw)));
-}
-
-/** Accuracy for one side from the win%-loss of each of its moves; null when it made none. */
-export function computeAccuracy(winPctLosses: number[]): number | null {
-  const finite = winPctLosses.filter((value) => Number.isFinite(value));
-  if (finite.length === 0) return null;
-  return accuracyFromAvgWinPctLoss(
-    finite.reduce((sum, value) => sum + value, 0) / finite.length,
-  );
-}
-
-function evalOf(value: unknown): CoachEvalWhite {
-  const v = value as CoachEvalWhite | undefined;
-  return v && (v.kind === "cp" || v.kind === "mate" || v.kind === "terminal")
-    ? v
-    : { kind: "cp", cp: 0 };
+function evalOf(value: unknown): CoachEvalWhite | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as Record<string, unknown>;
+  if (v.kind === "cp" && typeof v.cp === "number" && Number.isFinite(v.cp)) {
+    return { kind: "cp", cp: v.cp };
+  }
+  if (v.kind === "mate" && typeof v.mate === "number" && Number.isFinite(v.mate)) {
+    return { kind: "mate", mate: v.mate };
+  }
+  if (
+    v.kind === "terminal" &&
+    (v.winner === "white" || v.winner === "black" || v.winner === "draw")
+  ) {
+    return { kind: "terminal", winner: v.winner };
+  }
+  return null;
 }
 
 export interface ReviewAnalysisPosition {
@@ -132,21 +127,30 @@ export function buildGameReview(analysis: ReviewAnalysisLike): CoachGameReview {
     const byUser = Boolean(m.byUser);
     const before = evalOf(m.evalBefore ?? positions[i]?.eval);
     const after = evalOf(m.evalAfter ?? positions[i + 1]?.eval);
+    const evalsUsable = before !== null && after !== null;
     const knownClassification = isCoachMoveClassification(m.classification);
     const knownLoss = typeof m.winPctLoss === "number" && Number.isFinite(m.winPctLoss);
     const computed =
       knownClassification && knownLoss
         ? null
-        : classifyMove(
-            before,
-            after,
-            byUser ? userColor : userColor === "white" ? "black" : "white",
-          );
+        : evalsUsable
+          ? classifyMove(
+              before,
+              after,
+              byUser ? userColor : userColor === "white" ? "black" : "white",
+            )
+          : null;
     const classification: CoachMoveClassification = knownClassification
       ? (m.classification as CoachMoveClassification)
-      : computed!.classification;
+      : computed?.classification ?? "ok";
     const winPctLoss = round1(
-      Math.max(0, Math.min(100, knownLoss ? (m.winPctLoss as number) : computed!.winLoss)),
+      Math.max(
+        0,
+        Math.min(
+          100,
+          knownLoss ? (m.winPctLoss as number) : computed ? computed.winLoss : 0,
+        ),
+      ),
     );
     const pos = positions[i];
     moves.push({
@@ -164,8 +168,10 @@ export function buildGameReview(analysis: ReviewAnalysisLike): CoachGameReview {
             : computed
               ? computed.cpLoss
               : null,
-      evalAfter: after,
-      winPctWhiteAfter: round1(winPctWhite(after)),
+      // Unknown evals are stored as null at runtime so the UI can show "—"
+      // instead of pretending the position is 0.00.
+      evalAfter: after as CoachEvalWhite,
+      winPctWhiteAfter: after ? round1(winPctWhite(after)) : 50,
       bestMoveSan: pos?.bestMoveSan || null,
       bestMoveUci: pos?.bestMoveUci || null,
       pvSan: Array.isArray(pos?.pvSan)
@@ -175,11 +181,11 @@ export function buildGameReview(analysis: ReviewAnalysisLike): CoachGameReview {
         ? (m.motifs as string[]).filter((s) => typeof s === "string" && s)
         : [],
     });
-    (byUser ? losses.user : losses.opponent).push(winPctLoss);
+    if (evalsUsable) (byUser ? losses.user : losses.opponent).push(winPctLoss);
   });
   return {
-    startEval,
-    startWinPctWhite: round1(winPctWhite(startEval)),
+    startEval: startEval as CoachEvalWhite,
+    startWinPctWhite: startEval ? round1(winPctWhite(startEval)) : 50,
     moves,
     accuracy: {
       user: computeAccuracy(losses.user),

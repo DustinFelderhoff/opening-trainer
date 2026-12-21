@@ -2,6 +2,7 @@ import {
   lazy,
   Suspense,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -134,10 +135,11 @@ export default function App() {
     let cancelled = false;
     loadFocusFlowState()
       .then((loaded) => {
-        if (!cancelled) setFocusFlowState(loaded);
+        // Never overwrite newer state that FocusFlowScreen already pushed.
+        if (!cancelled) setFocusFlowState((current) => current ?? loaded);
       })
       .catch(() => {
-        if (!cancelled) setFocusFlowState(emptyFocusFlowState());
+        if (!cancelled) setFocusFlowState((current) => current ?? emptyFocusFlowState());
       });
     return () => {
       cancelled = true;
@@ -417,6 +419,8 @@ export default function App() {
     };
   };
 
+  // Focus flow drills intentionally grade as "session" so they earn the existing
+  // session-review XP and streak path.
   const handleGradeLine = (lineId: string, passed: boolean): GradeOutcome =>
     gradeLine(lineId, passed, "session") ?? {
       xpGained: 0,
@@ -829,6 +833,28 @@ export default function App() {
     setView({ kind: "tabs", tab: "today" });
   };
 
+  const now = todayISO();
+  const dailyPlan =
+    progress && corePack
+      ? buildDailyPlan({
+          today: now,
+          progress,
+          profile: progress.profile ?? null,
+          repertoire,
+          corePack,
+          checkpoints: CHECKPOINTS,
+          gateCache: gateCache ?? emptyGateCache(),
+          coachPack,
+        })
+      : null;
+  const focusBand: BandId =
+    dailyPlan?.puzzles.band ??
+    plannedPuzzleBand(progress?.profile ?? null, progress?.rewards ?? emptyRewards());
+  const focusPaths = useMemo(
+    () => buildFocusPaths({ repertoire, band: focusBand, coachPack }),
+    [repertoire, focusBand, coachPack],
+  );
+
   if (blockingStorageError) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-paper px-6">
@@ -862,27 +888,6 @@ export default function App() {
     );
   }
 
-  const now = todayISO();
-  const dailyPlan = corePack
-    ? buildDailyPlan({
-        today: now,
-        progress,
-        profile: progress.profile ?? null,
-        repertoire,
-        corePack,
-        checkpoints: CHECKPOINTS,
-        gateCache: gateCache ?? emptyGateCache(),
-        coachPack,
-      })
-    : null;
-  const focusBand: BandId =
-    dailyPlan?.puzzles.band ??
-    plannedPuzzleBand(progress.profile ?? null, progress.rewards ?? emptyRewards());
-  const focusPaths = buildFocusPaths({
-    repertoire,
-    band: focusBand,
-    coachPack,
-  });
   const focusCurrent = focusFlowState
     ? pickCurrentFocus(focusFlowState, focusPaths)
     : null;
@@ -1011,6 +1016,7 @@ export default function App() {
           onLineLearned={handleLearned}
           onExit={() => setView({ kind: "tabs", tab: view.returnTab })}
           onStateChange={setFocusFlowState}
+          initialState={focusFlowState}
         />
       </Suspense>
     );

@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Chess } from "chess.js";
 import { ChessBoard, type BoardArrow } from "./ChessBoard";
 import type {
+  CoachEvalWhite,
   CoachGame,
+  CoachGameReview,
   CoachGameReviewMove,
   CoachMoveClassification,
 } from "../lib/coachPack";
-import { classificationLabel, classificationMark, formatEvalText } from "../lib/gameReviewFormat";
+import {
+  classificationLabel,
+  classificationMark,
+  computeAccuracy,
+  formatEvalText,
+  replaySanPrefix,
+} from "../lib/gameReviewFormat";
 
 const EMPTY: CoachGameReviewMove[] = [];
 
@@ -28,28 +35,30 @@ function accuracyText(value: number | null | undefined): string {
   return typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(1)}%` : "—";
 }
 
+function prefixAccuracy(review: CoachGameReview, played: CoachGameReviewMove[]) {
+  if (played.length === review.moves.length) return review.accuracy;
+  const user: number[] = [];
+  const opponent: number[] = [];
+  let previous: CoachEvalWhite | null = review.startEval ?? null;
+  for (const move of played) {
+    const after: CoachEvalWhite | null = move.evalAfter ?? null;
+    if (previous && after) (move.byUser ? user : opponent).push(move.winPctLoss);
+    previous = after;
+  }
+  return { user: computeAccuracy(user), opponent: computeAccuracy(opponent) };
+}
+
 export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => void }) {
   const review = game.review ?? null;
-  const moves = review?.moves ?? EMPTY;
+  const storedMoves = review?.moves ?? EMPTY;
   const [index, setIndex] = useState(-1);
   const listRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => setIndex(-1), [game.id]);
 
-  const fens = useMemo(() => {
-    const chess = new Chess();
-    const out = [chess.fen()];
-    for (const move of moves) {
-      try {
-        if (!chess.move(move.san)) break;
-      } catch {
-        break;
-      }
-      out.push(chess.fen());
-    }
-    return out;
-  }, [moves]);
+  const replay = useMemo(() => replaySanPrefix(storedMoves), [storedMoves]);
 
+  const moves = replay.moves;
   const last = moves.length - 1;
   const current = Math.max(-1, Math.min(last, index));
 
@@ -88,7 +97,11 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
 
   const move = current >= 0 ? moves[current] ?? null : null;
   const evalNow = move ? move.evalAfter : review?.startEval ?? null;
-  const winPct = Math.max(0, Math.min(100, move ? move.winPctWhiteAfter : review?.startWinPctWhite ?? 50));
+  const evalKnown = evalNow !== null && evalNow !== undefined;
+  const winPct = Math.max(
+    0,
+    Math.min(100, move ? move.winPctWhiteAfter : review?.startWinPctWhite ?? 50),
+  );
   const evalText = formatEvalText(evalNow);
   const points = useMemo(() => {
     const values = [review?.startWinPctWhite ?? 50, ...moves.map((m) => m.winPctWhiteAfter)];
@@ -114,7 +127,32 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
     );
   }
 
-  const fen = fens[Math.min(current + 1, fens.length - 1)] ?? fens[0];
+  if (moves.length === 0) {
+    return (
+      <div className="puzzle-player">
+        <header className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onExit}
+            className="-ml-2 inline-flex min-h-11 shrink-0 items-center rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
+          >
+            ← Back
+          </button>
+          <h1 className="truncate text-sm font-bold uppercase tracking-[0.18em] text-amber">
+            Game review
+          </h1>
+        </header>
+        <p
+          role="status"
+          className="rounded-2xl border border-paper-deep bg-card p-4 text-sm text-ink-soft"
+        >
+          Moves unavailable — this game&apos;s stored moves could not be replayed.
+        </p>
+      </div>
+    );
+  }
+
+  const fen = replay.fens[Math.min(current + 1, replay.fens.length - 1)] ?? replay.fens[0];
   const arrows: BoardArrow[] =
     move && move.classification !== "ok" && move.bestMoveUci && move.bestMoveUci.length >= 4
       ? [{ from: move.bestMoveUci.slice(0, 2), to: move.bestMoveUci.slice(2, 4), kind: "warning" }]
@@ -123,9 +161,15 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
     ? `${Math.floor((move.ply + 1) / 2)}${move.ply % 2 === 1 ? "." : "..."} ${move.san}`
     : "Start position";
   const opening = game.opening.ecoName ?? game.opening.ecoCode ?? "Opening";
+  const evalStatus = evalKnown ? `Evaluation ${evalText}.` : "Evaluation unavailable.";
   const status = move
-    ? `${moveText}, ${move.byUser ? "your move" : "opponent move"}, ${classificationLabel(move.classification)}. Evaluation ${evalText}.`
-    : `Start position. Evaluation ${evalText}.`;
+    ? `${moveText}, ${move.byUser ? "your move" : "opponent move"}, ${classificationLabel(move.classification)}. ${evalStatus}`
+    : `Start position. ${evalStatus}`;
+  const accuracy = prefixAccuracy(review, moves);
+  const counts = { inaccuracy: 0, mistake: 0, blunder: 0 };
+  for (const entry of moves) {
+    if (entry.byUser && entry.classification !== "ok") counts[entry.classification] += 1;
+  }
   const nav = [
     ["First move", "|◀", -1, current <= -1],
     ["Previous move", "◀", current - 1, current <= -1],
@@ -162,7 +206,11 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
       <div
         className="h-8 shrink-0 overflow-hidden rounded-xl border border-paper-deep bg-card p-0.5"
         role="img"
-        aria-label={`Evaluation graph, position ${current + 1} of ${moves.length}`}
+        aria-label={
+          current < 0
+            ? "Evaluation graph, start position"
+            : `Evaluation graph, after move ${current + 1} of ${moves.length}`
+        }
       >
         <svg viewBox="0 0 100 30" preserveAspectRatio="none" className="h-full w-full" aria-hidden="true">
           <line x1="0" y1="15" x2="100" y2="15" stroke="var(--color-paper-deep)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
@@ -187,7 +235,11 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
           <div
             className="h-2 flex-1 overflow-hidden rounded-full border border-paper-deep bg-[#1b1917]"
             role="img"
-            aria-label={`White winning chances ${Math.round(winPct)} percent`}
+            aria-label={
+              evalKnown
+                ? `White winning chances ${Math.round(winPct)} percent`
+                : "Evaluation unavailable"
+            }
           >
             <div className="h-full bg-ink" style={{ width: `${winPct}%` }} />
           </div>
@@ -240,7 +292,7 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
                   onClick={() => setIndex(i)}
                   aria-current={active ? "true" : undefined}
                   aria-label={`Move ${entry.ply}: ${entry.san}${entry.classification !== "ok" ? `, ${classificationLabel(entry.classification)}` : ""}`}
-                  className={`min-h-8 min-w-0 truncate rounded-lg px-1.5 text-left text-xs font-semibold ${
+                  className={`min-h-11 min-w-0 truncate rounded-lg px-2 text-left text-sm font-semibold ${
                     active ? "bg-pine text-white" : "text-ink hover:bg-paper-deep"
                   }`}
                 >
@@ -260,16 +312,16 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
           </div>
         </div>
 
-        <div className="h-7 shrink-0 overflow-hidden text-[11px] leading-3.5 text-ink-soft">
+        <div className="h-8 shrink-0 overflow-hidden text-xs leading-4 text-ink-soft">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate font-semibold text-ink">
-              You {accuracyText(review.accuracy.user)} · Opp {accuracyText(review.accuracy.opponent)}
+              You {accuracyText(accuracy.user)} · Opp {accuracyText(accuracy.opponent)}
             </span>
             <span className="truncate">{opening}</span>
           </div>
           <div className="truncate">
-            Your moves: {game.counts.inaccuracy} inaccuracies · {game.counts.mistake} mistakes ·{" "}
-            {game.counts.blunder} blunders
+            Your moves: {counts.inaccuracy} inaccuracies · {counts.mistake} mistakes ·{" "}
+            {counts.blunder} blunders
           </div>
         </div>
       </div>

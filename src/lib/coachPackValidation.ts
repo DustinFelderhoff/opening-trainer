@@ -37,9 +37,15 @@ function isBoundedNumber(value: unknown, min: number, max: number): boolean {
 
 function isValidReview(review: unknown): boolean {
   if (!isObject(review)) return false;
-  if (!isValidEvalWhite(review.startEval)) return false;
+  if (review.startEval !== null && !isValidEvalWhite(review.startEval)) return false;
   if (!isBoundedNumber(review.startWinPctWhite, 0, 100)) return false;
-  if (!Array.isArray(review.moves) || review.moves.length > MAX_REVIEW_MOVES) return false;
+  if (
+    !Array.isArray(review.moves) ||
+    review.moves.length === 0 ||
+    review.moves.length > MAX_REVIEW_MOVES
+  ) {
+    return false;
+  }
   for (const move of review.moves) {
     if (!isObject(move)) return false;
     if (!isFiniteNumber(move.ply) || !Number.isInteger(move.ply) || move.ply < 1) {
@@ -69,7 +75,7 @@ function isValidReview(review: unknown): boolean {
     ) {
       return false;
     }
-    if (!isValidEvalWhite(move.evalAfter)) return false;
+    if (move.evalAfter !== null && !isValidEvalWhite(move.evalAfter)) return false;
     if (!isBoundedNumber(move.winPctWhiteAfter, 0, 100)) return false;
     if (
       move.bestMoveSan !== null &&

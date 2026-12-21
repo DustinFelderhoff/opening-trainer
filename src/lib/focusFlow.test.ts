@@ -11,6 +11,7 @@ import {
   buildFocusPaths,
   completeFocusNode,
   emptyFocusFlowState,
+  focusNodeUnitIndex,
   focusPathNodes,
   focusPathProgress,
   isNodeComplete,
@@ -18,6 +19,7 @@ import {
   pickCurrentFocus,
   readFocusFlowState,
   selectFocus,
+  slicePuzzlesForUnit,
   type FocusPath,
 } from "./focusFlow";
 import type { Repertoire } from "./types";
@@ -308,6 +310,100 @@ describe("readFocusFlowState", () => {
       focuses: {},
     });
     expect(parsed.lastFocus).toBeNull();
+  });
+});
+
+describe("slicePuzzlesForUnit", () => {
+  interface Candidate {
+    id: string;
+    rating: number | null;
+  }
+
+  const pool: Candidate[] = [
+    { id: "p7", rating: 1300 },
+    { id: "p2", rating: 1000 },
+    { id: "p9", rating: null },
+    { id: "p1", rating: 1000 },
+    { id: "p5", rating: 1200 },
+    { id: "p3", rating: 1100 },
+    { id: "p8", rating: 1400 },
+    { id: "p4", rating: 1100 },
+    { id: "p6", rating: 1200 },
+    { id: "p10", rating: 1500 },
+  ];
+
+  it("parses the 1-based unit index from a node id", () => {
+    expect(focusNodeUnitIndex("tactics:u2:puzzles")).toBe(2);
+    expect(focusNodeUnitIndex("london:u4:puzzles")).toBe(4);
+    expect(focusNodeUnitIndex("games:puzzle:pz-1")).toBeNull();
+    expect(focusNodeUnitIndex("tactics:u0:puzzles")).toBeNull();
+    expect(focusNodeUnitIndex("tactics:ux:puzzles")).toBeNull();
+  });
+
+  it("sorts by rating then id and partitions deterministically across units", () => {
+    const ordered = [
+      "p1",
+      "p2",
+      "p3",
+      "p4",
+      "p5",
+      "p6",
+      "p7",
+      "p8",
+      "p10",
+      "p9",
+    ];
+    const shuffled = [...pool].reverse();
+    const seen: string[] = [];
+    for (let unit = 1; unit <= 4; unit += 1) {
+      const nodeId = `tactics:u${unit}:puzzles`;
+      const slice = slicePuzzlesForUnit(pool, nodeId, 4);
+      const sameSlice = slicePuzzlesForUnit(shuffled, nodeId, 4);
+      expect(sameSlice.map((p) => p.id)).toEqual(slice.map((p) => p.id));
+      expect(slice.length).toBeGreaterThan(0);
+      seen.push(...slice.map((p) => p.id));
+    }
+    expect(seen).toEqual(ordered);
+    expect(new Set(seen).size).toBe(pool.length);
+    expect(slicePuzzlesForUnit(pool, "tactics:u1:puzzles", 4).map((p) => p.id)).toEqual([
+      "p1",
+      "p2",
+    ]);
+    expect(slicePuzzlesForUnit(pool, "tactics:u2:puzzles", 4).map((p) => p.id)).toEqual([
+      "p3",
+      "p4",
+      "p5",
+    ]);
+    expect(slicePuzzlesForUnit(pool, "tactics:u3:puzzles", 4).map((p) => p.id)).toEqual([
+      "p6",
+      "p7",
+    ]);
+    expect(slicePuzzlesForUnit(pool, "tactics:u4:puzzles", 4).map((p) => p.id)).toEqual([
+      "p8",
+      "p10",
+      "p9",
+    ]);
+  });
+
+  it("falls back to the full sorted pool for empty slices and unknown nodes", () => {
+    const two: Candidate[] = [
+      { id: "b", rating: 1200 },
+      { id: "a", rating: 900 },
+    ];
+    const allSorted = ["a", "b"];
+    expect(slicePuzzlesForUnit(two, "tactics:u1:puzzles", 4).map((p) => p.id)).toEqual(
+      allSorted,
+    );
+    expect(slicePuzzlesForUnit(two, "tactics:u2:puzzles", 4).map((p) => p.id)).toEqual([
+      "a",
+    ]);
+    expect(slicePuzzlesForUnit(two, "tactics:u4:puzzles", 4).map((p) => p.id)).toEqual([
+      "b",
+    ]);
+    expect(slicePuzzlesForUnit(two, "games:puzzle:pz-1", 4).map((p) => p.id)).toEqual(
+      allSorted,
+    );
+    expect(slicePuzzlesForUnit([], "tactics:u1:puzzles", 4)).toEqual([]);
   });
 });
 

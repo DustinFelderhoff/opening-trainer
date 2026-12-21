@@ -11,6 +11,7 @@ import {
   classificationLabel,
   classificationMark,
   formatEvalText,
+  replaySanPrefix,
 } from "./gameReviewFormat";
 import {
   decodeCoachPackBytes,
@@ -157,11 +158,31 @@ describe("game review accuracy helpers", () => {
     expect(formatEvalText({ kind: "mate", mate: -2 })).toBe("-M2");
     expect(formatEvalText({ kind: "terminal", winner: "white" })).toBe("1-0");
     expect(formatEvalText({ kind: "terminal", winner: "draw" })).toBe("½-½");
+    expect(formatEvalText(null)).toBe("—");
+    expect(formatEvalText(undefined)).toBe("—");
     expect(classificationMark("blunder")).toBe("??");
     expect(classificationMark("mistake")).toBe("?");
     expect(classificationMark("inaccuracy")).toBe("?!");
     expect(classificationMark("ok")).toBe("");
     expect(classificationLabel("inaccuracy")).toBe("Inaccuracy");
+  });
+
+  it("replays only the legal SAN prefix and truncates illegal/truncated reviews", () => {
+    const legal = replaySanPrefix([{ san: "e4" }, { san: "e5" }, { san: "Nf3" }]);
+    expect(legal.moves).toHaveLength(3);
+    expect(legal.fens).toHaveLength(4);
+
+    const illegalMidway = replaySanPrefix([
+      { san: "e4" },
+      { san: "Qh5" },
+      { san: "e5" },
+    ]);
+    expect(illegalMidway.moves.map((m) => m.san)).toEqual(["e4"]);
+    expect(illegalMidway.fens).toHaveLength(2);
+
+    const zeroLegal = replaySanPrefix([{ san: "not-a-move" }, { san: "e4" }]);
+    expect(zeroLegal.moves).toHaveLength(0);
+    expect(zeroLegal.fens).toHaveLength(1);
   });
 });
 
@@ -256,6 +277,50 @@ describe("game review building", () => {
     expect(review.accuracy.opponent).toBe(100);
   });
 
+  it("marks missing or unusable evals as unknown and excludes them from accuracy", () => {
+    const review = buildGameReview({
+      userColor: "white",
+      positions: [],
+      moves: [
+        {
+          ply: 1,
+          san: "e4",
+          uci: "e2e4",
+          byUser: true,
+          classification: "ok",
+          winPctLoss: 10,
+          cpLoss: 0,
+          evalBefore: { kind: "cp", cp: 0 },
+          evalAfter: { kind: "cp", cp: -100 },
+        },
+        {
+          ply: 2,
+          san: "e5",
+          uci: "e7e5",
+          byUser: true,
+          classification: "ok",
+          winPctLoss: 0,
+          cpLoss: 0,
+        },
+        {
+          ply: 3,
+          san: "Nf3",
+          uci: "g1f3",
+          byUser: false,
+          evalBefore: { kind: "cp" },
+          evalAfter: { kind: "bogus" },
+        },
+      ],
+    });
+    expect(review.moves[0].evalAfter).toEqual({ kind: "cp", cp: -100 });
+    expect(review.moves[1].evalAfter).toBeNull();
+    expect(review.moves[1].winPctWhiteAfter).toBe(50);
+    expect(review.moves[2].evalAfter).toBeNull();
+    expect(review.moves[2].classification).toBe("ok");
+    expect(review.accuracy.user).toBe(accuracyFromAvgWinPctLoss(10));
+    expect(review.accuracy.opponent).toBeNull();
+  });
+
   it("keeps 20 games of 80 plies compact in LCJ1", () => {
     const reviews = Array.from({ length: 20 }, () => {
       const analysis = analysisFixture();
@@ -298,62 +363,94 @@ describe("game review validation and round-trip", () => {
     }
   });
 
-  it("rejects malformed review data lightly", () => {
+  it("accepts a review with unknown (null) evals", () => {
+    const review = reviewFixture();
+    const unknown = {
+      ...review,
+      startEval: null,
+      startWinPctWhite: 50,
+      moves: [
+        { ...review.moves[0], evalAfter: null, winPctWhiteAfter: 50 },
+        ...review.moves.slice(1),
+      ],
+    };
+    const pack = packWithReview(unknown as unknown as CoachGameReview);
+    expect(validateCoachPack(pack).ok).toBe(true);
+  });
+
+  it("rejects malformed review data with table-driven cases", () => {
     const review = reviewFixture();
     const pack = packWithReview(review);
     const withReview = (next: unknown) => ({
       ...pack,
       games: [{ ...pack.games[0], review: next }],
     });
-    expect(validateCoachPack(withReview(null)).ok).toBe(false);
-    expect(validateCoachPack(withReview({ ...review, moves: "bad" })).ok).toBe(false);
-    expect(
-      validateCoachPack(
-        withReview({
+    const first = review.moves[0];
+    const cases: Array<[string, unknown]> = [
+      ["null review", null],
+      ["empty object", {}],
+      ["non-array moves", { ...review, moves: "bad" }],
+      ["empty moves", { ...review, moves: [] }],
+      [
+        "too many moves",
+        {
           ...review,
-          moves: [{ ...review.moves[0], classification: "brilliant" }],
-        }),
-      ).ok,
-    ).toBe(false);
-    expect(
-      validateCoachPack(
-        withReview({
-          ...review,
-          moves: [{ ...review.moves[0], san: "x".repeat(100) }],
-        }),
-      ).ok,
-    ).toBe(false);
-    expect(
-      validateCoachPack(
-        withReview({
-          ...review,
-          moves: [{ ...review.moves[0], evalAfter: { kind: "cp", cp: Number.NaN } }],
-        }),
-      ).ok,
-    ).toBe(false);
-    expect(
-      validateCoachPack(
-        withReview({
-          ...review,
-          moves: [{ ...review.moves[0], winPctWhiteAfter: 150 }],
-        }),
-      ).ok,
-    ).toBe(false);
-    expect(
-      validateCoachPack(
-        withReview({
-          ...review,
-          accuracy: { user: 101, opponent: null },
-        }),
-      ).ok,
-    ).toBe(false);
-    expect(
-      validateCoachPack(
-        withReview({
-          ...review,
-          startEval: { kind: "terminal", winner: "nobody" },
-        }),
-      ).ok,
-    ).toBe(false);
+          moves: Array.from({ length: 1001 }, () => first),
+        },
+      ],
+      ["bad classification", { ...review, moves: [{ ...first, classification: "brilliant" }] }],
+      ["bad san", { ...review, moves: [{ ...first, san: "x".repeat(100) }] }],
+      ["empty san", { ...review, moves: [{ ...first, san: "" }] }],
+      ["bad uci", { ...review, moves: [{ ...first, uci: "zz" }] }],
+      ["bad ply", { ...review, moves: [{ ...first, ply: 0 }] }],
+      ["non-integer ply", { ...review, moves: [{ ...first, ply: 1.5 }] }],
+      ["bad byUser", { ...review, moves: [{ ...first, byUser: "yes" }] }],
+      ["winPctLoss > 100", { ...review, moves: [{ ...first, winPctLoss: 101 }] }],
+      ["winPctLoss NaN", { ...review, moves: [{ ...first, winPctLoss: Number.NaN }] }],
+      ["negative cpLoss", { ...review, moves: [{ ...first, cpLoss: -1 }] }],
+      ["infinite cpLoss", { ...review, moves: [{ ...first, cpLoss: Number.POSITIVE_INFINITY }] }],
+      [
+        "bad eval cp NaN",
+        { ...review, moves: [{ ...first, evalAfter: { kind: "cp", cp: Number.NaN } }] },
+      ],
+      [
+        "bad eval kind",
+        { ...review, moves: [{ ...first, evalAfter: { kind: "win", cp: 0 } }] },
+      ],
+      [
+        "bad terminal eval",
+        { ...review, moves: [{ ...first, evalAfter: { kind: "terminal", winner: "nobody" } }] },
+      ],
+      [
+        "bad start eval",
+        { ...review, startEval: { kind: "terminal", winner: "nobody" } },
+      ],
+      ["start win% out of range", { ...review, startWinPctWhite: 150 }],
+      ["start win% NaN", { ...review, startWinPctWhite: Number.NaN }],
+      ["winPctWhiteAfter > 100", { ...review, moves: [{ ...first, winPctWhiteAfter: 150 }] }],
+      ["winPctWhiteAfter NaN", { ...review, moves: [{ ...first, winPctWhiteAfter: Number.NaN }] }],
+      ["bad bestMoveSan", { ...review, moves: [{ ...first, bestMoveSan: "x".repeat(100) }] }],
+      ["bad bestMoveUci", { ...review, moves: [{ ...first, bestMoveUci: "z" }] }],
+      [
+        "oversized pvSan",
+        { ...review, moves: [{ ...first, pvSan: Array.from({ length: 13 }, () => "e4") }] },
+      ],
+      [
+        "bad pvSan entry",
+        { ...review, moves: [{ ...first, pvSan: [42] }] },
+      ],
+      [
+        "bad motifs",
+        { ...review, moves: [{ ...first, motifs: ["x".repeat(41)] }] },
+      ],
+      ["missing accuracy", { ...review, accuracy: undefined }],
+      ["accuracy user > 100", { ...review, accuracy: { user: 101, opponent: null } }],
+      ["accuracy opponent < 0", { ...review, accuracy: { user: null, opponent: -1 } }],
+      ["accuracy NaN", { ...review, accuracy: { user: Number.NaN, opponent: null } }],
+    ];
+    for (const [name, badReview] of cases) {
+      expect(validateCoachPack(withReview(badReview)).ok, name).toBe(false);
+    }
+    expect(validateCoachPack(withReview(review)).ok).toBe(true);
   });
 });
