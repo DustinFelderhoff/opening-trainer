@@ -264,6 +264,19 @@ export function TodayScreen({
       />
     );
   }
+  if (showPotd && potdPuzzle) {
+    return (
+      <PuzzlePlayer
+        key={potdPuzzle.id}
+        puzzle={potdPuzzle}
+        isPotd
+        potdDate={today}
+        onRecordAttempt={onPuzzleAttempt}
+        onExit={() => setShowPotd(false)}
+        exitLabel="Back to Today"
+      />
+    );
+  }
   const visibleCheckpoints = plan
     ? [
         ...plan.checkpoints.suggestedIds,
@@ -382,21 +395,10 @@ export function TodayScreen({
         </p>
       </section>
 
-      {showPotd && potdPuzzle ? (
-        <PuzzlePlayer
-          key={potdPuzzle.id}
-          puzzle={potdPuzzle}
-          isPotd
-          potdDate={today}
-          onRecordAttempt={onPuzzleAttempt}
-          onExit={() => setShowPotd(false)}
-          exitLabel="Back to Today"
-        />
-      ) : (
-        <section
-          aria-labelledby="potd-heading"
-          className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm"
-        >
+      <section
+        aria-labelledby="potd-heading"
+        className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm"
+      >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2
               id="potd-heading"
@@ -447,8 +449,7 @@ export function TodayScreen({
               Loading puzzle of the day…
             </p>
           )}
-        </section>
-      )}
+      </section>
 
       <section
         aria-labelledby="puzzle-plan-heading"

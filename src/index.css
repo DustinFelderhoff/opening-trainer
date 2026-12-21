@@ -152,6 +152,42 @@
   touch-action: none;
 }
 
+/* Puzzle solver: one-screen chess.com-style layout. The board fills the space
+   between a compact header and a fixed-height feedback panel, so it never
+   resizes when feedback/result text changes and the page does not scroll. */
+.puzzle-player {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  height: calc(100svh - 7.5rem);
+  min-height: 0;
+}
+
+.puzzle-board-area {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  container-type: size;
+}
+
+.puzzle-board-area .board-shell {
+  width: 100%;
+}
+
+.puzzle-board-area .board-wrap {
+  width: min(100cqw, 100cqh, 480px);
+  margin-inline: auto;
+}
+
+.puzzle-panel {
+  flex: 0 0 auto;
+  height: 11.5rem;
+  overflow-y: auto;
+}
+
 /* Chess.com-style board: cream light squares, green dark squares. */
 .board-wrap .cm-chessboard .board .square.white {
   fill: #ebecd0;

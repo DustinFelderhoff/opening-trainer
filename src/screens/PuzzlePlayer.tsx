@@ -238,91 +238,42 @@ export function PuzzlePlayer({
       : feedback;
 
   return (
-    <div className="space-y-4">
+    <div className="puzzle-player">
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </p>
-      <header>
-        <div className="flex items-center justify-between gap-2">
+      <header className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={onExit}
-            className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
+            className="-ml-2 inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
           >
             ← {exitLabel}
           </button>
+          <p className="truncate text-sm font-bold uppercase tracking-[0.18em] text-amber">
+            {isPotd ? "Puzzle of the day" : isCrush ? "Crush" : "Puzzle"}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2 text-sm text-ink-soft">
           {sessionInfo && (
-            <span className="rounded-full bg-sand px-3 py-1 text-sm font-semibold tabular-nums text-ink-soft">
-              Puzzle {sessionInfo.index + 1} of {sessionInfo.total}
+            <span className="rounded-full bg-sand px-2.5 py-1 text-sm font-semibold tabular-nums text-ink-soft">
+              {sessionInfo.index + 1}/{sessionInfo.total}
             </span>
           )}
-        </div>
-        <p className="mt-3 text-sm font-bold uppercase tracking-[0.18em] text-amber">
-          {isPotd ? "Puzzle of the day" : isCrush ? "Crush" : "Puzzle"}
-        </p>
-        <h1 className="mt-1 font-display text-2xl font-semibold leading-tight text-ink">
-          {isPotd ? "Daily tactic" : isCrush ? "Punish the mistake" : "Find the best move"}
-        </h1>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
           {typeof puzzle.rating === "number" && (
             <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
               {puzzle.rating}
             </span>
           )}
-          {typeof puzzle.band === "string" && !!puzzle.band && (
-            <span>{puzzle.band}</span>
-          )}
-          <span aria-hidden="true">·</span>
-          <span>{focusLabel(puzzle.focus)}</span>
           <span>{sideName} to move</span>
         </div>
-        {coachPuzzle && (
-          <div className="mt-2 rounded-2xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
-            <p>
-              {isCrush ? (
-                <>
-                  From your game vs {coachPuzzle.source.opponent}, your opponent
-                  played {coachPuzzle.source.playedSan} at move{" "}
-                  {coachPuzzle.source.moveNumber}. Find the crushing reply.
-                </>
-              ) : (
-                <>
-                  From your game vs {coachPuzzle.source.opponent}, move{" "}
-                  {coachPuzzle.source.moveNumber}, {coachPuzzle.source.playedSan} was
-                  played.
-                </>
-              )}{" "}
-              {coachPuzzle.source.gameUrl && (
-                <a
-                  href={coachPuzzle.source.gameUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-semibold text-pine underline decoration-sage-deep underline-offset-2"
-                >
-                  View game on Chess.com
-                </a>
-              )}
-            </p>
-            {coachPuzzle.motifEvidence.length > 0 && (
-              <p className="mt-1">{coachPuzzle.motifEvidence.join("; ")}</p>
-            )}
-          </div>
-        )}
-        {puzzle.themes.length > 0 && (
-          <ul className="mt-2 flex flex-wrap gap-1.5" aria-label="Puzzle themes">
-            {puzzle.themes.map((theme) => (
-              <li
-                key={theme}
-                className="rounded-full bg-paper px-2.5 py-1 text-sm text-ink-soft"
-              >
-                {theme}
-              </li>
-            ))}
-          </ul>
-        )}
+        <h1 className="sr-only">
+          {isPotd ? "Daily tactic" : isCrush ? "Punish the mistake" : "Find the best move"}
+        </h1>
       </header>
 
-      <div className="-mx-4">
+      <div className="puzzle-board-area -mx-4">
         <ChessBoard
           fen={player.fen}
           orientation={solverColor}
@@ -336,163 +287,161 @@ export function PuzzlePlayer({
         />
       </div>
 
-      {result ? (
-        <section
-          className={`rounded-3xl border p-5 shadow-sm ${
-            result.solved && result.firstTry
-              ? "border-sage-deep bg-sage/70"
-              : "border-amber/25 bg-amber-soft/75"
-          }`}
-        >
-          <h2 className="font-display text-2xl font-semibold leading-tight text-ink">
-            {coachPuzzle
-              ? result.solved
-                ? result.firstTry
-                  ? "Correct — solved on the first try"
-                  : "Correct — solved"
-                : "Solution shown — no XP"
-              : result.solved
-                ? result.firstTry
-                  ? "Solved on the first try"
-                  : "Solved — no XP for this retry"
-                : "Solution shown — no XP"}
-          </h2>
-          <div className="mt-2 space-y-1 text-sm leading-relaxed text-ink-soft">
-            {coachPuzzle && (
-              <p className="text-ink">
-                Solution line:{" "}
-                <strong className="font-bold">
-                  {coachPuzzle.solutionSan.join(" ")}
-                </strong>
-              </p>
-            )}
-            {coachPuzzle && coachPuzzle.motifEvidence.length > 0 && (
-              <p>{coachPuzzle.motifEvidence.join("; ")}</p>
-            )}
-            {coachPuzzle && (
-              <p>
-                {isCrush
-                  ? `From your game vs ${coachPuzzle.source.opponent}, your opponent played ${coachPuzzle.source.playedSan} at move ${coachPuzzle.source.moveNumber}.`
-                  : `From your game vs ${coachPuzzle.source.opponent}, move ${coachPuzzle.source.moveNumber}, ${coachPuzzle.source.playedSan} was played.`}
-              </p>
-            )}
-            {result.xpGained > 0 && (
-              <p className="text-base font-bold text-pine">
-                +{result.xpGained} XP
-              </p>
-            )}
-            {result.potdBonus && (
-              <p className="font-semibold text-pine">+5 XP puzzle of the day</p>
-            )}
-            {result.xpGained === 0 && (
-              <p>
-                {result.solved
-                  ? "No XP for this attempt — only a first-try solve of a new puzzle pays XP."
-                  : "This puzzle is marked as attempted. A later solve pays no XP."}
-              </p>
-            )}
-            {result.unlockedBadgeIds.length > 0 && (
-              <p role="status">
-                Badge unlocked:{" "}
-                {result.unlockedBadgeIds
-                  .map(
-                    (id) =>
-                      BADGE_DEFINITIONS.find((badge) => badge.id === id)?.name ??
-                      id,
-                  )
-                  .join(", ")}
-              </p>
-            )}
-          </div>
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            {onNext && (
-              <button
-                type="button"
-                onClick={onNext}
-                className="min-h-12 rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
-              >
-                {nextLabel}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={onExit}
-              className="min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper"
-            >
-              {exitLabel}
-            </button>
-          </div>
-        </section>
-      ) : (
-        <>
-          <div
-            className={`rounded-2xl border p-4 text-sm leading-relaxed ${
-              activeFailed
-                ? "border-brick/20 bg-brick-soft text-brick"
-                : "border-paper-deep bg-card text-ink-soft"
+      <div className="puzzle-panel">
+        {result ? (
+          <section
+            className={`rounded-2xl border p-3 shadow-sm ${
+              result.solved && result.firstTry
+                ? "border-sage-deep bg-sage/70"
+                : "border-amber/25 bg-amber-soft/75"
             }`}
           >
-            <p>{feedback}</p>
-            {activeFailed && coachPuzzle && (
-              <p className="mt-1 text-ink">
-                {isCrush
-                  ? `Your opponent played ${coachPuzzle.source.playedSan} at move ${coachPuzzle.source.moveNumber}.`
-                  : `You played ${coachPuzzle.source.playedSan} in this game (move ${coachPuzzle.source.moveNumber}).`}
-              </p>
-            )}
-            {activeFailed && hint && (
-              <p className="mt-1 text-ink">
-                Expected move: <strong className="font-bold">{hint.san}</strong>{" "}
-                ({hint.from} → {hint.to})
-              </p>
-            )}
-            {coachPuzzle && activeFailed && (
-              <p className="mt-1 text-ink">
-                Solution line:{" "}
-                <strong className="font-bold">
-                  {coachPuzzle.solutionSan.join(" ")}
-                </strong>
-              </p>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            {!activeFailed && (
+            <h2 className="font-display text-lg font-semibold leading-tight text-ink">
+              {coachPuzzle
+                ? result.solved
+                  ? result.firstTry
+                    ? "Correct — solved on the first try"
+                    : "Correct — solved"
+                  : "Solution shown — no XP"
+                : result.solved
+                  ? result.firstTry
+                    ? "Solved on the first try"
+                    : "Solved — no XP for this retry"
+                  : "Solution shown — no XP"}
+            </h2>
+            <div className="mt-1 space-y-1 text-sm leading-snug text-ink-soft">
+              {coachPuzzle && (
+                <p className="text-ink">
+                  Solution line:{" "}
+                  <strong className="font-bold">
+                    {coachPuzzle.solutionSan.join(" ")}
+                  </strong>
+                </p>
+              )}
+              {coachPuzzle && (
+                <p>
+                  {isCrush
+                    ? `Opponent played ${coachPuzzle.source.playedSan} at move ${coachPuzzle.source.moveNumber} vs ${coachPuzzle.source.opponent}.`
+                    : `From your game vs ${coachPuzzle.source.opponent}, move ${coachPuzzle.source.moveNumber}, ${coachPuzzle.source.playedSan} was played.`}
+                </p>
+              )}
+              {result.xpGained > 0 && (
+                <p className="text-base font-bold text-pine">
+                  +{result.xpGained} XP
+                </p>
+              )}
+              {result.potdBonus && (
+                <p className="font-semibold text-pine">+5 XP puzzle of the day</p>
+              )}
+              {result.xpGained === 0 && (
+                <p>
+                  {result.solved
+                    ? "No XP for this attempt — only a first-try solve of a new puzzle pays XP."
+                    : "This puzzle is marked as attempted. A later solve pays no XP."}
+                </p>
+              )}
+              {result.unlockedBadgeIds.length > 0 && (
+                <p role="status">
+                  Badge unlocked:{" "}
+                  {result.unlockedBadgeIds
+                    .map(
+                      (id) =>
+                        BADGE_DEFINITIONS.find((badge) => badge.id === id)?.name ??
+                        id,
+                    )
+                    .join(", ")}
+                </p>
+              )}
+            </div>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              {onNext && (
+                <button
+                  type="button"
+                  onClick={onNext}
+                  className="min-h-12 rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
+                >
+                  {nextLabel}
+                </button>
+              )}
               <button
                 type="button"
-                onClick={handleHint}
-                className="min-h-12 rounded-2xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
+                onClick={onExit}
+                className="min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper"
               >
-                Show hint
+                {exitLabel}
               </button>
-            )}
-            {activeFailed && (
-              <button
-                type="button"
-                onClick={handleRetry}
-                className="min-h-12 rounded-2xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
-              >
-                Retry
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleReveal}
-              className={`min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper ${
-                activeFailed ? "" : "col-start-2"
+            </div>
+          </section>
+        ) : (
+          <div className="flex h-full flex-col gap-2">
+            <div
+              className={`rounded-2xl border px-3 py-2 text-sm leading-snug ${
+                activeFailed
+                  ? "border-brick/20 bg-brick-soft text-brick"
+                  : "border-paper-deep bg-card text-ink-soft"
               }`}
             >
-              Show solution
-            </button>
-          </div>
+              <p>{feedback}</p>
+              {activeFailed && coachPuzzle && (
+                <p className="mt-1 text-ink">
+                  {isCrush
+                    ? `Your opponent played ${coachPuzzle.source.playedSan} at move ${coachPuzzle.source.moveNumber}.`
+                    : `You played ${coachPuzzle.source.playedSan} in this game (move ${coachPuzzle.source.moveNumber}).`}
+                </p>
+              )}
+              {activeFailed && hint && (
+                <p className="mt-1 text-ink">
+                  Expected move: <strong className="font-bold">{hint.san}</strong>{" "}
+                  ({hint.from} → {hint.to})
+                </p>
+              )}
+              {coachPuzzle && activeFailed && (
+                <p className="mt-1 text-ink">
+                  Solution line:{" "}
+                  <strong className="font-bold">
+                    {coachPuzzle.solutionSan.join(" ")}
+                  </strong>
+                </p>
+              )}
+            </div>
 
-          <p className="text-center text-sm leading-relaxed text-ink-soft">
-            Drag a piece or tap its square, then tap the target square. The opponent
-            replies automatically. A wrong legal move records this puzzle as
-            attempted.
-          </p>
-        </>
-      )}
+            <div className="grid grid-cols-2 gap-2">
+              {!activeFailed && (
+                <button
+                  type="button"
+                  onClick={handleHint}
+                  className="min-h-12 rounded-2xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
+                >
+                  Show hint
+                </button>
+              )}
+              {activeFailed && (
+                <button
+                  type="button"
+                  onClick={handleRetry}
+                  className="min-h-12 rounded-2xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
+                >
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleReveal}
+                className={`min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper ${
+                  activeFailed ? "" : "col-start-2"
+                }`}
+              >
+                Show solution
+              </button>
+            </div>
+
+            <p className="text-center text-sm leading-snug text-ink-soft">
+              Tap a piece, then tap a highlighted square. The opponent replies
+              automatically.
+            </p>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
