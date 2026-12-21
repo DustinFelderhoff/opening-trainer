@@ -425,12 +425,12 @@ export default function App() {
     }
   };
 
-  const handleLearnDrill = () => {
+  const handleLearnDrill = (lineId?: string) => {
     if (view.kind !== "learn") {
       return;
     }
     setSession(null);
-    setView({ kind: "drill", lineId: view.lineId, returnTab: view.returnTab });
+    setView({ kind: "drill", lineId: lineId ?? view.lineId, returnTab: view.returnTab });
   };
 
   const handleDrillExit = () => {

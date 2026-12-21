@@ -6,15 +6,34 @@ import {
   ChevronRightIcon,
   PlayIcon,
 } from "../components/Icons";
+import { repertoire } from "../data";
 import { sideToMoveName } from "../lib/chessText";
 import { fenAfterMoves, moveColorAt } from "../lib/drill";
+import {
+  branchAlternatives,
+  buildLessonTree,
+  extendToLeaf,
+  nodeAtPath,
+  type LessonNode,
+} from "../lib/lessonTree";
 import { formatMoveLabel, formatMoveSequence } from "../lib/moveText";
-import type { OpeningLine } from "../lib/types";
+import type { Color, OpeningLine } from "../lib/types";
+
+const INITIAL_LESSON_PLIES = 8;
+
+const LESSON_TREES: Record<Color, LessonNode> = {
+  white: buildLessonTree(
+    repertoire.openings.filter((opening) => opening.color === "white"),
+  ),
+  black: buildLessonTree(
+    repertoire.openings.filter((opening) => opening.color === "black"),
+  ),
+};
 
 interface LearnScreenProps {
   line: OpeningLine;
   onExit: () => void;
-  onDrill: () => void;
+  onDrill: (lineId?: string) => void;
   onLearned: (lineId: string) => void;
 }
 
@@ -30,21 +49,21 @@ interface MoveRow {
   black: MoveCell | null;
 }
 
-function buildRows(line: OpeningLine): MoveRow[] {
+function buildRows(moves: string[], userColor: Color): MoveRow[] {
   const rows: MoveRow[] = [];
-  for (let index = 0; index < line.moves.length; index += 2) {
+  for (let index = 0; index < moves.length; index += 2) {
     const white: MoveCell = {
       index,
-      san: line.moves[index],
-      isUserMove: moveColorAt(index) === line.color,
+      san: moves[index],
+      isUserMove: moveColorAt(index) === userColor,
     };
     const blackIndex = index + 1;
     const black: MoveCell | null =
-      blackIndex < line.moves.length
+      blackIndex < moves.length
         ? {
             index: blackIndex,
-            san: line.moves[blackIndex],
-            isUserMove: moveColorAt(blackIndex) === line.color,
+            san: moves[blackIndex],
+            isUserMove: moveColorAt(blackIndex) === userColor,
           }
         : null;
     rows.push({ number: index / 2 + 1, white, black });
@@ -53,9 +72,17 @@ function buildRows(line: OpeningLine): MoveRow[] {
 }
 
 export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenProps) {
-  const total = line.moves.length;
+  const tree = LESSON_TREES[line.color];
+  const [guide, setGuide] = useState<string[]>(() =>
+    extendToLeaf(
+      tree,
+      line.moves,
+      Math.max(line.moves.length, INITIAL_LESSON_PLIES),
+    ),
+  );
   const [step, setStep] = useState(0);
   const notifiedRef = useRef(false);
+  const total = guide.length;
   const final = step >= total;
 
   useEffect(() => {
@@ -65,22 +92,52 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
     }
   }, [final, line.id, onLearned]);
 
-  const rows = buildRows(line);
-  const fen = fenAfterMoves(line.moves, step);
+  const path = guide.slice(0, step);
+  const node = nodeAtPath(tree, path);
+  const nextInGuide = final ? null : guide[step];
+  const midAlternatives = final
+    ? []
+    : (node?.children ?? []).filter((child) => child.move !== nextInGuide);
+  const continuationOptions = final ? (node?.children ?? []) : [];
+  const finalAlternatives = final ? branchAlternatives(tree, guide) : [];
+  const firstBranchPly =
+    finalAlternatives.length > 0 ? finalAlternatives[0].ply : -1;
+  const firstBranchOptions = finalAlternatives.filter(
+    (option) => option.ply === firstBranchPly,
+  );
+  const drillLineId =
+    repertoire.openings
+      .filter(
+        (opening) =>
+          opening.color === line.color &&
+          opening.moves.length <= guide.length &&
+          opening.moves.every((move, index) => move === guide[index]),
+      )
+      .sort((a, b) => b.moves.length - a.moves.length)[0]?.id ?? line.id;
+
+  const goTo = (moves: string[]) => {
+    setGuide(extendToLeaf(tree, moves));
+    setStep(moves.length);
+  };
+
+  const rows = buildRows(guide, line.color);
+  const fen = fenAfterMoves(guide, step);
   const lastMoveLabel =
-    step > 0 ? formatMoveLabel(step - 1, line.moves[step - 1]) : null;
-  const nextMoveLabel = !final ? formatMoveLabel(step, line.moves[step]) : null;
+    step > 0 ? formatMoveLabel(step - 1, guide[step - 1]) : null;
+  const nextMoveLabel = !final ? formatMoveLabel(step, guide[step]) : null;
 
   const statusMessage =
     step === 0
       ? `Tap Next to play ${nextMoveLabel} — step through at your own pace.`
       : final
-        ? "That's the full line. Ready to try it from memory? Tap Drill this line."
+        ? continuationOptions.length > 0
+          ? "Step complete. Pick a continuation or another variation below."
+          : "Variation complete. Pick another variation below or tap Drill this line."
         : `Just played ${lastMoveLabel}. Next: ${nextMoveLabel}.`;
 
   const sideToMove = sideToMoveName(fen);
   const playedMoves =
-    step > 0 ? formatMoveSequence(line.moves.slice(0, step)) : "none";
+    step > 0 ? formatMoveSequence(guide.slice(0, step)) : "none";
   const boardLabel = `Chessboard for ${line.name}. ${sideToMove} to move. ${
     lastMoveLabel ? `Last move ${lastMoveLabel}.` : "Starting position."
   }`;
@@ -130,6 +187,34 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
         />
       </div>
 
+      {!final && midAlternatives.length > 0 && (
+        <section
+          aria-labelledby="other-moves-heading"
+          className="rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
+        >
+          <h2
+            id="other-moves-heading"
+            className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft"
+          >
+            {moveColorAt(step) !== line.color
+              ? "Other opponent replies"
+              : "Other moves in this opening"}
+          </h2>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {midAlternatives.map((child) => (
+              <button
+                key={child.move}
+                type="button"
+                onClick={() => goTo([...path, child.move])}
+                className="min-h-11 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-ink hover:bg-paper-deep"
+              >
+                {formatMoveLabel(step, child.move)}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
@@ -154,12 +239,64 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
       {final && (
         <button
           type="button"
-          onClick={onDrill}
+          onClick={() => onDrill(drillLineId)}
           className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-amber px-5 text-base font-semibold text-white shadow-sm transition-colors hover:bg-amber/90"
         >
           <PlayIcon className="h-5 w-5" />
           Drill this line
         </button>
+      )}
+
+      {final && (continuationOptions.length > 0 || firstBranchOptions.length > 0) && (
+        <section
+          aria-labelledby="variations-heading"
+          className="rounded-2xl border border-paper-deep bg-card p-4 shadow-sm"
+        >
+          <h2
+            id="variations-heading"
+            className="font-display text-lg font-semibold text-ink"
+          >
+            Keep learning this opening
+          </h2>
+          {continuationOptions.length > 0 && (
+            <>
+              <p className="mt-1 text-sm text-ink-soft">Continue this variation:</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {continuationOptions.map((child) => (
+                  <button
+                    key={child.move}
+                    type="button"
+                    onClick={() => goTo([...path, child.move])}
+                    className="min-h-11 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-ink hover:bg-paper-deep"
+                  >
+                    {formatMoveLabel(guide.length, child.move)}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+          {firstBranchOptions.length > 0 && (
+            <>
+              <p className="mt-3 text-sm text-ink-soft">
+                {moveColorAt(firstBranchOptions[0].ply) !== line.color
+                  ? "Try another opponent reply:"
+                  : "Try another move:"}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {firstBranchOptions.map((option) => (
+                  <button
+                    key={`${option.ply}-${option.move}`}
+                    type="button"
+                    onClick={() => goTo([...option.prefix, option.move])}
+                    className="min-h-11 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-ink hover:bg-paper-deep"
+                  >
+                    {formatMoveLabel(option.ply, option.move)}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
       )}
 
       <section className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm">
