@@ -69,6 +69,17 @@ interface TodayScreenProps {
   gateRunning?: boolean;
   onCheckpointAttempt: (checkpointId: string, correct: boolean) => void;
   onStartReview: () => void;
+  coachRun?: {
+    running: boolean;
+    text: string;
+    percent: number;
+    result: string | null;
+    error: string | null;
+  };
+  onAnalyseGames?: () => void;
+  onCancelAnalysis?: () => void;
+  onOpenCrush?: () => void;
+  onOpenSettings?: () => void;
 }
 
 function formatDateLabel(iso: string): string {
@@ -104,6 +115,11 @@ export function TodayScreen({
   gateRunning = false,
   onCheckpointAttempt,
   onStartReview,
+  coachRun,
+  onAnalyseGames,
+  onCancelAnalysis,
+  onOpenCrush,
+  onOpenSettings,
 }: TodayScreenProps) {
   const [showPotd, setShowPotd] = useState(false);
   const [showCheckpointId, setShowCheckpointId] = useState<string | null>(null);
@@ -167,6 +183,8 @@ export function TodayScreen({
     plan?.personal.dueOpeningCardIds ??
     dueCoachOpeningCardIds(coachPack, progress, today)
   ).filter((id) => openingById.has(id));
+  const crushCount = coachPack?.crushPuzzles?.length ?? 0;
+  const hasUsername = Boolean(progress.profile?.username);
 
   if (personalSession) {
     const currentId = personalSession.ids[personalSession.index];
@@ -611,6 +629,77 @@ export function TodayScreen({
           <p className="mt-3 rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
             Last session: {lastSummary.passed} passed, {lastSummary.failed} to revisit
             {lastSummary.total === 1 ? " (1 line)" : ` (${lastSummary.total} lines)`}.
+          </p>
+        )}
+      </section>
+
+      <section
+        aria-labelledby="crush-heading"
+        className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm"
+      >
+        <h2
+          id="crush-heading"
+          className="font-display text-xl font-semibold text-ink"
+        >
+          Crush opponent mistakes
+        </h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          Learn to punish blunders and mistakes from your latest Chess.com games.
+        </p>
+        {coachRun?.running && (
+          <div className="mt-3 rounded-2xl bg-paper px-3 py-2 text-sm text-ink-soft">
+            <p role="status" aria-live="polite">
+              {coachRun.text} ({Math.round(coachRun.percent)}%)
+            </p>
+            {onCancelAnalysis && (
+              <button
+                type="button"
+                onClick={onCancelAnalysis}
+                className="mt-2 min-h-11 rounded-xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        )}
+        <div className="mt-3 grid gap-2">
+          {crushCount > 0 && onOpenCrush && (
+            <button
+              type="button"
+              onClick={onOpenCrush}
+              className="min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
+            >
+              Practise crushing moves ({crushCount})
+            </button>
+          )}
+          {onAnalyseGames && (
+            <button
+              type="button"
+              disabled={coachRun?.running || !hasUsername}
+              onClick={onAnalyseGames}
+              className="min-h-12 w-full rounded-2xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep disabled:opacity-50"
+            >
+              {coachRun?.running ? "Analysing latest games…" : "Get latest games"}
+            </button>
+          )}
+        </div>
+        {!hasUsername && (
+          <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
+            Save your Chess.com username in Settings first.{" "}
+            {onOpenSettings && (
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="min-h-11 rounded-lg px-1 font-semibold text-pine underline decoration-sage-deep underline-offset-2"
+              >
+                Open Settings
+              </button>
+            )}
+          </p>
+        )}
+        {coachRun?.error && !coachRun.running && (
+          <p role="alert" className="mt-2 text-sm text-brick">
+            {coachRun.error}
           </p>
         )}
       </section>

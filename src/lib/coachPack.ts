@@ -26,7 +26,7 @@ export interface CoachPuzzleSource {
 
 export interface CoachPuzzle {
   id: string;
-  type: "personal_puzzle";
+  type: "personal_puzzle" | "crush_puzzle";
   title: string;
   fen: string;
   sideToMove: "white" | "black";
@@ -124,6 +124,7 @@ export interface CoachPack {
     repertoire: unknown;
   }>;
   puzzles: CoachPuzzle[];
+  crushPuzzles?: CoachPuzzle[];
   openingCards: CoachOpeningCard[];
   repertoireDeviations?: {
     user: unknown[];
@@ -220,7 +221,8 @@ export function coachPackStatusLine(pack: CoachPack): string {
   const games = pack.source?.gamesAnalysed ?? pack.games?.length ?? 0;
   const puzzles = pack.puzzles?.length ?? 0;
   const cards = pack.openingCards?.length ?? 0;
-  return `Last analysed ${date} · ${games} games · Stockfish 17.1 lite-single at depth ${depth} · ${puzzles} puzzles · ${cards} opening cards`;
+  const crush = pack.crushPuzzles?.length ?? 0;
+  return `Last analysed ${date} · ${games} games · Stockfish 17.1 lite-single at depth ${depth} · ${puzzles} puzzles · ${crush} crush puzzles · ${cards} opening cards`;
 }
 
 export interface MappedCoachPuzzle {
@@ -228,11 +230,9 @@ export interface MappedCoachPuzzle {
   record: PuzzleRecord;
 }
 
-/** Maps pack.puzzles[] into the runtime PuzzleRecord shape, skipping invalid entries. */
-export function mapCoachPackPuzzles(pack: CoachPack | null): MappedCoachPuzzle[] {
-  if (!pack) return [];
+function mapCoachPuzzleList(puzzles: CoachPuzzle[] | undefined): MappedCoachPuzzle[] {
   const out: MappedCoachPuzzle[] = [];
-  for (const puzzle of pack.puzzles ?? []) {
+  for (const puzzle of puzzles ?? []) {
     try {
       if (
         !isValidFen(puzzle.fen) ||
@@ -276,6 +276,16 @@ export function mapCoachPackPuzzles(pack: CoachPack | null): MappedCoachPuzzle[]
     }
   }
   return out;
+}
+
+/** Maps pack.puzzles[] into the runtime PuzzleRecord shape, skipping invalid entries. */
+export function mapCoachPackPuzzles(pack: CoachPack | null): MappedCoachPuzzle[] {
+  return mapCoachPuzzleList(pack?.puzzles);
+}
+
+/** Maps pack.crushPuzzles[] (punish opponent mistakes) into PuzzleRecord shape. */
+export function mapCoachPackCrushPuzzles(pack: CoachPack | null): MappedCoachPuzzle[] {
+  return mapCoachPuzzleList(pack?.crushPuzzles);
 }
 
 export function mapOpeningCards(

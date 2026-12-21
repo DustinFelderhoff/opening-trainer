@@ -71,6 +71,8 @@ declare module "cm-chessboard" {
     destroy(): void;
     addMarker?(type: MarkerType, square: string): void;
     removeMarkers?(type?: MarkerType, square?: string): void;
+    addLegalMovesMarkers?(moves: Array<{ to: string; promotion?: string }>): void;
+    removeLegalMovesMarkers?(): void;
     addArrow?(type: ArrowType, from: string, to: string): void;
     removeArrows?(type?: ArrowType, from?: string, to?: string): void;
   }

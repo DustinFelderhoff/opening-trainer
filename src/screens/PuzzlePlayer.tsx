@@ -226,8 +226,9 @@ export function PuzzlePlayer({
     ? [{ from: hint.from, to: hint.to, kind: "warning" }]
     : [];
   const sideName = solverColor === "white" ? "White" : "Black";
+  const isCrush = coachPuzzle?.type === "crush_puzzle";
   const boardLabel = coachPuzzle
-    ? `Personal puzzle from your game, ${focusLabel(puzzle.focus)}. You play ${sideName}.`
+    ? `${isCrush ? "Crush puzzle" : "Personal puzzle"} from your game, ${focusLabel(puzzle.focus)}. You play ${sideName}.`
     : `Puzzle ${puzzle.rating ?? ""} ${puzzle.band ?? ""}, ${focusLabel(puzzle.focus)}. You play ${sideName}.`;
   const boardDescription = `Puzzle mode. You play ${sideName}. ${feedback}`;
   const announcement = terminal
@@ -257,10 +258,10 @@ export function PuzzlePlayer({
           )}
         </div>
         <p className="mt-3 text-sm font-bold uppercase tracking-[0.18em] text-amber">
-          {isPotd ? "Puzzle of the day" : "Puzzle"}
+          {isPotd ? "Puzzle of the day" : isCrush ? "Crush" : "Puzzle"}
         </p>
         <h1 className="mt-1 font-display text-2xl font-semibold leading-tight text-ink">
-          {isPotd ? "Daily tactic" : "Find the best move"}
+          {isPotd ? "Daily tactic" : isCrush ? "Punish the mistake" : "Find the best move"}
         </h1>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
           {typeof puzzle.rating === "number" && (
@@ -278,9 +279,19 @@ export function PuzzlePlayer({
         {coachPuzzle && (
           <div className="mt-2 rounded-2xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
             <p>
-              From your game vs {coachPuzzle.source.opponent}, move{" "}
-              {coachPuzzle.source.moveNumber}, {coachPuzzle.source.playedSan} was
-              played.{" "}
+              {isCrush ? (
+                <>
+                  From your game vs {coachPuzzle.source.opponent}, your opponent
+                  played {coachPuzzle.source.playedSan} at move{" "}
+                  {coachPuzzle.source.moveNumber}. Find the crushing reply.
+                </>
+              ) : (
+                <>
+                  From your game vs {coachPuzzle.source.opponent}, move{" "}
+                  {coachPuzzle.source.moveNumber}, {coachPuzzle.source.playedSan} was
+                  played.
+                </>
+              )}{" "}
               {coachPuzzle.source.gameUrl && (
                 <a
                   href={coachPuzzle.source.gameUrl}
@@ -360,9 +371,9 @@ export function PuzzlePlayer({
             )}
             {coachPuzzle && (
               <p>
-                From your game vs {coachPuzzle.source.opponent}, move{" "}
-                {coachPuzzle.source.moveNumber}, {coachPuzzle.source.playedSan} was
-                played.
+                {isCrush
+                  ? `From your game vs ${coachPuzzle.source.opponent}, your opponent played ${coachPuzzle.source.playedSan} at move ${coachPuzzle.source.moveNumber}.`
+                  : `From your game vs ${coachPuzzle.source.opponent}, move ${coachPuzzle.source.moveNumber}, ${coachPuzzle.source.playedSan} was played.`}
               </p>
             )}
             {result.xpGained > 0 && (
@@ -424,8 +435,9 @@ export function PuzzlePlayer({
             <p>{feedback}</p>
             {activeFailed && coachPuzzle && (
               <p className="mt-1 text-ink">
-                You played {coachPuzzle.source.playedSan} in this game (move{" "}
-                {coachPuzzle.source.moveNumber}).
+                {isCrush
+                  ? `Your opponent played ${coachPuzzle.source.playedSan} at move ${coachPuzzle.source.moveNumber}.`
+                  : `You played ${coachPuzzle.source.playedSan} in this game (move ${coachPuzzle.source.moveNumber}).`}
               </p>
             )}
             {activeFailed && hint && (

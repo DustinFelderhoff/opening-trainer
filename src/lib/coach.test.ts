@@ -4,6 +4,7 @@ import {
   coachPackStatusLine,
   dueCoachOpeningCardIds,
   dueCoachPuzzleIds,
+  mapCoachPackCrushPuzzles,
   mapCoachPackPuzzles,
   mapOpeningCards,
   type CoachPack,
@@ -21,6 +22,7 @@ import {
 import { commitCoachOpeningCardAttempt, commitCoachPuzzleAttempt, emptyProgress } from "./progress";
 import { newCard } from "./srs";
 import { attemptPuzzleMove, createPuzzleState } from "./puzzle";
+import { buildCrushPuzzles } from "./coach/puzzles";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const GAME_URL = "https://www.chess.com/game/live/12345678";
@@ -211,7 +213,7 @@ describe("coach pack validation and mapping", () => {
 
   it("builds the RUN-1 status line from pack fields", () => {
     expect(coachPackStatusLine(syntheticPack())).toBe(
-      "Last analysed 2026-12-20 · 1 games · Stockfish 17.1 lite-single at depth 14 · 1 puzzles · 1 opening cards",
+      "Last analysed 2026-12-20 · 1 games · Stockfish 17.1 lite-single at depth 14 · 1 puzzles · 0 crush puzzles · 1 opening cards",
     );
   });
 
@@ -235,6 +237,61 @@ describe("coach pack validation and mapping", () => {
       ],
     });
     expect(cards.map((entry) => entry.valid)).toEqual([true, false]);
+  });
+
+  it("builds crush puzzles from opponent mistakes and maps them for practice", async () => {
+    const fen = "rnbqkbnr/pp1ppppp/2p5/8/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 2";
+    const engine = {
+      async analyse() {
+        return {
+          bestMoveUci: "d2d4",
+          lines: [
+            { multipv: 1, score: { type: "cp", value: 60 }, pvUci: ["d2d4", "d7d5"] },
+            { multipv: 2, score: { type: "cp", value: -80 }, pvUci: ["d2d3", "d7d5"] },
+          ],
+        };
+      },
+    };
+    const analysis = {
+      id: "game-12345678",
+      url: GAME_URL,
+      date: "2026-12-20T12:00:00.000Z",
+      userColor: "white",
+      opponent: { username: "rival", rating: 900 },
+      opening: { ecoCode: "B10", ecoName: "Caro-Kann" },
+      result: "win",
+      moves: [
+        {
+          ply: 2,
+          moveNumber: 1,
+          byUser: false,
+          classification: "blunder",
+          winPctLoss: 25,
+          cpLoss: 350,
+          fenAfter: fen,
+          san: "c6",
+          uci: "c7c6",
+          evalBefore: { kind: "cp", cp: 0 },
+          evalAfter: { kind: "cp", cp: 60 },
+        },
+      ],
+    };
+    const built = await buildCrushPuzzles(engine, "tester", [analysis]);
+    expect(built.puzzles).toHaveLength(1);
+    const crush = built.puzzles[0];
+    expect(crush.type).toBe("crush_puzzle");
+    expect(crush.id.startsWith("cr-")).toBe(true);
+    expect(crush.fen).toBe(fen);
+    expect(crush.solutionSan[0]).toBe("d4");
+    expect(crush.source.playedSan).toBe("c6");
+    const pack: CoachPack = {
+      ...syntheticPack(),
+      crushPuzzles: built.puzzles as CoachPack["crushPuzzles"],
+    };
+    const mapped = mapCoachPackCrushPuzzles(pack);
+    expect(mapped).toHaveLength(1);
+    expect(mapped[0].record.source).toBe("coach-pack");
+    expect(mapped[0].record.moves[0]).toBe("d2d4");
   });
 
   it("treats new pack items as due and hides future/non-pack cards", () => {

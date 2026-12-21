@@ -4,7 +4,7 @@ import {
 } from "./coach/analyze";
 import { fetchLatestGames, CoachFetchError } from "./coach/fetch";
 import { parsePgn } from "./coach/pgn";
-import { buildPuzzles } from "./coach/puzzles";
+import { buildCrushPuzzles, buildPuzzles } from "./coach/puzzles";
 import {
   buildOpeningDeviationCards,
   buildRepertoireTries,
@@ -173,12 +173,17 @@ export async function runCoachAnalysis({
     };
     let puzzles;
     let puzzleSkipped;
+    let crushPuzzles;
     try {
       const built = await buildPuzzles(cacheEngine, username, analyses, {
         log: () => undefined,
       });
       puzzles = built.puzzles;
       puzzleSkipped = built.skipped;
+      const builtCrush = await buildCrushPuzzles(cacheEngine, username, analyses, {
+        log: () => undefined,
+      });
+      crushPuzzles = builtCrush.puzzles;
     } catch (error) {
       if (signal?.aborted || error instanceof CoachCancelledError || error?.name === "AbortError") {
         throw new CoachCancelledError();
@@ -264,6 +269,7 @@ export async function runCoachAnalysis({
       planPath: null,
       games: packGames,
       puzzles,
+      crushPuzzles,
       openingCards,
       repertoireDeviations: {
         user: summary.repertoire.userDeviationGroups,
@@ -292,7 +298,7 @@ export async function runCoachAnalysis({
 
     onProgress?.({
       phase: "done",
-      text: `Analysed ${analyses.length} games: ${puzzles.length} puzzles, ${openingCards.length} opening cards.`,
+      text: `Analysed ${analyses.length} games: ${puzzles.length} puzzles, ${crushPuzzles.length} crush puzzles, ${openingCards.length} opening cards.`,
       percent: 100,
     });
     return { pack, summary };

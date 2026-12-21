@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
 import type { CoachOpeningCard, CoachPack } from "../lib/coachPack";
-import { mapCoachPackPuzzles, mapOpeningCards } from "../lib/coachPack";
+import {
+  mapCoachPackCrushPuzzles,
+  mapCoachPackPuzzles,
+  mapOpeningCards,
+} from "../lib/coachPack";
 import { todayISO } from "../lib/srs";
 import {
   loadPuzzlesForFilter,
@@ -35,6 +39,16 @@ interface PuzzlesScreenProps {
     fromToday?: boolean,
   ) => PuzzleAttemptReward;
   coachPack?: CoachPack | null;
+  coachRun?: {
+    running: boolean;
+    text: string;
+    percent: number;
+    result: string | null;
+    error: string | null;
+  };
+  onAnalyseGames?: () => void;
+  onCancelAnalysis?: () => void;
+  crushRequest?: number;
   onOpeningCardAttempt: (
     card: CoachOpeningCard,
     passed: boolean,
@@ -63,6 +77,7 @@ const FOCUS_LABELS: Record<string, string> = {
   "caro-kann": "Caro-Kann",
   "middlegame-tactics": "Middlegame tactics",
   "own-game": "My games",
+  crush: "Crush",
 };
 
 function focusLabel(value: string): string {
@@ -76,6 +91,10 @@ export function PuzzlesScreen({
   onRetryCore,
   onPuzzleAttempt,
   coachPack = null,
+  coachRun,
+  onAnalyseGames,
+  onCancelAnalysis,
+  crushRequest = 0,
   onOpeningCardAttempt,
   onShowLine,
   autoStartSet = false,
@@ -103,6 +122,10 @@ export function PuzzlesScreen({
   const autoStartedRef = useRef(false);
   const plannedBand = plannedPuzzleBand(progress.profile, rewards);
   const plannedFocusValue = plannedFocus(rewards);
+
+  useEffect(() => {
+    if (crushRequest > 0) setFocus("crush");
+  }, [crushRequest]);
 
   useEffect(() => {
     if (!corePack) return;
@@ -208,13 +231,16 @@ export function PuzzlesScreen({
   };
 
   const mappedPersonal = coachPack ? mapCoachPackPuzzles(coachPack) : [];
+  const mappedCrush = coachPack ? mapCoachPackCrushPuzzles(coachPack) : [];
   const openingCards = coachPack
     ? mapOpeningCards(coachPack)
         .filter((entry) => entry.valid)
         .map((entry) => entry.card)
     : [];
   const activePersonal = personalCardId
-    ? mappedPersonal.find((entry) => entry.puzzle.id === personalCardId)
+    ? [...mappedPersonal, ...mappedCrush].find(
+        (entry) => entry.puzzle.id === personalCardId,
+      )
     : undefined;
   const activeOpeningCard = openingCardId
     ? openingCards.find((card) => card.id === openingCardId)
@@ -352,6 +378,7 @@ export function PuzzlesScreen({
 
       {corePack && (
         <>
+          {focus !== "crush" && (
           <section aria-labelledby="band-heading">
             <h2
               id="band-heading"
@@ -388,6 +415,7 @@ export function PuzzlesScreen({
               })}
             </div>
           </section>
+          )}
 
           <section aria-labelledby="focus-heading">
             <h2
@@ -424,7 +452,7 @@ export function PuzzlesScreen({
                 id="puzzle-list-heading"
                 className="font-display text-xl font-semibold text-ink"
               >
-                {band} · {focusLabel(focus)}
+                {focus === "crush" ? "Crush" : `${band} · ${focusLabel(focus)}`}
               </h2>
               {!loading && !loadError && (
                 <span className="text-sm text-ink-soft">
@@ -468,10 +496,86 @@ export function PuzzlesScreen({
                 </div>
               </div>
             )}
-            {!loading && !loadError && focus !== "own-game" && puzzles.length === 0 && (
+            {!loading && !loadError && focus !== "own-game" && focus !== "crush" && puzzles.length === 0 && (
               <p className="mt-2 rounded-2xl bg-paper p-4 text-sm text-ink-soft">
                 No puzzles are available for this band and focus.
               </p>
+            )}
+
+            {focus === "crush" && (
+              <div className="mt-3 space-y-4">
+                <p className="rounded-2xl bg-paper p-4 text-sm leading-relaxed text-ink-soft">
+                  Crush opponent mistakes: find the winning reply after a blunder or
+                  mistake in your latest Chess.com games.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  {onAnalyseGames && (
+                    <button
+                      type="button"
+                      disabled={coachRun?.running || !progress.profile?.username}
+                      onClick={onAnalyseGames}
+                      className="min-h-12 rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light disabled:opacity-50"
+                    >
+                      {coachRun?.running ? "Analysing latest games…" : "Get latest games"}
+                    </button>
+                  )}
+                  {coachRun?.running && onCancelAnalysis && (
+                    <button
+                      type="button"
+                      onClick={onCancelAnalysis}
+                      className="min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper"
+                    >
+                      Cancel
+                    </button>
+                  )}
+                </div>
+                {!progress.profile?.username && (
+                  <p className="rounded-2xl bg-paper px-3 py-2 text-sm text-ink-soft">
+                    Save your Chess.com username in Settings first.
+                  </p>
+                )}
+                {coachRun?.running && (
+                  <p role="status" className="text-sm text-ink-soft">
+                    {coachRun.text} ({Math.round(coachRun.percent)}%)
+                  </p>
+                )}
+                {mappedCrush.length === 0 ? (
+                  <p className="rounded-2xl bg-paper p-4 text-sm text-ink-soft">
+                    No crush puzzles yet. Tap Get latest games to analyse your latest
+                    games and find opponent mistakes to punish.
+                  </p>
+                ) : (
+                  <ul className="space-y-2">
+                    {mappedCrush.map(({ puzzle, record }) => {
+                      const card = progress.cards[record.id];
+                      const due = !card || card.due <= today;
+                      return (
+                        <li
+                          key={record.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-paper-deep bg-card p-3 text-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-ink">{puzzle.title}</p>
+                            <p className="text-ink-soft">
+                              vs {puzzle.source.opponent} · move{" "}
+                              {puzzle.source.moveNumber} · opponent played{" "}
+                              {puzzle.source.playedSan} ·{" "}
+                              {due ? "Due today" : `Due ${card.due}`}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setPersonalCardId(record.id)}
+                            className="min-h-11 shrink-0 rounded-xl bg-pine px-4 text-sm font-semibold text-white"
+                          >
+                            Practise
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
             )}
 
             {focus === "own-game" && (

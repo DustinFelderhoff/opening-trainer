@@ -149,7 +149,8 @@ export type PuzzleFocusFilter =
   | "allowed_pin"
   | "king_safety"
   | "missed_capture"
-  | "own-game";
+  | "own-game"
+  | "crush";
 
 export const PUZZLE_FOCUS_FILTERS: ReadonlyArray<{
   id: PuzzleFocusFilter;
@@ -170,6 +171,7 @@ export const PUZZLE_FOCUS_FILTERS: ReadonlyArray<{
   { id: "missed_capture", label: "Missed capture", chunkBase: "missed_capture" },
   { id: "opening_pawn_move", label: "Opening pawn move", chunkBase: "opening_pawn_move" },
   { id: "own-game", label: "My games" },
+  { id: "crush", label: "Crush" },
 ];
 
 export function manifestEntriesForFilter(
@@ -180,7 +182,7 @@ export function manifestEntriesForFilter(
   const manifest = corePack.manifest ?? [];
   const filter = PUZZLE_FOCUS_FILTERS.find((f) => f.id === focus);
   if (!filter) return [];
-  if (focus === "own-game") return [];
+  if (focus === "own-game" || focus === "crush") return [];
   if (filter.chunkBase) {
     return manifest.filter(
       (entry) => entry.band === band && entry.base === filter.chunkBase,
@@ -196,7 +198,7 @@ export async function loadPuzzlesForFilter(
   focus: PuzzleFocusFilter,
   baseHref?: string,
 ): Promise<PuzzleRecord[]> {
-  if (focus === "own-game") return [];
+  if (focus === "own-game" || focus === "crush") return [];
   const entries = manifestEntriesForFilter(corePack, band, focus);
   if (entries.length === 0) return [];
   const decoded = await Promise.all(

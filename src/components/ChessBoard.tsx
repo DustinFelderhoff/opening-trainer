@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef } from "react";
+import { Chess } from "chess.js";
 import {
   Chessboard,
   COLOR,
@@ -91,9 +92,28 @@ export function ChessBoard({
   const initialRef = useRef({ fen, orientation });
   const interactiveRef = useRef<Color | undefined>(interactiveColor);
   const onAttemptRef = useRef(onAttempt);
+  const fenRef = useRef(fen);
 
   interactiveRef.current = interactiveColor;
   onAttemptRef.current = onAttempt;
+  fenRef.current = fen;
+
+  const clearLegalMoves = (board: Chessboard) => {
+    board.removeLegalMovesMarkers?.();
+  };
+
+  const showLegalMoves = (board: Chessboard, square: string) => {
+    clearLegalMoves(board);
+    try {
+      const chess = new Chess(fenRef.current);
+      const moves = chess.moves({ square: square as never, verbose: true });
+      if (moves.length > 0) {
+        board.addLegalMovesMarkers?.(moves);
+      }
+    } catch {
+      // Ignore malformed or non-selectable positions.
+    }
+  };
 
   // Re-run marker/arrow effects only when the actual hints change.
   const markersKey = JSON.stringify(markers ?? []);
@@ -129,15 +149,26 @@ export function ChessBoard({
 
     const handleInput = (event: MoveInputEvent): boolean | void => {
       if (event.type === INPUT_EVENT_TYPE.moveInputStarted) {
-        return interactiveRef.current !== undefined;
+        if (interactiveRef.current === undefined) {
+          return false;
+        }
+        showLegalMoves(board, event.squareFrom);
+        return true;
       }
       if (event.type === INPUT_EVENT_TYPE.validateMoveInput) {
+        clearLegalMoves(board);
         if (interactiveRef.current === undefined || !event.squareTo) {
           return false;
         }
         const outcome =
           onAttemptRef.current?.(event.squareFrom, event.squareTo) ?? "ignored";
         return outcome === "correct";
+      }
+      if (
+        event.type === INPUT_EVENT_TYPE.moveInputCanceled ||
+        event.type === INPUT_EVENT_TYPE.moveInputFinished
+      ) {
+        clearLegalMoves(board);
       }
       return undefined;
     };
@@ -157,6 +188,7 @@ export function ChessBoard({
     if (!board) {
       return;
     }
+    board.removeLegalMovesMarkers?.();
     void board.setPosition(fen, animatePosition);
   }, [fen, animatePosition]);
 

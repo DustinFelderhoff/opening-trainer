@@ -176,3 +176,134 @@ export async function buildPuzzles(engine, username, analyses, { log } = {}) {
   );
   return { puzzles, skipped };
 }
+
+export async function buildCrushPuzzles(engine, username, analyses, { log } = {}) {
+  const gate = ANALYSIS_SETTINGS.puzzleGate;
+  const puzzles = [];
+  const skipped = [];
+  for (const analysis of analyses) {
+    const candidates = analysis.moves.filter(
+      (m) =>
+        !m.byUser &&
+        (m.classification === "mistake" || m.classification === "blunder") &&
+        (m.winPctLoss >= gate.puzzleWinPctLoss ||
+          (m.cpLoss !== null && m.cpLoss >= gate.puzzleCpLoss)),
+    );
+    for (const m of candidates) {
+      const fen = m.fenAfter;
+      const base = { gameUrl: analysis.url, ply: m.ply, moveNumber: m.moveNumber, san: m.san };
+      const skip = (reason) => skipped.push({ ...base, reason });
+      let result;
+      try {
+        result = await engine.analyse(fen, {
+          depth: ANALYSIS_SETTINGS.puzzlePassDepth,
+          multipv: ANALYSIS_SETTINGS.puzzlePassMultiPv,
+        });
+      } catch (error) {
+        skip(`engine error: ${error.message}`);
+        continue;
+      }
+      const lines = result.lines.filter((l) => l.pvUci.length > 0);
+      if (lines.length < 2) {
+        skip("no alternative move in MultiPV search (only move or terminal)");
+        continue;
+      }
+      const best = lines[0];
+      const second = lines[1];
+      const bestUci = best.pvUci[0];
+      if (!bestUci) {
+        skip("engine returned no best move");
+        continue;
+      }
+      const bestM = moverMetrics(best.score);
+      const secondM = moverMetrics(second.score);
+      const gapWinPct = round1(bestM.winPct - secondM.winPct);
+      let gapCp = null;
+      if (bestM.kind === "cp" && secondM.kind === "cp") gapCp = bestM.cp - secondM.cp;
+      else if (bestM.kind === "mate" && bestM.mate > 0 && secondM.winPct < 100) gapCp = 999;
+      const unique =
+        gapWinPct >= gate.uniqueMinWinPctGap || (gapCp !== null && gapCp >= gate.uniqueMinCpGap);
+      if (!unique) {
+        skip(
+          `best move not unique enough (gap ${gapWinPct} win%, ${gapCp === null ? "n/a" : gapCp} cp, best ${uciToSan(fen, bestUci)} vs second ${uciToSan(fen, second.pvUci[0])})`,
+        );
+        continue;
+      }
+      const solution = pvToSan(fen, best.pvUci, ANALYSIS_SETTINGS.maxPuzzleSolutionPlies);
+      if (solution.san.length === 0) {
+        skip("solution line failed SAN conversion");
+        continue;
+      }
+      let valid = true;
+      try {
+        const check = new Chess(fen);
+        for (const u of solution.uci) {
+          const mv = check.move({
+            from: u.slice(0, 2),
+            to: u.slice(2, 4),
+            ...(u.length > 4 ? { promotion: u[4] } : {}),
+          });
+          if (!mv) {
+            valid = false;
+            break;
+          }
+        }
+      } catch {
+        valid = false;
+      }
+      if (!valid) {
+        skip("solution line illegal in chess.js");
+        continue;
+      }
+      const puzzle = {
+        id: `cr-${username}-${shortUuid(analysis.id)}-p${m.ply}`,
+        type: "crush_puzzle",
+        title: `Crush the mistake — move ${m.moveNumber} vs ${analysis.opponent.username}`,
+        fen,
+        sideToMove: analysis.userColor,
+        solutionSan: solution.san,
+        solutionUci: solution.uci,
+        bestMove: { san: solution.san[0], uci: bestUci },
+        motifTags: [],
+        motifEvidence: [
+          `Opponent ${m.classification === "blunder" ? "blundered" : "made a mistake"} with ${m.san} at move ${m.moveNumber}.`,
+        ],
+        evaluation: {
+          bestForMover: { winPct: round1(bestM.winPct), ...(bestM.kind === "cp" ? { cp: bestM.cp } : { mate: bestM.mate }) },
+          secondForMover: { winPct: round1(secondM.winPct), ...(secondM.kind === "cp" ? { cp: secondM.cp } : { mate: secondM.mate }) },
+          gapWinPct,
+          gapCp,
+          multipv: ANALYSIS_SETTINGS.puzzlePassMultiPv,
+          depth: ANALYSIS_SETTINGS.puzzlePassDepth,
+          secondBestMoveSan: uciToSan(fen, second.pvUci[0]),
+        },
+        source: {
+          username,
+          gameUrl: analysis.url,
+          gameDate: analysis.date,
+          ply: m.ply,
+          moveNumber: m.moveNumber,
+          color: analysis.userColor,
+          opponent: analysis.opponent.username,
+          opponentRating: analysis.opponent.rating,
+          openingEco: analysis.opening.ecoCode,
+          openingName: analysis.opening.ecoName,
+          playedSan: m.san,
+          playedUci: m.uci,
+          classification: m.classification,
+          winPctLoss: m.winPctLoss,
+          cpLoss: m.cpLoss,
+          evalBefore: m.evalBefore,
+          evalAfter: m.evalAfter,
+          bestMoveSan: solution.san[0],
+          result: analysis.result,
+        },
+      };
+      puzzles.push(puzzle);
+    }
+  }
+  log?.(
+    `Crush puzzles: ${puzzles.length} generated, ${skipped.length} candidate opponent mistake(s) skipped`,
+  );
+  return { puzzles, skipped };
+}

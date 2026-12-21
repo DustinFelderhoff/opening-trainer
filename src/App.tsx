@@ -100,6 +100,7 @@ export default function App() {
     black: false,
   });
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
+  const [crushRequest, setCrushRequest] = useState(0);
   const [updateAvailable, setUpdateAvailable] = useState(() =>
     Boolean((window as Window & { __openingTrainerUpdate?: boolean }).__openingTrainerUpdate),
   );
@@ -698,7 +699,8 @@ export default function App() {
         // The pack itself is saved; history is best-effort bookkeeping.
       }
       setCoachPack(pack);
-      const message = `Analysed ${pack.source.gamesAnalysed} games: ${pack.puzzles.length} puzzles, ${pack.openingCards.length} opening cards.`;
+      const crushCount = pack.crushPuzzles?.length ?? 0;
+      const message = `Analysed ${pack.source.gamesAnalysed} games: ${pack.puzzles.length} puzzles, ${crushCount} crush puzzles, ${pack.openingCards.length} opening cards.`;
       setCoachRun({
         running: false,
         text: message,
@@ -857,6 +859,16 @@ export default function App() {
           gateRunning={gateRunning}
           onCheckpointAttempt={handleCheckpointAttempt}
           onStartReview={handleStartReview}
+          coachRun={coachRun}
+          onAnalyseGames={() => {
+            void handleAnalyseGames();
+          }}
+          onCancelAnalysis={handleCancelAnalysis}
+          onOpenCrush={() => {
+            setCrushRequest((n) => n + 1);
+            setView({ kind: "tabs", tab: "puzzles" });
+          }}
+          onOpenSettings={() => setView({ kind: "tabs", tab: "settings" })}
         />
       );
     } else if (view.tab === "openings") {
@@ -878,6 +890,12 @@ export default function App() {
           onRetryCore={() => setCoreRetryNonce((n) => n + 1)}
           onPuzzleAttempt={handlePuzzleAttempt}
           coachPack={coachPack}
+          coachRun={coachRun}
+          onAnalyseGames={() => {
+            void handleAnalyseGames();
+          }}
+          onCancelAnalysis={handleCancelAnalysis}
+          crushRequest={crushRequest}
           onOpeningCardAttempt={handleOpeningCardAttempt}
           onShowLine={handleShowLine}
           autoStartSet={autoStartPuzzleSet}

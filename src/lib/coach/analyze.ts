@@ -518,9 +518,20 @@ export async function analyseGame(engine, game, { log } = {}) {
         userMistakes.push(rec);
       }
     } else {
+      const opponentColor = userColor === "white" ? "black" : "white";
+      const cls = classifyMove(beforePos.eval, afterPos.eval, opponentColor);
+      rec.classification = cls.classification;
+      rec.winPctLoss = cls.winLoss;
+      rec.cpLoss = cls.cpLoss;
       rec.evalBefore = beforePos.eval;
       rec.evalAfter = afterPos.eval;
-      // Opponent's move details are kept for the eval graph and clock patterns only.
+      rec.winPctBefore = cls.winPctBefore;
+      rec.winPctAfter = cls.winPctAfter;
+      rec.bestMove = afterPos.bestMoveSan
+        ? { san: afterPos.bestMoveSan, uci: afterPos.bestMoveUci }
+        : null;
+      rec.pvSan = afterPos.pvSan;
+      rec.pvUci = afterPos.pvUci;
     }
     moveRecords.push(rec);
   }
