@@ -966,6 +966,7 @@ export default function App() {
           }}
           onCancelAnalysis={handleCancelAnalysis}
           crushRequest={crushRequest}
+          onCrushRequestHandled={() => setCrushRequest(0)}
           onOpeningCardAttempt={handleOpeningCardAttempt}
           onShowLine={handleShowLine}
           autoStartSet={autoStartPuzzleSet}

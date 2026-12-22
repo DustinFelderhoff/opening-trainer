@@ -28,9 +28,16 @@ export function gamesSummaryLine({
   return hasUsername ? "No games evaluated yet" : "No username saved yet";
 }
 
+export type FocusFlowLabel = "Start focus flow" | "Continue learning";
+
+/** Label for the guided Focus flow action, shared by the hero and its secondary row. */
+export function focusFlowLabel(hasFocusSummary: boolean): FocusFlowLabel {
+  return hasFocusSummary ? "Continue learning" : "Start focus flow";
+}
+
 export type PrimaryAction =
   | { kind: "review"; label: "Start review" }
-  | { kind: "focus"; label: "Start focus flow" | "Continue learning" }
+  | { kind: "focus"; label: FocusFlowLabel }
   | { kind: "none"; label: "" };
 
 /**
@@ -48,7 +55,7 @@ export function pickPrimaryAction(input: {
   if (input.hasFocusFlow) {
     return {
       kind: "focus",
-      label: input.hasFocusSummary ? "Continue learning" : "Start focus flow",
+      label: focusFlowLabel(input.hasFocusSummary),
     };
   }
   return { kind: "none", label: "" };

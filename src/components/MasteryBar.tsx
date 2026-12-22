@@ -9,7 +9,12 @@ interface MasteryBarProps {
  * values as the Repertoire bars on Today.
  */
 export function MasteryBar({ label, mastered, total }: MasteryBarProps) {
-  const percent = total === 0 ? 0 : Math.round((mastered / total) * 100);
+  // An empty group has no meaningful percentage; skip the bar rather than
+  // reporting aria-valuemin=0 / aria-valuemax=0.
+  if (total <= 0) {
+    return null;
+  }
+  const percent = Math.round((mastered / total) * 100);
   return (
     <div
       className="h-2.5 overflow-hidden rounded-full bg-sand"

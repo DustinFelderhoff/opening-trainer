@@ -31,7 +31,10 @@ import type { ProgressData, Repertoire } from "../lib/types";
 import { ChevronDownIcon, ChevronRightIcon, PlayIcon } from "../components/Icons";
 import { InstallRow } from "../components/InstallRow";
 import { ChesscomGames } from "../components/ChesscomGames";
+import { MasteryBar } from "../components/MasteryBar";
+import { summarizeOpeningGroup } from "../components/openingsGroups";
 import {
+  focusFlowLabel,
   fromGamesSummary,
   moreSummary,
   pickPrimaryAction,
@@ -426,7 +429,7 @@ export function TodayScreen({
             className={FILLED_PRIMARY_CLASS}
           >
             <PlayIcon className="h-5 w-5" />
-            Start review
+            {primary.label}
           </button>
         )}
         {primary.kind === "focus" && onOpenFocusFlow && (
@@ -447,7 +450,7 @@ export function TodayScreen({
             className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-1 text-left text-sm font-semibold text-pine hover:underline"
           >
             <span className="min-w-0">
-              {focusSummary ? "Continue learning" : "Start focus flow"}
+              {focusFlowLabel(Boolean(focusSummary))}
               <span className="font-normal text-ink-soft">
                 {" "}
                 ·{" "}
@@ -862,17 +865,7 @@ export function TodayScreen({
                 const lines = repertoire.openings.filter(
                   (opening) => opening.color === group.color,
                 );
-                const mastered = lines.filter(
-                  (opening) => lineStatus(progress, opening.id) === "mastered",
-                ).length;
-                const learning = lines.filter(
-                  (opening) => lineStatus(progress, opening.id) === "learning",
-                ).length;
-                const fresh = lines.length - mastered - learning;
-                const percent =
-                  lines.length === 0
-                    ? 0
-                    : Math.round((mastered / lines.length) * 100);
+                const groupSummary = summarizeOpeningGroup(lines, progress);
 
                 return (
                   <div key={group.color}>
@@ -883,23 +876,20 @@ export function TodayScreen({
                       </span>
                     </p>
                     <p className="shrink-0 text-sm font-medium leading-snug tabular-nums text-ink-soft">
-                      {mastered}/{lines.length} mastered
+                      {groupSummary.mastered}/{groupSummary.total} mastered
                     </p>
-                    <div
-                      className="mt-1 h-2 overflow-hidden rounded-full bg-sand"
-                      role="progressbar"
-                      aria-label={`${group.title} mastery`}
-                      aria-valuemin={0}
-                      aria-valuemax={lines.length}
-                      aria-valuenow={mastered}
-                    >
-                      <div
-                        className="h-full rounded-full bg-pine transition-[width]"
-                        style={{ width: `${percent}%` }}
-                      />
-                    </div>
+                    {groupSummary.total > 0 && (
+                      <div className="mt-1">
+                        <MasteryBar
+                          label={group.title}
+                          mastered={groupSummary.mastered}
+                          total={groupSummary.total}
+                        />
+                      </div>
+                    )}
                     <p className="mt-1 text-sm leading-snug text-ink-soft">
-                      {mastered} mastered · {learning} learning · {fresh} new
+                      {groupSummary.mastered} mastered · {groupSummary.learning}{" "}
+                      learning · {groupSummary.fresh} new
                     </p>
                   </div>
                 );

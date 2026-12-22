@@ -35,13 +35,13 @@ describe("puzzle filters and row labels", () => {
         themes: ["opening"],
       }),
     ).toEqual({
-      visible: "Rating 823 · fork · opening",
+      visible: "Solve puzzle 823, fork, opening",
       accessible: "Solve puzzle 823, fork, opening",
     });
     expect(
       puzzleRowLabels({ rating: 899, focus: "middlegame-tactics", themes: [] }),
     ).toEqual({
-      visible: "Rating 899 · Middlegame tactics",
+      visible: "Solve puzzle 899, Middlegame tactics",
       accessible: "Solve puzzle 899, Middlegame tactics",
     });
   });

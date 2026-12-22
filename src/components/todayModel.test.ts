@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
+  focusFlowLabel,
   fromGamesSummary,
   gamesSummaryLine,
   moreSummary,
   pickPrimaryAction,
   upNextStatusLine,
 } from "./todayModel";
+
+describe("focusFlowLabel", () => {
+  it("switches label once the focus flow has started", () => {
+    expect(focusFlowLabel(false)).toBe("Start focus flow");
+    expect(focusFlowLabel(true)).toBe("Continue learning");
+  });
+});
 
 describe("gamesSummaryLine", () => {
   it("summarises analysed games and reviews", () => {

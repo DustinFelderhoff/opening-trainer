@@ -53,6 +53,7 @@ interface PuzzlesScreenProps {
   onAnalyseGames?: () => void;
   onCancelAnalysis?: () => void;
   crushRequest?: number;
+  onCrushRequestHandled?: () => void;
   onOpeningCardAttempt: (
     card: CoachOpeningCard,
     passed: boolean,
@@ -99,6 +100,7 @@ export function PuzzlesScreen({
   onAnalyseGames,
   onCancelAnalysis,
   crushRequest = 0,
+  onCrushRequestHandled,
   onOpeningCardAttempt,
   onShowLine,
   autoStartSet = false,
@@ -131,7 +133,10 @@ export function PuzzlesScreen({
   const plannedStats = puzzleBandStats(rewards, plannedBand);
 
   useEffect(() => {
-    if (crushRequest > 0) setMode("crush");
+    if (crushRequest <= 0) return;
+    setMode("crush");
+    onCrushRequestHandled?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [crushRequest]);
 
   useEffect(() => {
@@ -140,6 +145,9 @@ export function PuzzlesScreen({
     setLoading(true);
     setLoadError(null);
     setVisibleCount(FIRST_PAGE_ROWS);
+    // Drop the previous selection's rows immediately so they are never shown under the
+    // new band/focus heading while the new chunk is still loading.
+    setPuzzles([]);
     loadPuzzlesForFilter(corePack, band, focus)
       .then((loaded) => {
         if (cancelled) return;
@@ -322,16 +330,43 @@ export function PuzzlesScreen({
         </p>
       </header>
 
-      <section aria-label="Puzzle mode">
-        <div className="grid grid-cols-3 gap-1 rounded-2xl border border-paper-deep bg-card p-1">
-          {PUZZLE_MODES.map((item) => {
+      <section>
+        <div
+          role="radiogroup"
+          aria-label="Puzzle mode"
+          className="grid grid-cols-3 gap-1 rounded-2xl border border-paper-deep bg-card p-1"
+        >
+          {PUZZLE_MODES.map((item, index) => {
             const selected = mode === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
-                aria-pressed={selected}
+                role="radio"
+                aria-checked={selected}
+                tabIndex={selected ? 0 : -1}
                 onClick={() => setMode(item.id)}
+                onKeyDown={(event) => {
+                  const step =
+                    event.key === "ArrowRight" || event.key === "ArrowDown"
+                      ? 1
+                      : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                        ? -1
+                        : 0;
+                  if (step === 0) return;
+                  event.preventDefault();
+                  const nextIndex =
+                    (index + step + PUZZLE_MODES.length) % PUZZLE_MODES.length;
+                  const next = PUZZLE_MODES[nextIndex];
+                  setMode(next.id);
+                  const group = event.currentTarget.parentElement;
+                  const radios = group
+                    ? Array.from(
+                        group.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+                      )
+                    : [];
+                  radios[nextIndex]?.focus();
+                }}
                 className={`min-h-11 rounded-xl px-2 text-sm font-semibold transition-colors ${
                   selected ? "bg-sage text-pine" : "text-ink-soft hover:bg-paper"
                 }`}
@@ -557,7 +592,7 @@ export function PuzzlesScreen({
                 </p>
               )}
 
-              {!loadError && puzzles.length > 0 && (
+              {!loading && !loadError && puzzles.length > 0 && (
                 <>
                   <ul className="mt-3 space-y-2">
                     {puzzles.slice(0, visibleCount).map((puzzle) => {

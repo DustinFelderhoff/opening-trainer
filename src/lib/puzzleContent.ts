@@ -202,20 +202,18 @@ export function activePuzzleFilterCount(focus: PuzzleFocusFilter): number {
   return focus === "all" ? 1 : 2;
 }
 
-/** Visible row text and accessible button name for a puzzle list row. */
+/** Visible row text and accessible button name for a puzzle list row. Both strings are
+ * identical (and start with the action) so the accessible name includes the visible label
+ * text (WCAG 2.5.3 Label in Name). */
 export function puzzleRowLabels(
   puzzle: Pick<PuzzleRecord, "rating" | "focus" | "themes">,
 ): { visible: string; accessible: string } {
   const focus = puzzleFocusLabel(puzzle.focus);
   const themes = puzzle.themes.join(", ");
-  return {
-    visible: themes
-      ? `Rating ${puzzle.rating} · ${focus} · ${themes}`
-      : `Rating ${puzzle.rating} · ${focus}`,
-    accessible: themes
-      ? `Solve puzzle ${puzzle.rating}, ${focus}, ${themes}`
-      : `Solve puzzle ${puzzle.rating}, ${focus}`,
-  };
+  const label = themes
+    ? `Solve puzzle ${puzzle.rating}, ${focus}, ${themes}`
+    : `Solve puzzle ${puzzle.rating}, ${focus}`;
+  return { visible: label, accessible: label };
 }
 
 export function manifestEntriesForFilter(

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { coachPackStatusLine, type CoachPack } from "../lib/coachPack";
 import { ChevronDownIcon } from "./Icons";
 import { gamesSummaryLine } from "./todayModel";
@@ -59,6 +59,13 @@ export function ChesscomGames({
     percent: coachRun?.percent ?? 0,
     hasUsername: Boolean(username),
   });
+  const runError = !running && coachRun?.error ? coachRun.error : null;
+  // Surface an analysis that starts or fails while the list is collapsed.
+  useEffect(() => {
+    if (running || runError) {
+      setExpanded(true);
+    }
+  }, [running, runError]);
   const bodyId = "chesscom-games-body";
 
   return (
@@ -85,6 +92,29 @@ export function ChesscomGames({
           }`}
         />
       </button>
+      {/* Always visible outside the disclosure: live progress and failures must
+          be announced and actionable even while the games list is collapsed. */}
+      {running && coachRun && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-paper px-3 py-2">
+          <p role="status" aria-live="polite" className="text-sm text-ink-soft">
+            {coachRun.text} ({Math.round(coachRun.percent)}%)
+          </p>
+          {onCancelAnalysis && (
+            <button
+              type="button"
+              onClick={onCancelAnalysis}
+              className="min-h-11 rounded-xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
+            >
+              Cancel
+            </button>
+          )}
+        </div>
+      )}
+      {runError && (
+        <p role="alert" className="rounded-xl bg-brick-soft px-3 py-2 text-sm text-brick">
+          {runError}
+        </p>
+      )}
       <div id={bodyId} hidden={!expanded} className="space-y-2">
         <p className="text-sm leading-relaxed text-ink-soft">
           Evaluations of your latest public Chess.com games, analysed on this device.
@@ -115,15 +145,6 @@ export function ChesscomGames({
             >
               {running ? "Analysing latest games…" : "Get latest games"}
             </button>
-            {running && onCancelAnalysis && (
-              <button
-                type="button"
-                onClick={onCancelAnalysis}
-                className="min-h-11 rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
-              >
-                Cancel
-              </button>
-            )}
             {crushCount > 0 && onOpenCrush && (
               <button
                 type="button"
@@ -134,17 +155,6 @@ export function ChesscomGames({
               </button>
             )}
           </div>
-        )}
-
-        {running && coachRun && (
-          <p role="status" aria-live="polite" className="text-sm text-ink-soft">
-            {coachRun.text} ({Math.round(coachRun.percent)}%)
-          </p>
-        )}
-        {coachRun?.error && !running && (
-          <p role="alert" className="text-sm text-brick">
-            {coachRun.error}
-          </p>
         )}
 
         {coachPack && games.length > 0 ? (
