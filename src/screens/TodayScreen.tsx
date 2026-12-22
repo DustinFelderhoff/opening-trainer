@@ -636,7 +636,11 @@ export function TodayScreen({
             <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
               <p className="text-base font-semibold text-ink">Puzzle of the day</p>
               {potdPuzzle && (
-                <p className="text-sm text-ink-soft">{potdState}</p>
+                <p className="text-sm text-ink-soft">
+                  {potdState === "Failed"
+                    ? "Failed — +5 XP missed today"
+                    : potdState}
+                </p>
               )}
             </div>
             {coreError ? (
@@ -657,9 +661,11 @@ export function TodayScreen({
                   Rating {potdPuzzle.rating} · {potdPuzzle.band} ·{" "}
                   {potdPuzzle.focus.replace(/_/g, " ")}
                 </p>
+                <p className="text-sm leading-snug text-ink-soft">
+                  First-try solve: +5 XP today · Hint is free.
+                </p>
                 <span id="potd-help" className="sr-only text-sm">
-                  First-try solve earns +5 XP once today. Works offline. Same
-                  puzzle for everyone all day.
+                  Works offline. Same puzzle for everyone all day.
                   {potdPuzzle.themes.length > 0
                     ? ` Themes: ${potdPuzzle.themes.join(", ")}.`
                     : ""}
@@ -677,7 +683,7 @@ export function TodayScreen({
                 >
                   {potdState === "Not started"
                     ? "Solve puzzle of the day"
-                    : "Try puzzle of the day again"}
+                    : "Try puzzle of the day again (no XP)"}
                 </Button>
               </>
             ) : (

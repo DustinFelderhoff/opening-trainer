@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   drillLabels,
+  drillResultLabels,
   focusFlowLabel,
   formatSessionSummary,
   fromGamesSummary,
   gamesSummaryLine,
   learnBackLabel,
   moreSummary,
+  openingCardActions,
   pickPrimaryAction,
   sessionDoneLine,
   tabForView,
@@ -317,5 +319,261 @@ describe("session and set summaries", () => {
         hasCards: true,
       }).kind,
     ).toBe("review");
+  });
+});
+
+describe("drillResultLabels", () => {
+  it("keeps review-session labels unchanged for pass and slip", () => {
+    for (const passed of [true, false]) {
+      expect(
+        drillResultLabels({ session: true, passed, hasNext: true }),
+      ).toEqual({
+        primary: { label: "Next line", role: "continue" },
+        secondary: { label: "End session", role: "exit" },
+      });
+      expect(
+        drillResultLabels({ session: true, passed, hasNext: false }),
+      ).toEqual({
+        primary: { label: "Finish review", role: "finish" },
+        secondary: { label: "End session", role: "exit" },
+      });
+    }
+  });
+
+  it("keeps solo Opening drill labels unchanged", () => {
+    expect(
+      drillResultLabels({
+        session: false,
+        passed: true,
+        hasNext: false,
+      }),
+    ).toEqual({
+      primary: { label: "Done", role: "done" },
+      secondary: { label: "Drill again", role: "retry" },
+    });
+    expect(
+      drillResultLabels({
+        session: false,
+        passed: false,
+        hasNext: false,
+        doneLabel: "Done",
+      }),
+    ).toEqual({
+      primary: { label: "Done", role: "done" },
+      secondary: { label: "Drill again", role: "retry" },
+    });
+  });
+
+  it("puts Drill again first on a Focus slip, last node included", () => {
+    for (const hasNext of [true, false]) {
+      expect(
+        drillResultLabels({
+          session: false,
+          passed: false,
+          hasNext,
+          doneLabel: hasNext
+            ? "Continue to next step"
+            : "Back to path",
+          exitLabel: "Back to path",
+        }),
+      ).toEqual({
+        primary: { label: "Drill again", role: "retry" },
+        secondary: { label: "Back to path", role: "exit" },
+      });
+    }
+  });
+
+  it("continues after a Focus pass with steps left and exits alone on the last pass", () => {
+    expect(
+      drillResultLabels({
+        session: false,
+        passed: true,
+        hasNext: true,
+        doneLabel: "Continue to next step",
+        exitLabel: "Back to path",
+      }),
+    ).toEqual({
+      primary: { label: "Continue to next step", role: "continue" },
+      secondary: { label: "Back to path", role: "exit" },
+    });
+    expect(
+      drillResultLabels({
+        session: false,
+        passed: true,
+        hasNext: false,
+        doneLabel: "Back to path",
+        exitLabel: "Back to path",
+      }),
+    ).toEqual({ primary: { label: "Back to path", role: "exit" } });
+  });
+
+  it("omits a secondary with the same label as the primary", () => {
+    expect(
+      drillResultLabels({
+        session: false,
+        passed: true,
+        hasNext: true,
+        doneLabel: "Back to path",
+        exitLabel: "Back to path",
+      }),
+    ).toEqual({
+      primary: { label: "Back to path", role: "continue" },
+    });
+  });
+
+  it("matches today's solo and session secondary labels", () => {
+    for (const session of [false, true]) {
+      for (const passed of [false, true]) {
+        for (const hasNext of [false, true]) {
+          const result = drillResultLabels({ session, passed, hasNext });
+          const legacy = drillLabels({ session });
+          expect(result.secondary?.label).toBe(legacy.secondary);
+          if (session) {
+            expect(result.primary.label).toBe(
+              hasNext ? "Next line" : "Finish review",
+            );
+          } else {
+            expect(result.primary.label).toBe(legacy.donePrimary);
+          }
+        }
+      }
+    }
+  });
+});
+
+describe("openingCardActions", () => {
+  it("advances a passed card and adds exit only when the labels differ", () => {
+    expect(
+      openingCardActions({
+        passed: true,
+        isLast: false,
+        hasLine: true,
+        hasNext: true,
+        exitLabel: "Back to Today",
+        nextLabel: "Next due card",
+      }),
+    ).toEqual([
+      { label: "Next due card", variant: "primary", action: "onNext" },
+      { label: "Back to Today", variant: "secondary", action: "onExit" },
+    ]);
+    expect(
+      openingCardActions({
+        passed: true,
+        isLast: true,
+        hasLine: true,
+        hasNext: true,
+        exitLabel: "Back to Today",
+        nextLabel: "Finish — back to Today",
+      }),
+    ).toEqual([
+      {
+        label: "Finish — back to Today",
+        variant: "primary",
+        action: "onNext",
+      },
+      { label: "Back to Today", variant: "secondary", action: "onExit" },
+    ]);
+    expect(
+      openingCardActions({
+        passed: true,
+        isLast: true,
+        hasLine: true,
+        hasNext: true,
+        exitLabel: "Back to Today",
+        nextLabel: "Back to Today",
+      }),
+    ).toEqual([
+      { label: "Back to Today", variant: "primary", action: "onNext" },
+    ]);
+    expect(
+      openingCardActions({
+        passed: true,
+        isLast: true,
+        hasLine: true,
+        hasNext: false,
+        exitLabel: "Back to puzzles",
+        nextLabel: "Next card",
+      }),
+    ).toEqual([
+      { label: "Back to puzzles", variant: "primary", action: "onExit" },
+    ]);
+  });
+
+  it("shows exit plus the line link on a failed last card and never Finish", () => {
+    const actions = openingCardActions({
+      passed: false,
+      isLast: true,
+      hasLine: true,
+      hasNext: true,
+      exitLabel: "Back to Today",
+      nextLabel: "Finish — back to Today",
+    });
+    expect(actions).toEqual([
+      { label: "Back to Today", variant: "primary", action: "onExit" },
+      {
+        label: "Show me this line",
+        variant: "secondary",
+        action: "onShowLine",
+      },
+    ]);
+    expect(
+      openingCardActions({
+        passed: false,
+        isLast: true,
+        hasLine: false,
+        hasNext: true,
+        exitLabel: "Back to Today",
+        nextLabel: "Finish — back to Today",
+      }),
+    ).toEqual([
+      { label: "Back to Today", variant: "primary", action: "onExit" },
+    ]);
+  });
+
+  it("advances a failed non-last card with the line link when available", () => {
+    expect(
+      openingCardActions({
+        passed: false,
+        isLast: false,
+        hasLine: true,
+        hasNext: true,
+        exitLabel: "Back to Today",
+        nextLabel: "Next due card",
+      }),
+    ).toEqual([
+      { label: "Next due card", variant: "primary", action: "onNext" },
+      {
+        label: "Show me this line",
+        variant: "secondary",
+        action: "onShowLine",
+      },
+    ]);
+    expect(
+      openingCardActions({
+        passed: false,
+        isLast: false,
+        hasLine: false,
+        hasNext: true,
+        exitLabel: "Back to Today",
+        nextLabel: "Next due card",
+      }),
+    ).toEqual([
+      { label: "Next due card", variant: "primary", action: "onNext" },
+    ]);
+    expect(
+      openingCardActions({
+        passed: false,
+        isLast: false,
+        hasLine: true,
+        hasNext: false,
+      }),
+    ).toEqual([
+      { label: "Back", variant: "primary", action: "onExit" },
+      {
+        label: "Show me this line",
+        variant: "secondary",
+        action: "onShowLine",
+      },
+    ]);
   });
 });

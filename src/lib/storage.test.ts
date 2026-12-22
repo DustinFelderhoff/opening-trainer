@@ -74,6 +74,56 @@ describe("progress export/import", () => {
     expect(imported.profile).toBeUndefined();
   });
 
+  it("keeps the local profile for a profile-less v2 export", () => {
+    const envelope = JSON.parse(
+      exportJSON(
+        {
+          ...DATA,
+          profile: { username: "demo-player", chesscom: null },
+        },
+        new Date("2026-12-19T10:00:00.000Z"),
+      ),
+    ) as { progress: Record<string, unknown> };
+    delete envelope.progress.profile;
+    const imported = importJSON(JSON.stringify(envelope));
+    expect(imported.profile).toBeUndefined();
+    const localProfile = { username: "local-user", chesscom: null };
+    const merged =
+      imported.profile === undefined
+        ? { ...imported, profile: localProfile }
+        : imported;
+    expect(merged.profile?.username).toBe("local-user");
+  });
+
+  it("leaves the profile undefined when a v2 profile is null or not a record", () => {
+    for (const profile of [null, "demo-player", ["demo-player"]]) {
+      const imported = importJSON(
+        JSON.stringify({
+          app: "opening-trainer",
+          version: 2,
+          exportedAt: "2026-12-19T10:00:00.000Z",
+          progress: { ...DATA, profile },
+        }),
+      );
+      expect(imported.profile).toBeUndefined();
+    }
+  });
+
+  it("replaces the profile when a v2 export carries a profile record", () => {
+    const withProfile = {
+      ...DATA,
+      profile: { username: "demo-player", chesscom: null },
+    };
+    const json = exportJSON(withProfile, new Date("2026-12-19T10:00:00.000Z"));
+    const imported = importJSON(json);
+    expect(imported.profile).toEqual({ username: "demo-player", chesscom: null });
+    expect(imported).toEqual({
+      ...withProfile,
+      rewards: emptyRewards(),
+      streakMeta: emptyStreakMeta(),
+    });
+  });
+
   it("sanitises invalid rewards/profile/streakMeta in v2 imports without failing", () => {
     const v2 = JSON.stringify({
       app: "opening-trainer",

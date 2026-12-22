@@ -416,7 +416,7 @@ export function PuzzlePlayer({
             <div className="grid grid-cols-2 gap-2">
               {!activeFailed && (
                 <Button variant="secondary" onClick={handleHint}>
-                  Show hint
+                  Show hint (free)
                 </Button>
               )}
               {activeFailed && (

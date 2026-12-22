@@ -571,7 +571,7 @@ export function importJSON(json: string): ProgressData {
     streakMeta:
       version === 2 ? readStreakMeta(raw.streakMeta) : readStreakMeta(undefined),
   };
-  if (version === 2) {
+  if (version === 2 && isRecord(raw.profile)) {
     base.profile = readProfile(raw.profile);
   }
   return base;

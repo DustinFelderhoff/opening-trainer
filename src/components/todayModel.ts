@@ -82,6 +82,122 @@ export function drillLabels(input: DrillLabelInput): DrillLabels {
   };
 }
 
+export type DrillResultRole = "done" | "retry" | "exit" | "continue" | "finish";
+
+export interface DrillResultAction {
+  label: string;
+  role: DrillResultRole;
+}
+
+export interface DrillResultLabels {
+  primary: DrillResultAction;
+  secondary?: DrillResultAction;
+}
+
+export interface DrillResultInput {
+  session: boolean;
+  passed: boolean;
+  hasNext: boolean;
+  doneLabel?: string;
+  exitLabel?: string;
+}
+
+/**
+ * Result-row actions after a drill line: review sessions keep Next/Finish +
+ * End session, solo drills keep Done + Drill again, Focus drills put Drill
+ * again first on a slip and Back to path first when the last node passes.
+ */
+export function drillResultLabels({
+  session,
+  passed,
+  hasNext,
+  doneLabel,
+  exitLabel,
+}: DrillResultInput): DrillResultLabels {
+  let primary: DrillResultAction;
+  let secondary: DrillResultAction | undefined;
+  if (session) {
+    primary = hasNext
+      ? { label: "Next line", role: "continue" }
+      : { label: "Finish review", role: "finish" };
+    secondary = { label: exitLabel ?? "End session", role: "exit" };
+  } else if (exitLabel === undefined) {
+    primary = { label: doneLabel ?? "Done", role: "done" };
+    secondary = { label: "Drill again", role: "retry" };
+  } else if (!passed) {
+    primary = { label: "Drill again", role: "retry" };
+    secondary = { label: exitLabel, role: "exit" };
+  } else if (hasNext) {
+    primary = {
+      label: doneLabel ?? "Continue to next step",
+      role: "continue",
+    };
+    secondary = { label: exitLabel, role: "exit" };
+  } else {
+    primary = { label: exitLabel, role: "exit" };
+  }
+  return secondary && secondary.label !== primary.label
+    ? { primary, secondary }
+    : { primary };
+}
+
+export type OpeningCardActionName = "onNext" | "onExit" | "onShowLine";
+
+export interface OpeningCardAction {
+  label: string;
+  variant: "primary" | "secondary";
+  action: OpeningCardActionName;
+}
+
+export interface OpeningCardActionsInput {
+  passed: boolean;
+  isLast: boolean;
+  hasLine: boolean;
+  hasNext: boolean;
+  exitLabel?: string;
+  nextLabel?: string;
+}
+
+/**
+ * Actions for an opening-card result: passed cards advance (with exit when it
+ * differs), a failed last card exits plus the line link, and a failed card
+ * with a next card advances plus the line link.
+ */
+export function openingCardActions({
+  passed,
+  isLast,
+  hasLine,
+  hasNext,
+  exitLabel = "Back",
+  nextLabel = "Next card",
+}: OpeningCardActionsInput): OpeningCardAction[] {
+  const exitAction: OpeningCardAction = {
+    label: exitLabel,
+    variant: "primary",
+    action: "onExit",
+  };
+  const showLineAction: OpeningCardAction = {
+    label: "Show me this line",
+    variant: "secondary",
+    action: "onShowLine",
+  };
+  const nextAction: OpeningCardAction = {
+    label: nextLabel,
+    variant: "primary",
+    action: "onNext",
+  };
+  if (passed) {
+    if (!hasNext) return [exitAction];
+    return nextLabel === exitLabel
+      ? [nextAction]
+      : [nextAction, { label: exitLabel, variant: "secondary", action: "onExit" }];
+  }
+  if (!isLast && hasNext) {
+    return hasLine ? [nextAction, showLineAction] : [nextAction];
+  }
+  return hasLine ? [exitAction, showLineAction] : [exitAction];
+}
+
 export interface GamesSummaryInput {
   gameCount: number;
   reviewCount: number;

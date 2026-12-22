@@ -13,9 +13,10 @@ import {
   branchAlternatives,
   buildLessonTree,
   extendToLeaf,
+  guideIdentity,
   nodeAtPath,
+  plyMoveHeading,
   resolveLessonLine,
-  walkedLines,
   type LessonNode,
 } from "../lib/lessonTree";
 import { explainMove } from "../lib/moveExplain";
@@ -88,18 +89,8 @@ export function LearnScreen({
 }: LearnScreenProps) {
   const tree = LESSON_TREES[line.color];
   const colorLines = LINES_BY_COLOR[line.color];
-  const resolved = guideTitle ? null : resolveLessonLine(line, tree);
-  const resolvedLine = resolved
-    ? colorLines.find((opening) => opening.id === resolved.id)
-    : undefined;
-  const resolvedName = resolvedLine?.name ?? line.name;
-  const title = guideTitle ?? resolvedName;
-  const caption =
-    resolved?.extends && resolvedName !== line.name
-      ? `Includes: ${line.name}`
-      : undefined;
   const [guide, setGuide] = useState<string[]>(() =>
-    guideTitle ? extendToLeaf(tree, []) : resolved!.moves,
+    guideTitle ? extendToLeaf(tree, []) : resolveLessonLine(line, tree).moves,
   );
   const [step, setStep] = useState(0);
   const [explain, setExplain] = useState(false);
@@ -107,8 +98,9 @@ export function LearnScreen({
   const notifiedRef = useRef<Set<string>>(new Set());
   const total = guide.length;
   const final = step >= total;
-  const walked = walkedLines(colorLines, guide);
-  const walkedKey = walked.map((opening) => opening.id).join("|");
+  const identity = guideIdentity({ line, guide, lines: colorLines, guideTitle });
+  const { title, caption } = identity;
+  const learnedKey = identity.learnedIds.join("|");
 
   useEffect(() => {
     let active = true;
@@ -135,17 +127,13 @@ export function LearnScreen({
     if (!final) {
       return;
     }
-    const targetIds = guideTitle
-      ? walkedKey
-        ? walkedKey.split("|")
-        : []
-      : [resolved?.id ?? line.id];
+    const targetIds = learnedKey ? learnedKey.split("|") : [];
     const fresh = targetIds.filter((id) => !notifiedRef.current.has(id));
     for (const id of fresh) {
       notifiedRef.current.add(id);
       onLearned(id);
     }
-  }, [final, guideTitle, resolved?.id, line.id, walkedKey, onLearned]);
+  }, [final, learnedKey, onLearned]);
 
   const path = guide.slice(0, step);
   const node = nodeAtPath(tree, path);
@@ -162,11 +150,6 @@ export function LearnScreen({
     if (last && last.ply === option.ply) last.options.push(option);
     else finalGroups.push({ ply: option.ply, options: [option] });
   }
-  const drillLineId = guideTitle
-    ? ([...walked].sort((a, b) => b.moves.length - a.moves.length)[0]?.id ??
-      line.id)
-    : (resolved?.id ?? line.id);
-
   const goTo = (moves: string[], atEnd = false) => {
     const nextGuide = extendToLeaf(tree, moves);
     setGuide(nextGuide);
@@ -299,7 +282,7 @@ export function LearnScreen({
               variant="primary"
               size="sm"
               block
-              onClick={() => onDrill(drillLineId)}
+              onClick={() => onDrill(identity.drillId)}
               icon={<PlayIcon className="h-5 w-5 shrink-0" />}
             >
               Drill this line
@@ -370,11 +353,7 @@ export function LearnScreen({
               {finalGroups.map((group) => (
                 <div key={group.ply} className="mt-1">
                   <p className="text-sm text-ink-soft">
-                    Move {group.ply + 1}
-                    {group.options[0] &&
-                    moveColorAt(group.options[0].ply) !== line.color
-                      ? " · opponent reply"
-                      : ""}
+                    {plyMoveHeading(group.ply, line.color)}
                   </p>
                   <div className="mt-1 flex flex-wrap gap-2">
                     {group.options.map((option) => (

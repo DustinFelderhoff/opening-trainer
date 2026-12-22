@@ -1,3 +1,5 @@
+import type { Color } from "./types";
+
 export const INITIAL_LESSON_PLIES = 8;
 
 export interface LessonNode {
@@ -78,6 +80,88 @@ export function resolveLessonLine<T extends LessonLine & { id: string }>(
     id: resolvedId,
     moves,
     extends: moves.length > line.moves.length || resolvedId !== line.id,
+  };
+}
+
+/** Heading for one branch-ply group: move number from ply + opponent suffix. */
+export function plyMoveHeading(ply: number, userColor: Color): string {
+  const moveNumber = Math.floor(ply / 2) + 1;
+  const isUserMove = (ply % 2 === 0 ? "white" : "black") === userColor;
+  return `Move ${moveNumber}${isUserMove ? "" : " · opponent reply"}`;
+}
+
+export interface NamedLessonLine extends LessonLine {
+  id: string;
+  name: string;
+}
+
+/**
+ * Longest repertoire line whose moves are a prefix of the walked guide
+ * (an exact match wins by length; ties keep repertoire order).
+ */
+export function resolveGuideLine<T extends LessonLine>(
+  guide: string[],
+  lines: T[],
+): T | undefined {
+  let best: T | undefined;
+  for (const line of lines) {
+    if (
+      line.moves.length <= guide.length &&
+      line.moves.every((move, index) => move === guide[index]) &&
+      (!best || line.moves.length > best.moves.length)
+    ) {
+      best = line;
+    }
+  }
+  return best;
+}
+
+export interface GuideIdentity {
+  title: string;
+  caption?: string;
+  learnedId: string;
+  drillId: string;
+  learnedIds: string[];
+}
+
+/**
+ * Single identity for a lesson header, learned card and drill target, derived
+ * from the current walked guide. Study guides keep their own title and mark
+ * every walked line, drilling the longest walked line.
+ */
+export function guideIdentity<T extends NamedLessonLine>({
+  line,
+  guide,
+  lines,
+  guideTitle,
+}: {
+  line: T;
+  guide: string[];
+  lines: T[];
+  guideTitle?: string;
+}): GuideIdentity {
+  if (guideTitle !== undefined) {
+    const walked = walkedLines(lines, guide);
+    const drillId =
+      [...walked].sort((a, b) => b.moves.length - a.moves.length)[0]?.id ??
+      line.id;
+    return {
+      title: guideTitle,
+      learnedId: drillId,
+      drillId,
+      learnedIds: walked.map((item) => item.id),
+    };
+  }
+  const resolved = resolveGuideLine(guide, lines);
+  const id = resolved?.id ?? line.id;
+  return {
+    title: resolved?.name ?? line.name,
+    ...(resolved && resolved.id !== line.id
+      ? { caption: `Includes: ${line.name}` }
+      : {}),
+    learnedId: id,
+    drillId: id,
+    learnedIds: [id],
   };
 }
 
