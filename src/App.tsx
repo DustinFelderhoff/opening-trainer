@@ -64,11 +64,16 @@ import {
 } from "./lib/storage";
 import type { Color, ProgressData } from "./lib/types";
 import { DrillScreen, type GradeOutcome } from "./screens/DrillScreen";
-import { LearnScreen } from "./screens/LearnScreen";
 import { OpeningsScreen } from "./screens/OpeningsScreen";
 import { PuzzlesScreen } from "./screens/PuzzlesScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { TodayScreen, type SessionSummary } from "./screens/TodayScreen";
+
+const LazyLearnScreen = lazy(() =>
+  import("./screens/LearnScreen").then((module) => ({
+    default: module.LearnScreen,
+  })),
+);
 
 const LazyPlanScreen = lazy(() =>
   import("./screens/PlanScreen").then((module) => ({
@@ -1098,14 +1103,22 @@ export default function App() {
       );
     } else if (view.kind === "learn") {
       content = (
-        <LearnScreen
-          key={`${line.id}${view.studyGuide ? "-guide" : ""}`}
-          line={line}
-          guideTitle={view.studyGuide ? LONDON_GUIDE_TITLE : undefined}
-          onExit={handleLearnExit}
-          onDrill={handleLearnDrill}
-          onLearned={handleLearned}
-        />
+        <Suspense
+          fallback={
+            <p role="status" className="text-sm text-ink-soft">
+              Loading lesson…
+            </p>
+          }
+        >
+          <LazyLearnScreen
+            key={`${line.id}${view.studyGuide ? "-guide" : ""}`}
+            line={line}
+            guideTitle={view.studyGuide ? LONDON_GUIDE_TITLE : undefined}
+            onExit={handleLearnExit}
+            onDrill={handleLearnDrill}
+            onLearned={handleLearned}
+          />
+        </Suspense>
       );
     } else {
       content = (
