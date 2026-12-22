@@ -29,6 +29,16 @@ import type {
 
 export const NEW_LINES_PER_DAY = 5;
 
+export const PROGRESS_RESET_SUMMARY = "Progress reset on this device.";
+
+export function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+export function progressImportSummary(data: ProgressData): string {
+  return `Progress imported: ${plural(Object.keys(data.cards).length, "card", "cards")}, ${plural(data.reviews.length, "review", "reviews")}, ${data.streak.current}-day streak.`;
+}
+
 export type LineStatus = "new" | "learning" | "mastered";
 
 export function emptyProgress(): ProgressData {

@@ -4,6 +4,7 @@ import {
   type PuzzleChunkManifestEntry,
   type PuzzleRecord,
 } from "./codec";
+import type { BandId } from "./types";
 
 const PACK_CACHE = "opening-trainer-packs-v1";
 const PACK_PATH = "content/packs/puzzles/";
@@ -232,6 +233,51 @@ export function manifestEntriesForFilter(
   }
   // "all" and "middlegame-tactics" scan every chunk in the selected band.
   return manifest.filter((entry) => entry.band === band);
+}
+
+/** Upper bound of a set size (max 5) for a band/focus, excluding the POTD. */
+export function plannedSetCapacity(
+  corePack: DecodedPuzzlePack,
+  band: string,
+  focus: PuzzleFocusFilter,
+  exclude?: Pick<PuzzleRecord, "band" | "focus"> | null,
+): number {
+  let pool = manifestEntriesForFilter(corePack, band, focus).reduce(
+    (sum, entry) => sum + (entry.count ?? 0),
+    0,
+  );
+  if (
+    exclude &&
+    exclude.band === band &&
+    (focus === "all" || exclude.focus === focus)
+  ) {
+    pool -= 1;
+  }
+  return Math.min(5, Math.max(0, pool));
+}
+
+export interface TodaySetTarget {
+  differs: boolean;
+  band: BandId;
+  focus: PuzzleFocusFilter;
+  buttonLabel: "Start set from these filters" | "Start puzzle set";
+}
+
+/** Today's set card target: visible filters when changed, planned pair otherwise. */
+export function todaySetTarget(input: {
+  band: BandId;
+  focus: PuzzleFocusFilter;
+  plannedBand: BandId;
+  plannedFocus: PuzzleFocusFilter;
+}): TodaySetTarget {
+  const differs =
+    input.band !== input.plannedBand || input.focus !== input.plannedFocus;
+  return {
+    differs,
+    band: differs ? input.band : input.plannedBand,
+    focus: differs ? input.focus : input.plannedFocus,
+    buttonLabel: differs ? "Start set from these filters" : "Start puzzle set",
+  };
 }
 
 export async function loadPuzzlesForFilter(

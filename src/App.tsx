@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BottomTabs, type Tab } from "./components/BottomTabs";
 import { LazyScreen } from "./components/LazyScreen";
+import { Alert, Button } from "./components/ui";
 import { LONDON_GUIDE_TITLE } from "./components/openingsGroups";
+import {
+  learnBackLabel,
+  type LastSetSummary,
+  type LearnReturnTo,
+  type SessionSummary,
+  type ShowLineContext,
+} from "./components/todayModel";
 import { findLine, repertoire } from "./data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "./lib/codec";
 import type { CoachOpeningCard, CoachPack } from "./lib/coachPack";
@@ -39,8 +47,14 @@ import {
   commitPuzzleAttempt,
   emptyProgress,
   markLineLearned,
+  progressImportSummary,
+  PROGRESS_RESET_SUMMARY,
 } from "./lib/progress";
-import { emptyProfile } from "./lib/profile";
+import {
+  emptyProfile,
+  mergeImportedUsername,
+  normalizeChesscomUsername,
+} from "./lib/profile";
 import { ensurePersisted } from "./lib/persist";
 import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "./lib/puzzle";
 import { loadCorePack } from "./lib/puzzleContent";
@@ -58,9 +72,13 @@ import {
 import type { Color, ProgressData } from "./lib/types";
 import { DrillScreen, type GradeOutcome } from "./screens/DrillScreen";
 import { OpeningsScreen } from "./screens/OpeningsScreen";
-import { PuzzlesScreen } from "./screens/PuzzlesScreen";
+import { PuzzlesScreen, type PuzzleMode } from "./screens/PuzzlesScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
-import { TodayScreen, type SessionSummary } from "./screens/TodayScreen";
+import {
+  initialTodayUi,
+  TodayScreen,
+  type TodayUi,
+} from "./screens/TodayScreen";
 
 const loadLearnScreen = () =>
   import("./screens/LearnScreen").then((module) => ({
@@ -86,10 +104,18 @@ const GAMES_PER_COLOR = 50;
 
 type View =
   | { kind: "tabs"; tab: Tab }
-  | { kind: "learn"; lineId: string; returnTab: Tab; studyGuide?: boolean }
-  | { kind: "drill"; lineId: string; returnTab: Tab }
+  | { kind: "learn"; lineId: string; returnTo: LearnReturnTo; studyGuide?: boolean }
+  | { kind: "drill"; lineId: string; returnTo: LearnReturnTo }
   | { kind: "plan"; returnTab: Tab }
   | { kind: "focus"; returnTab: Tab };
+
+function tabForView(view: View): Tab {
+  if (view.kind === "tabs") return view.tab;
+  if (view.kind === "learn" || view.kind === "drill") {
+    return view.returnTo === "path" ? "today" : view.returnTo;
+  }
+  return view.returnTab;
+}
 
 export interface CoachRunView {
   running: boolean;
@@ -104,6 +130,13 @@ interface ReviewSession {
   index: number;
   passed: number;
   failed: number;
+  xp: number;
+}
+
+interface PendingCardReturn {
+  returnTo: LearnReturnTo;
+  openingSession: { ids: string[]; index: number } | null;
+  cardId: string | null;
 }
 
 const STORAGE_FALLBACK_MESSAGE =
@@ -120,6 +153,16 @@ export default function App() {
     black: false,
   });
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
+  const [lastSet, setLastSet] = useState<LastSetSummary | null>(null);
+  const [notice, setNotice] = useState<{ tone: "success"; text: string } | null>(
+    null,
+  );
+  const [todayUi, setTodayUi] = useState<TodayUi>(initialTodayUi);
+  const [puzzleMode, setPuzzleMode] = useState<PuzzleMode>("puzzles");
+  const [setOrigin, setSetOrigin] = useState<"today" | "puzzles">("puzzles");
+  const [pendingCardReturn, setPendingCardReturn] =
+    useState<PendingCardReturn | null>(null);
+  const [revealCardId, setRevealCardId] = useState<string | null>(null);
   const [updateAvailable, setUpdateAvailable] = useState(() =>
     Boolean((window as Window & { __openingTrainerUpdate?: boolean }).__openingTrainerUpdate),
   );
@@ -360,21 +403,28 @@ export default function App() {
     if (!firstLineId) {
       return;
     }
-    setSession({ queue, index: 0, passed: 0, failed: 0 });
-    setView({ kind: "drill", lineId: firstLineId, returnTab: "today" });
+    setNotice(null);
+    setSession({ queue, index: 0, passed: 0, failed: 0, xp: 0 });
+    setView({ kind: "drill", lineId: firstLineId, returnTo: "today" });
   };
 
   const handleLearn = (lineId: string) => {
-    setView({ kind: "learn", lineId, returnTab: "openings" });
+    setNotice(null);
+    setPendingCardReturn(null);
+    setView({ kind: "learn", lineId, returnTo: "openings" });
   };
 
   const handleOpenGuide = (lineId: string) => {
-    setView({ kind: "learn", lineId, returnTab: "openings", studyGuide: true });
+    setNotice(null);
+    setPendingCardReturn(null);
+    setView({ kind: "learn", lineId, returnTo: "openings", studyGuide: true });
   };
 
   const handleDrillFromOpenings = (lineId: string) => {
+    setNotice(null);
+    setPendingCardReturn(null);
     setSession(null);
-    setView({ kind: "drill", lineId, returnTab: "openings" });
+    setView({ kind: "drill", lineId, returnTo: "openings" });
   };
 
   const handleLearned = (lineId: string) => {
@@ -454,11 +504,30 @@ export default function App() {
               ...previous,
               passed: previous.passed + (passed ? 1 : 0),
               failed: previous.failed + (passed ? 0 : 1),
+              xp: previous.xp + outcome.xpGained,
             }
           : previous,
       );
     }
     return outcome;
+  };
+
+  const summarizeSession = (
+    current: ReviewSession,
+    endedEarly: boolean,
+  ): SessionSummary => ({
+    total: current.queue.length,
+    passed: current.passed,
+    failed: current.failed,
+    processed: current.passed + current.failed,
+    endedEarly,
+    xp: current.xp,
+  });
+
+  const endReview = (endedEarly: boolean) => {
+    if (!session) return;
+    setLastSummary(summarizeSession(session, endedEarly));
+    setSession(null);
   };
 
   const handleContinueSession = () => {
@@ -469,21 +538,48 @@ export default function App() {
     const nextLineId = session.queue[nextIndex];
     if (nextLineId) {
       setSession({ ...session, index: nextIndex });
-      setView({ kind: "drill", lineId: nextLineId, returnTab: "today" });
+      setView({ kind: "drill", lineId: nextLineId, returnTo: "today" });
       return;
     }
-    setLastSummary({
-      total: session.queue.length,
-      passed: session.passed,
-      failed: session.failed,
-    });
+    setLastSummary(summarizeSession(session, false));
     setSession(null);
     setView({ kind: "tabs", tab: "today" });
   };
 
+  const finishLearnOrDrill = (returnTo: LearnReturnTo) => {
+    const pending = pendingCardReturn;
+    if (returnTo === "today") {
+      if (pending?.returnTo === "today") {
+        setTodayUi((current) => ({
+          ...current,
+          fromGamesOpen: true,
+          openingSession: pending.openingSession ?? current.openingSession,
+        }));
+      }
+      setPendingCardReturn(null);
+      setView({ kind: "tabs", tab: "today" });
+      return;
+    }
+    if (returnTo === "puzzles") {
+      setPuzzleMode("my-games");
+      if (pending?.returnTo === "puzzles" && pending.cardId) {
+        setRevealCardId(pending.cardId);
+      }
+      setPendingCardReturn(null);
+      setView({ kind: "tabs", tab: "puzzles" });
+      return;
+    }
+    setPendingCardReturn(null);
+    if (returnTo === "path") {
+      setView({ kind: "focus", returnTab: "today" });
+      return;
+    }
+    setView({ kind: "tabs", tab: "openings" });
+  };
+
   const handleLearnExit = () => {
     if (view.kind === "learn") {
-      setView({ kind: "tabs", tab: view.returnTab });
+      finishLearnOrDrill(view.returnTo);
     } else {
       setView({ kind: "tabs", tab: "openings" });
     }
@@ -493,19 +589,28 @@ export default function App() {
     if (view.kind !== "learn") {
       return;
     }
-    setSession(null);
-    setView({ kind: "drill", lineId: lineId ?? view.lineId, returnTab: view.returnTab });
+    if (session) {
+      endReview(true);
+    } else {
+      setSession(null);
+    }
+    setView({
+      kind: "drill",
+      lineId: lineId ?? view.lineId,
+      returnTo: view.returnTo,
+    });
   };
 
   const handleDrillExit = () => {
     if (session) {
       // Leaving a review session ends it; lines already graded stay saved.
+      setLastSummary(summarizeSession(session, true));
       setSession(null);
-      setView({ kind: "tabs", tab: "today" });
+      finishLearnOrDrill("today");
       return;
     }
     if (view.kind === "drill") {
-      setView({ kind: "tabs", tab: view.returnTab });
+      finishLearnOrDrill(view.returnTo);
     } else {
       setView({ kind: "tabs", tab: "openings" });
     }
@@ -514,7 +619,7 @@ export default function App() {
   const handleDrillDone = () => {
     setSession(null);
     if (view.kind === "drill") {
-      setView({ kind: "tabs", tab: view.returnTab });
+      finishLearnOrDrill(view.returnTo);
     } else {
       setView({ kind: "tabs", tab: "openings" });
     }
@@ -522,6 +627,18 @@ export default function App() {
 
   const handleToggleGroup = (color: Color) => {
     setExpandedGroups((previous) => ({ ...previous, [color]: !previous[color] }));
+  };
+
+  const resetPlayState = () => {
+    setSession(null);
+    setLastSummary(null);
+    setLastSet(null);
+    setTodayUi(initialTodayUi);
+    setPuzzleMode("puzzles");
+    setSetOrigin("puzzles");
+    setAutoStartPuzzleSet(false);
+    setPendingCardReturn(null);
+    setRevealCardId(null);
   };
 
   const handleReplaceProgress = async (data: ProgressData) => {
@@ -536,9 +653,9 @@ export default function App() {
     await saveProgress(merged);
     progressRef.current = merged;
     setProgress(merged);
-    setSession(null);
-    setLastSummary(null);
+    resetPlayState();
     setStorageError(null);
+    setNotice({ tone: "success", text: progressImportSummary(merged) });
     setView({ kind: "tabs", tab: "today" });
   };
 
@@ -679,18 +796,27 @@ export default function App() {
     persist(next);
   };
 
-  const handleShowLine = (lineId: string) => {
+  const handleShowLine = (lineId: string, context?: ShowLineContext) => {
     const line = findLine(lineId);
     if (!line) return;
-    const returnTab: Tab = view.kind === "tabs" ? view.tab : view.returnTab;
+    const currentTab = tabForView(view);
+    const returnTo: LearnReturnTo =
+      context?.returnTo ?? (currentTab === "today" || currentTab === "puzzles" ? currentTab : "openings");
+    setNotice(null);
+    setPendingCardReturn({
+      returnTo,
+      openingSession: context?.openingSession ?? null,
+      cardId: context?.cardId ?? null,
+    });
     setSession(null);
-    setView({ kind: "learn", lineId, returnTab });
+    setView({ kind: "learn", lineId, returnTo });
   };
 
   const handleAnalyseGames = async () => {
     if (coachAbortRef.current) return;
     const current = progressRef.current;
-    const username = current?.profile?.username ?? null;
+    const username =
+      current?.profile?.username ?? normalizeChesscomUsername(coachPack?.username);
     if (!username) {
       setCoachRun({
         running: false,
@@ -768,8 +894,8 @@ export default function App() {
           running: false,
           text: "",
           percent: 0,
-          result: null,
-          error: cancelledMessage(),
+          result: cancelledMessage(),
+          error: null,
         });
       } else if (error instanceof CoachRunError) {
         setCoachRun({
@@ -803,6 +929,17 @@ export default function App() {
     const { saveStoredCoachPack } = await import("./lib/coachHistory");
     await saveStoredCoachPack(pack);
     setCoachPack(pack);
+    const current = progressRef.current;
+    if (current) {
+      const profile = current.profile ?? emptyProfile();
+      const merged = mergeImportedUsername(profile, pack);
+      if (merged !== profile) {
+        const next: ProgressData = { ...current, profile: merged };
+        await saveProgress(next);
+        progressRef.current = next;
+        setProgress(next);
+      }
+    }
     setCoachRun((previous) => ({
       ...previous,
       result: null,
@@ -834,10 +971,18 @@ export default function App() {
     setCoachPack(null);
     setFocusFlowState(emptyFocusFlowState());
     setCoachRun({ running: false, text: "", percent: 0, result: null, error: null });
-    setSession(null);
-    setLastSummary(null);
+    resetPlayState();
     setStorageError(null);
+    setNotice({ tone: "success", text: PROGRESS_RESET_SUMMARY });
     setView({ kind: "tabs", tab: "today" });
+  };
+
+  const handleSetFinished = (summary: LastSetSummary) => {
+    setLastSet(summary);
+    if (setOrigin === "today") {
+      setSetOrigin("puzzles");
+      setView({ kind: "tabs", tab: "today" });
+    }
   };
 
   const now = todayISO();
@@ -915,8 +1060,16 @@ export default function App() {
           repertoire={repertoire}
           today={now}
           lastSummary={lastSummary}
+          lastSet={lastSet}
+          notice={notice}
+          onClearNotice={() => setNotice(null)}
+          todayUi={todayUi}
+          onTodayUiChange={setTodayUi}
           badgeAnnouncements={badgeAnnouncements}
-          onOpenRewards={() => setView({ kind: "tabs", tab: "settings" })}
+          onOpenRewards={() => {
+            setNotice(null);
+            setView({ kind: "tabs", tab: "settings" });
+          }}
           corePack={corePack}
           coreError={coreError}
           onRetryCore={() => setCoreRetryNonce((n) => n + 1)}
@@ -924,10 +1077,18 @@ export default function App() {
           coachPack={coachPack}
           onOpeningCardAttempt={handleOpeningCardAttempt}
           onShowLine={handleShowLine}
-          onOpenPlan={() => setView({ kind: "plan", returnTab: "today" })}
-          onOpenFocusFlow={() => setView({ kind: "focus", returnTab: "today" })}
+          onOpenPlan={() => {
+            setNotice(null);
+            setView({ kind: "plan", returnTab: "today" });
+          }}
+          onOpenFocusFlow={() => {
+            setNotice(null);
+            setView({ kind: "focus", returnTab: "today" });
+          }}
           focusSummary={focusSummary}
           onStartPuzzleSet={() => {
+            setNotice(null);
+            setSetOrigin("today");
             setAutoStartPuzzleSet(true);
             setView({ kind: "tabs", tab: "puzzles" });
           }}
@@ -941,10 +1102,14 @@ export default function App() {
           }}
           onCancelAnalysis={handleCancelAnalysis}
           onOpenCrush={() => {
+            setNotice(null);
             previousTabRef.current = view.kind === "tabs" ? view.tab : "today";
             setView({ kind: "tabs", tab: "crush" });
           }}
-          onOpenSettings={() => setView({ kind: "tabs", tab: "settings" })}
+          onOpenSettings={() => {
+            setNotice(null);
+            setView({ kind: "tabs", tab: "settings" });
+          }}
         />
       );
     } else if (view.tab === "openings") {
@@ -969,6 +1134,13 @@ export default function App() {
           coachPack={coachPack}
           onOpeningCardAttempt={handleOpeningCardAttempt}
           onShowLine={handleShowLine}
+          mode={puzzleMode}
+          onModeChange={setPuzzleMode}
+          setOrigin={setOrigin}
+          onSetOriginChange={setSetOrigin}
+          onSetFinished={handleSetFinished}
+          revealCardId={revealCardId}
+          onRevealHandled={() => setRevealCardId(null)}
           autoStartSet={autoStartPuzzleSet}
           onAutoStartHandled={() => setAutoStartPuzzleSet(false)}
         />
@@ -1022,6 +1194,11 @@ export default function App() {
           onReplaceProgress={handleReplaceProgress}
           onResetProgress={handleResetProgress}
           onSaveUsername={handleSaveUsername}
+          onOpenToday={() => setView({ kind: "tabs", tab: "today" })}
+          onOpenCrush={() => {
+            previousTabRef.current = "settings";
+            setView({ kind: "tabs", tab: "crush" });
+          }}
         />
       );
     }
@@ -1079,13 +1256,13 @@ export default function App() {
           Save your Chess.com username and analyse your latest games in Settings, or
           import a coach pack there.
         </p>
-        <button
-          type="button"
+        <Button
+          variant="primary"
+          className="mt-4"
           onClick={() => setView({ kind: "tabs", tab: view.returnTab })}
-          className="mt-4 min-h-12 rounded-2xl bg-pine px-5 text-sm font-semibold text-white"
         >
           Back
-        </button>
+        </Button>
       </div>
     );
   } else {
@@ -1097,13 +1274,13 @@ export default function App() {
           <p className="mt-2 text-sm leading-relaxed text-ink-soft">
             That line is not part of the bundled repertoire.
           </p>
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            className="mt-4"
             onClick={() => setView({ kind: "tabs", tab: "openings" })}
-            className="mt-4 min-h-12 rounded-2xl bg-pine px-5 text-sm font-semibold text-white"
           >
             Back to Openings
-          </button>
+          </Button>
         </div>
       );
     } else if (view.kind === "learn") {
@@ -1121,6 +1298,7 @@ export default function App() {
               key={`${line.id}${view.studyGuide ? "-guide" : ""}`}
               line={line}
               guideTitle={view.studyGuide ? LONDON_GUIDE_TITLE : undefined}
+              backLabel={learnBackLabel(view.returnTo)}
               onExit={handleLearnExit}
               onDrill={handleLearnDrill}
               onLearned={handleLearned}
@@ -1145,52 +1323,52 @@ export default function App() {
     }
   }
 
-  const activeTab: Tab = view.kind === "tabs" ? view.tab : view.returnTab;
+  const activeTab: Tab = tabForView(view);
 
   const handleTabChange = (tab: Tab) => {
-    const currentTab = view.kind === "tabs" ? view.tab : view.returnTab;
+    const currentTab = tabForView(view);
     if (currentTab !== tab) {
       previousTabRef.current = currentTab;
     }
+    if (session) {
+      setLastSummary(summarizeSession(session, true));
+    }
+    setNotice(null);
     setSession(null);
     setView({ kind: "tabs", tab });
   };
+
+  const showTabs = !(view.kind === "drill" && session !== null);
 
   return (
     <div className="flex min-h-dvh flex-col bg-paper">
       <main className="pt-safe mx-auto min-h-0 w-full max-w-xl flex-1 px-4 pb-6">
         {storageError && (
-          <div
-            role="alert"
-            className="mb-4 rounded-2xl border border-amber/25 bg-amber-soft px-4 py-3 text-sm leading-relaxed text-ink"
-          >
+          <Alert tone="warning" className="mb-4">
             {storageError}
-          </div>
+          </Alert>
         )}
         {coachRun.running && !(view.kind === "tabs" && view.tab === "settings") && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="mb-4 rounded-2xl border border-paper-deep bg-card px-4 py-3 text-sm leading-relaxed text-ink shadow-sm"
-          >
-            <p className="font-semibold">Analysis running</p>
-            <p className="mt-0.5 text-ink-soft">
+          <Alert tone="info" title="Analysis running" className="mb-4">
+            <span className="text-ink-soft">
               {coachRun.text} ({Math.round(coachRun.percent)}%)
-            </p>
-          </div>
+            </span>
+          </Alert>
         )}
         {!(view.kind === "tabs" && view.tab === "settings") &&
           (coachRun.error || coachRun.result) && (
-            <div
-              role={coachRun.error ? "alert" : "status"}
-              className={`mb-4 rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
+            <Alert
+              tone={
                 coachRun.error
-                  ? "border-brick/20 bg-brick-soft text-brick"
-                  : "border-sage-deep bg-sage/70 text-pine"
-              }`}
+                  ? "danger"
+                  : coachRun.result === cancelledMessage()
+                    ? "info"
+                    : "success"
+              }
+              className="mb-4"
             >
               {coachRun.error ?? coachRun.result}
-            </div>
+            </Alert>
           )}
         {content}
       </main>
@@ -1210,7 +1388,7 @@ export default function App() {
             </button>
           </div>
         )}
-        <BottomTabs active={activeTab} onChange={handleTabChange} />
+        {showTabs && <BottomTabs active={activeTab} onChange={handleTabChange} />}
       </div>
     </div>
   );

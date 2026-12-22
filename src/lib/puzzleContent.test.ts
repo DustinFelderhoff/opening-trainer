@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
+import type { DecodedPuzzlePack } from "./codec";
 import {
   activePuzzleFilterCount,
+  plannedSetCapacity,
   PUZZLE_FOCUS_CHIPS,
   PUZZLE_FOCUS_FILTERS,
   puzzleFocusLabel,
   puzzleRowLabels,
+  todaySetTarget,
 } from "./puzzleContent";
 
 describe("puzzle filters and row labels", () => {
@@ -44,5 +47,84 @@ describe("puzzle filters and row labels", () => {
       visible: "Solve puzzle 899, Middlegame tactics",
       accessible: "Solve puzzle 899, Middlegame tactics",
     });
+  });
+});
+
+describe("today set targets", () => {
+  it("uses the planned label when the visible filters match the plan", () => {
+    expect(
+      todaySetTarget({
+        band: "1000-1199",
+        focus: "all",
+        plannedBand: "1000-1199",
+        plannedFocus: "all",
+      }),
+    ).toEqual({
+      differs: false,
+      band: "1000-1199",
+      focus: "all",
+      buttonLabel: "Start puzzle set",
+    });
+  });
+
+  it("starts from the visible filters and changes the label when they differ", () => {
+    expect(
+      todaySetTarget({
+        band: "1000-1199",
+        focus: "hanging_piece",
+        plannedBand: "800-999",
+        plannedFocus: "all",
+      }),
+    ).toEqual({
+      differs: true,
+      band: "1000-1199",
+      focus: "hanging_piece",
+      buttonLabel: "Start set from these filters",
+    });
+  });
+
+  it("caps the set capacity at five and subtracts the POTD from its pool", () => {
+    const pack = {
+      puzzles: [],
+      manifest: [
+        {
+          key: "k",
+          base: "london",
+          band: "800-999",
+          count: 3,
+          rawBytes: 0,
+          ratings: [800, 999],
+          motifs: {},
+        },
+      ],
+    } as unknown as DecodedPuzzlePack;
+    expect(
+      plannedSetCapacity(pack, "800-999", "london", {
+        band: "800-999",
+        focus: "london",
+      }),
+    ).toBe(2);
+    expect(
+      plannedSetCapacity(
+        {
+          ...pack,
+          manifest: [{ ...pack.manifest![0], count: 12 }],
+        } as DecodedPuzzlePack,
+        "800-999",
+        "london",
+      ),
+    ).toBe(5);
+    expect(
+      plannedSetCapacity(pack, "800-999", "london", {
+        band: "800-999",
+        focus: "london",
+      }),
+    ).toBe(2);
+    expect(
+      plannedSetCapacity(pack, "800-999", "caro-kann", {
+        band: "800-999",
+        focus: "london",
+      }),
+    ).toBe(0);
   });
 });

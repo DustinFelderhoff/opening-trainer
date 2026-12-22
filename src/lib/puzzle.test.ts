@@ -7,6 +7,7 @@ import {
   getPuzzleExpectedHint,
   isFirstTryPuzzle,
   puzzleAttemptCount,
+  puzzlePanelState,
   puzzleSolverColor,
   retryPuzzleMove,
   revealPuzzleSolution,
@@ -120,5 +121,36 @@ describe("puzzle solver", () => {
     const afterWrong = revealPuzzleSolution(LINE, wrong.state);
     expect(afterWrong.failedNow).toBe(false);
     expect(afterWrong.state.revealed).toBe(true);
+  });
+});
+
+describe("puzzlePanelState Retry recovery", () => {
+  it("shows Retry while the local failure is visible", () => {
+    expect(puzzlePanelState({ showFailure: true, terminal: false })).toEqual({
+      activeFailed: true,
+      showRetry: true,
+      showHint: false,
+    });
+  });
+
+  it("returns to the neutral box after Retry while grading stays failed", () => {
+    const state = attemptPuzzleMove(LINE, createPuzzleState(LINE), "d2", "d4").state;
+    expect(state.failed).toBe(true);
+    const afterRetry = retryPuzzleMove(state);
+    expect(afterRetry.failed).toBe(true);
+    expect(puzzlePanelState({ showFailure: false, terminal: false })).toEqual({
+      activeFailed: false,
+      showRetry: false,
+      showHint: true,
+    });
+    expect(afterRetry.message).toBe("Your turn — play the best move.");
+  });
+
+  it("never shows the failed panel once terminal", () => {
+    expect(puzzlePanelState({ showFailure: true, terminal: true })).toEqual({
+      activeFailed: false,
+      showRetry: false,
+      showHint: true,
+    });
   });
 });

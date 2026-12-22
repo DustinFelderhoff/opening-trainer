@@ -13,6 +13,7 @@ import {
   puzzleFocusLabel,
   puzzleRowLabels,
   selectPuzzleOfDayRecord,
+  todaySetTarget,
   type PuzzleFocusFilter,
 } from "../lib/puzzleContent";
 import {
@@ -27,7 +28,17 @@ import type { BandId, ProgressData } from "../lib/types";
 import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "../lib/puzzle";
 import { OpeningCardPlayer } from "./OpeningCardPlayer";
 import { PuzzlePlayer } from "./PuzzlePlayer";
-import { Eyebrow, ScreenHeader } from "../components/ui";
+import {
+  Alert,
+  Button,
+  Eyebrow,
+  IconButton,
+  ScreenHeader,
+} from "../components/ui";
+import { CloseIcon } from "../components/Icons";
+import type { LastSetSummary, ShowLineContext } from "../components/todayModel";
+
+export type PuzzleMode = "puzzles" | "my-games";
 
 interface PuzzlesScreenProps {
   progress: ProgressData;
@@ -47,25 +58,27 @@ interface PuzzlesScreenProps {
     passed: boolean,
     fromToday: boolean,
   ) => void;
-  onShowLine: (lineId: string) => void;
+  onShowLine: (lineId: string, context?: ShowLineContext) => void;
+  mode: PuzzleMode;
+  onModeChange: (mode: PuzzleMode) => void;
+  setOrigin: "today" | "puzzles";
+  onSetOriginChange: (origin: "today" | "puzzles") => void;
+  onSetFinished: (summary: LastSetSummary) => void;
   autoStartSet?: boolean;
   onAutoStartHandled?: () => void;
+  revealCardId?: string | null;
+  onRevealHandled?: () => void;
 }
 
 interface SequenceState {
   puzzles: PuzzleRecord[];
   index: number;
   solvedFirstTry: number;
+  attempted: number;
+  origin: "today" | "puzzles";
   isPotd?: boolean;
   potdDate?: string;
 }
-
-interface SetSummary {
-  total: number;
-  solvedFirstTry: number;
-}
-
-type PuzzleMode = "puzzles" | "my-games";
 
 const PUZZLE_MODES: ReadonlyArray<{ id: PuzzleMode; label: string }> = [
   { id: "puzzles", label: "Puzzles" },
@@ -74,6 +87,8 @@ const PUZZLE_MODES: ReadonlyArray<{ id: PuzzleMode; label: string }> = [
 
 const FIRST_PAGE_ROWS = 10;
 const PAGE_STEP_ROWS = 20;
+const ROW_BUTTON_CLASS =
+  "flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-paper-deep bg-card px-4 py-2 text-left text-sm transition-colors hover:bg-paper";
 
 export function PuzzlesScreen({
   progress,
@@ -84,11 +99,17 @@ export function PuzzlesScreen({
   coachPack = null,
   onOpeningCardAttempt,
   onShowLine,
+  mode,
+  onModeChange,
+  setOrigin,
+  onSetOriginChange,
+  onSetFinished,
   autoStartSet = false,
   onAutoStartHandled,
+  revealCardId = null,
+  onRevealHandled,
 }: PuzzlesScreenProps) {
   const rewards = progress.rewards ?? emptyRewards();
-  const [mode, setMode] = useState<PuzzleMode>("puzzles");
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [personalCardId, setPersonalCardId] = useState<string | null>(null);
   const [openingCardId, setOpeningCardId] = useState<string | null>(null);
@@ -105,13 +126,21 @@ export function PuzzlesScreen({
   const [retryNonce, setRetryNonce] = useState(0);
   const [visibleCount, setVisibleCount] = useState(FIRST_PAGE_ROWS);
   const [sequence, setSequence] = useState<SequenceState | null>(null);
-  const [summary, setSummary] = useState<SetSummary | null>(null);
+  const [summary, setSummary] = useState<LastSetSummary | null>(null);
   const [startingSet, setStartingSet] = useState(false);
   const [setError, setSetError] = useState<string | null>(null);
   const autoStartedRef = useRef(false);
   const plannedBand = plannedPuzzleBand(progress.profile, rewards);
   const plannedFocusValue = plannedFocus(rewards);
-  const plannedStats = puzzleBandStats(rewards, plannedBand);
+  const todayTarget = todaySetTarget({
+    band,
+    focus,
+    plannedBand,
+    plannedFocus: plannedFocusValue,
+  });
+  const targetStats = puzzleBandStats(rewards, todayTarget.band, {
+    excludeSources: ["potd"],
+  });
 
   useEffect(() => {
     if (!corePack) return;
@@ -150,26 +179,36 @@ export function PuzzlesScreen({
       puzzles: [puzzle],
       index: 0,
       solvedFirstTry: 0,
+      attempted: 0,
+      origin: "puzzles",
       isPotd,
       potdDate: isPotd ? todayISO() : undefined,
     });
   };
 
-  const startPlannedSet = async () => {
+  const startSet = async (
+    targetBand: BandId,
+    targetFocus: PuzzleFocusFilter,
+    origin: "today" | "puzzles" = "puzzles",
+  ) => {
     if (!corePack) return;
     setStartingSet(true);
     setSetError(null);
     setSummary(null);
     try {
-      const plannedBand = plannedPuzzleBand(progress.profile, rewards);
-      const planned = plannedFocus(rewards);
-      const loaded = await loadPuzzlesForFilter(corePack, plannedBand, planned);
+      const loaded = await loadPuzzlesForFilter(corePack, targetBand, targetFocus);
       const potd = selectPuzzleOfDayRecord(corePack, todayISO());
+      const pickFocus =
+        targetFocus === "london" ||
+        targetFocus === "caro-kann" ||
+        targetFocus === "middlegame-tactics"
+          ? targetFocus
+          : "all";
       const picked = pickPuzzleSet(
         loaded,
         rewards,
-        plannedBand,
-        plannedFocusValue,
+        targetBand,
+        pickFocus,
         5,
         [potd.id],
       );
@@ -177,10 +216,17 @@ export function PuzzlesScreen({
         setSetError("No puzzles are available in this band and focus yet.");
         return;
       }
-      setMode("puzzles");
-      setBand(plannedBand);
-      setFocus(planned);
-      setSequence({ puzzles: picked, index: 0, solvedFirstTry: 0 });
+      onModeChange("puzzles");
+      setBand(targetBand);
+      setFocus(targetFocus);
+      onSetOriginChange(origin);
+      setSequence({
+        puzzles: picked,
+        index: 0,
+        solvedFirstTry: 0,
+        attempted: 0,
+        origin,
+      });
     } catch (error) {
       setSetError(
         error instanceof Error && error.message
@@ -196,9 +242,30 @@ export function PuzzlesScreen({
     if (!autoStartSet || !corePack || autoStartedRef.current) return;
     autoStartedRef.current = true;
     onAutoStartHandled?.();
-    void startPlannedSet();
+    void startSet(plannedBand, plannedFocusValue, setOrigin);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoStartSet, corePack]);
+
+  useEffect(() => {
+    if (!revealCardId || mode !== "my-games") return;
+    const node = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-opening-card-id]"),
+    ).find((element) => element.dataset.openingCardId === revealCardId);
+    node?.scrollIntoView({ block: "center" });
+    onRevealHandled?.();
+  }, [revealCardId, mode, onRevealHandled]);
+
+  const finishSet = (current: SequenceState, endedEarly: boolean) => {
+    const finished: LastSetSummary = {
+      total: current.puzzles.length,
+      solvedFirstTry: current.solvedFirstTry,
+      attempted: Math.min(current.puzzles.length, current.attempted),
+      endedEarly,
+    };
+    onSetFinished(finished);
+    setSummary(current.origin === "today" ? null : finished);
+    setSequence(null);
+  };
 
   const handleNext = () => {
     if (!sequence) return;
@@ -206,17 +273,24 @@ export function PuzzlesScreen({
       setSequence({ ...sequence, index: sequence.index + 1 });
       return;
     }
-    setSummary({
-      total: sequence.puzzles.length,
-      solvedFirstTry: sequence.solvedFirstTry,
-    });
-    setSequence(null);
+    finishSet(sequence, false);
+  };
+
+  const endSequence = () => {
+    if (!sequence) return;
+    if (sequence.puzzles.length > 1) finishSet(sequence, true);
+    else setSequence(null);
   };
 
   const handleSolved = (firstTry: boolean) => {
-    if (!firstTry) return;
     setSequence((current) =>
-      current ? { ...current, solvedFirstTry: current.solvedFirstTry + 1 } : current,
+      current
+        ? {
+            ...current,
+            solvedFirstTry: current.solvedFirstTry + (firstTry ? 1 : 0),
+            attempted: current.attempted + 1,
+          }
+        : current,
     );
   };
 
@@ -233,8 +307,6 @@ export function PuzzlesScreen({
     ? openingCards.find((card) => card.id === openingCardId)
     : undefined;
   const today = todayISO();
-  const plannedFocusLabel =
-    plannedFocusValue === "all" ? "All" : puzzleFocusLabel(plannedFocusValue);
 
   if (activePersonal) {
     return (
@@ -256,7 +328,12 @@ export function PuzzlesScreen({
         card={activeOpeningCard}
         fromToday={false}
         onAttempt={onOpeningCardAttempt}
-        onShowLine={onShowLine}
+        onShowLine={(lineId) =>
+          onShowLine(lineId, {
+            returnTo: "puzzles",
+            cardId: activeOpeningCard.id,
+          })
+        }
         onExit={() => setOpeningCardId(null)}
         exitLabel="Back to puzzles"
       />
@@ -273,7 +350,7 @@ export function PuzzlesScreen({
         isPotd={sequence.isPotd}
         potdDate={sequence.potdDate}
         onRecordAttempt={onPuzzleAttempt}
-        onExit={() => setSequence(null)}
+        onExit={endSequence}
         exitLabel={sequence.puzzles.length > 1 ? "End set" : "Back to puzzles"}
         onSolved={handleSolved}
         onNext={sequence.puzzles.length > 1 ? handleNext : undefined}
@@ -310,7 +387,7 @@ export function PuzzlesScreen({
                 role="radio"
                 aria-checked={selected}
                 tabIndex={selected ? 0 : -1}
-                onClick={() => setMode(item.id)}
+                onClick={() => onModeChange(item.id)}
                 onKeyDown={(event) => {
                   const step =
                     event.key === "ArrowRight" || event.key === "ArrowDown"
@@ -323,7 +400,7 @@ export function PuzzlesScreen({
                   const nextIndex =
                     (index + step + PUZZLE_MODES.length) % PUZZLE_MODES.length;
                   const next = PUZZLE_MODES[nextIndex];
-                  setMode(next.id);
+                  onModeChange(next.id);
                   const group = event.currentTarget.parentElement;
                   const radios = group
                     ? Array.from(
@@ -344,38 +421,40 @@ export function PuzzlesScreen({
       </section>
 
       {summary && (
-        <section
-          role="status"
-          aria-live="polite"
-          className="rounded-3xl border border-sage-deep bg-sage/70 p-4 text-sm font-semibold text-pine"
+        <Alert
+          tone={summary.endedEarly ? "info" : "success"}
+          action={
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => void startSet(band, focus, "puzzles")}
+              >
+                Start another set
+              </Button>
+              <IconButton
+                aria-label="Dismiss summary"
+                onClick={() => setSummary(null)}
+              >
+                <CloseIcon className="h-5 w-5" aria-hidden="true" />
+              </IconButton>
+            </>
+          }
         >
-          Puzzle set complete — solved first try: {summary.solvedFirstTry}/
-          {summary.total}.
-        </section>
+          {summary.endedEarly
+            ? `Set ended early — ${summary.attempted} of ${summary.total} attempted, ${summary.solvedFirstTry} first try`
+            : `Puzzle set complete — solved first try: ${summary.solvedFirstTry}/${summary.total}.`}
+        </Alert>
       )}
-      {setError && (
-        <p
-          role="alert"
-          className="rounded-2xl border border-brick/20 bg-brick-soft p-4 text-sm text-brick"
-        >
-          {setError}
-        </p>
-      )}
+      {setError && <Alert tone="danger">{setError}</Alert>}
 
       {coreError && (
-        <section
-          role="alert"
-          className="rounded-2xl border border-brick/20 bg-brick-soft p-4 text-sm text-brick"
-        >
+        <Alert tone="danger">
           <p>{coreError}</p>
-          <button
-            type="button"
-            onClick={onRetryCore}
-            className="mt-2 min-h-11 rounded-xl border border-brick/30 bg-card px-4 text-sm font-semibold text-ink"
-          >
+          <Button variant="secondary" size="sm" className="mt-2" onClick={onRetryCore}>
             Retry
-          </button>
-        </section>
+          </Button>
+        </Alert>
       )}
 
       {!corePack && !coreError && (
@@ -397,22 +476,29 @@ export function PuzzlesScreen({
               Today&apos;s set
             </h2>
             <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-              Band <strong className="font-semibold text-ink">{plannedBand}</strong> ·
-              Focus <strong className="font-semibold text-ink">{plannedFocusLabel}</strong>{" "}
-              · {plannedStats.firstTrySolved}/{plannedStats.attempted} first try
+              Band <strong className="font-semibold text-ink">{todayTarget.band}</strong> ·
+              Focus{" "}
+              <strong className="font-semibold text-ink">
+                {puzzleFocusLabel(todayTarget.focus)}
+              </strong>{" "}
+              · {targetStats.firstTrySolved}/{targetStats.attempted} first try
             </p>
             <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-              Up to 5 unattempted puzzles in your planned band, excluding the puzzle of the
-              day.
+              Up to 5 unattempted puzzles in{" "}
+              {todayTarget.differs ? "these filters" : "your planned band"}, excluding
+              the puzzle of the day.
             </p>
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              block
+              className="mt-3"
               disabled={!corePack || startingSet}
-              onClick={() => void startPlannedSet()}
-              className="mt-3 min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white transition-colors hover:bg-pine-light disabled:opacity-50"
+              onClick={() =>
+                void startSet(todayTarget.band, todayTarget.focus, "puzzles")
+              }
             >
-              {startingSet ? "Loading puzzle set…" : "Start puzzle set"}
-            </button>
+              {startingSet ? "Loading puzzle set…" : todayTarget.buttonLabel}
+            </Button>
           </section>
 
           {corePack && (
@@ -431,15 +517,16 @@ export function PuzzlesScreen({
                     </span>
                   )}
                 </div>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="shrink-0"
                   aria-expanded={filtersOpen}
                   aria-controls="puzzle-filters"
                   onClick={() => setFiltersOpen((open) => !open)}
-                  className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink transition-colors hover:bg-paper"
                 >
                   Filters ({activePuzzleFilterCount(focus)})
-                </button>
+                </Button>
               </div>
 
               <div
@@ -526,22 +613,22 @@ export function PuzzlesScreen({
                     other already-cached areas remain available.
                   </p>
                   <div className="mt-2 flex flex-wrap gap-2">
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       onClick={() => setRetryNonce((n) => n + 1)}
-                      className="min-h-11 rounded-xl border border-brick/30 bg-card px-4 text-sm font-semibold text-ink"
                     >
                       Retry
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
                       onClick={() =>
                         startPuzzle(selectPuzzleOfDayRecord(corePack, todayISO()), true)
                       }
-                      className="min-h-11 rounded-xl border border-brick/30 bg-card px-4 text-sm font-semibold text-ink"
                     >
                       Play puzzle of the day
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -562,7 +649,7 @@ export function PuzzlesScreen({
                             type="button"
                             onClick={() => startPuzzle(puzzle)}
                             aria-label={labels.accessible}
-                            className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-paper-deep bg-card px-4 py-2 text-left text-sm transition-colors hover:bg-paper"
+                            className={ROW_BUTTON_CLASS}
                           >
                             <span className="min-w-0 flex-1 font-semibold leading-snug text-ink">
                               {labels.visible}
@@ -576,13 +663,15 @@ export function PuzzlesScreen({
                     })}
                   </ul>
                   {puzzles.length > visibleCount && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      block
+                      className="mt-3"
                       onClick={() => setVisibleCount((n) => n + PAGE_STEP_ROWS)}
-                      className="mt-3 min-h-11 w-full rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink"
                     >
                       Show more puzzles
-                    </button>
+                    </Button>
                   )}
                 </>
               )}
@@ -618,7 +707,7 @@ export function PuzzlesScreen({
                         type="button"
                         onClick={() => setPersonalCardId(record.id)}
                         aria-label={`Start ${puzzle.title}`}
-                        className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-paper-deep bg-card px-4 py-2 text-left text-sm transition-colors hover:bg-paper"
+                        className={ROW_BUTTON_CLASS}
                       >
                         <span className="min-w-0 flex-1">
                           <span className="block font-semibold text-ink">
@@ -651,8 +740,9 @@ export function PuzzlesScreen({
                       <button
                         type="button"
                         onClick={() => setOpeningCardId(cardDef.id)}
+                        data-opening-card-id={cardDef.id}
                         aria-label={`Start ${cardDef.title}`}
-                        className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-paper-deep bg-card px-4 py-2 text-left text-sm transition-colors hover:bg-paper"
+                        className={ROW_BUTTON_CLASS}
                       >
                         <span className="min-w-0 flex-1">
                           <span className="block font-semibold text-ink">

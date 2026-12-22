@@ -38,3 +38,14 @@ export function workerFailedMessage(): string {
 export function cancelledMessage(): string {
   return "Analysis cancelled. Nothing was changed.";
 }
+
+/** Maps a fetch failure code to the user-facing message; offline only when truly offline. */
+export function fetchErrorOutcome(
+  code: string,
+  onLine: boolean,
+): { code: "offline" | "fetch"; message: string } {
+  if (code === "offline" || (code === "network" && !onLine)) {
+    return { code: "offline", message: offlineMessage() };
+  }
+  return { code: "fetch", message: fetchFailedMessage() };
+}

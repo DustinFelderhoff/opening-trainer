@@ -12,6 +12,7 @@ import {
   pickPuzzleSet,
   plannedFocus,
   plannedPuzzleBand,
+  puzzleBandStats,
   puzzleBandXp,
   readRewards,
   recordCheckpointAttempt,
@@ -754,5 +755,58 @@ describe("levels and starting band", () => {
         tacticsLow: null,
       }),
     ).toBe("1600-1800");
+  });
+});
+
+describe("puzzleBandStats POTD exclusion", () => {
+  it("excludes POTD log entries from set counters when asked", () => {
+    const rewards = {
+      ...emptyRewards(),
+      puzzleLog: {
+        "p1": {
+          date: "2026-12-19",
+          source: "lichess-puzzle-db" as const,
+          rating: 900,
+          band: "800-999" as const,
+          focus: "london" as const,
+          solved: true,
+          firstTrySolved: true,
+          attempts: 1,
+          xpAwarded: 6,
+        },
+        "potd-1": {
+          date: "2026-12-19",
+          source: "lichess-puzzle-db" as const,
+          rating: 900,
+          band: "800-999" as const,
+          focus: "london" as const,
+          solved: true,
+          firstTrySolved: true,
+          attempts: 1,
+          xpAwarded: 6,
+        },
+      },
+      potdLog: {
+        "2026-12-19": {
+          puzzleId: "potd-1",
+          source: "lichess-puzzle-db" as const,
+          sourceId: "potd-1",
+          band: "800-999" as const,
+          solved: true,
+          firstTrySolved: true,
+          attempts: 1,
+          xpAwarded: 6,
+        },
+      },
+    };
+    expect(puzzleBandStats(rewards, "800-999")).toEqual({
+      attempted: 2,
+      firstTrySolved: 2,
+    });
+    expect(
+      puzzleBandStats(rewards, "800-999", { excludeSources: ["potd"] }),
+    ).toEqual({ attempted: 1, firstTrySolved: 1 });
+    expect(puzzleBandStats(rewards, "1000-1199", { excludeSources: ["potd"] }))
+      .toEqual({ attempted: 0, firstTrySolved: 0 });
   });
 });

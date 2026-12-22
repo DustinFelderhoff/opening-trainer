@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   focusFlowLabel,
+  formatSessionSummary,
   fromGamesSummary,
   gamesSummaryLine,
+  learnBackLabel,
   moreSummary,
   pickPrimaryAction,
+  sessionDoneLine,
   upNextStatusLine,
 } from "./todayModel";
 
@@ -183,5 +186,77 @@ describe("moreSummary", () => {
         hasPlanNotes: false,
       }),
     ).toBe("Repertoire");
+  });
+});
+
+describe("session and set summaries", () => {
+  it("formats finished and ended-early review sessions", () => {
+    expect(
+      formatSessionSummary({
+        total: 2,
+        passed: 1,
+        failed: 0,
+        processed: 1,
+        endedEarly: true,
+        xp: 15,
+      }),
+    ).toBe("Last session: 1 passed, 0 to revisit (ended after 1 of 2) · +15 XP");
+    expect(
+      formatSessionSummary({
+        total: 2,
+        passed: 1,
+        failed: 1,
+        processed: 2,
+        endedEarly: false,
+        xp: 15,
+      }),
+    ).toBe("Last session: 1 passed, 1 to revisit (2 lines) · +15 XP");
+    expect(
+      formatSessionSummary({
+        total: 1,
+        passed: 1,
+        failed: 0,
+        processed: 1,
+        endedEarly: false,
+        xp: 0,
+      }),
+    ).toBe("Last session: 1 passed, 0 to revisit (1 line)");
+  });
+
+  it("formats from-your-games session done lines", () => {
+    expect(sessionDoneLine("puzzle", 2, 2, 26)).toBe(
+      "2 of 2 due personal puzzles solved · +26 XP",
+    );
+    expect(sessionDoneLine("card", 1, 1, 15)).toBe(
+      "1 of 1 due opening cards done · +15 XP",
+    );
+    expect(sessionDoneLine("card", 1, 1, 0)).toBe(
+      "1 of 1 due opening cards done · +0 XP",
+    );
+  });
+
+  it("maps learn return destinations to back labels", () => {
+    expect(learnBackLabel("today")).toBe("Back to Today");
+    expect(learnBackLabel("puzzles")).toBe("Back to puzzles");
+    expect(learnBackLabel("path")).toBe("Back to path");
+    expect(learnBackLabel("openings")).toBe("Openings");
+  });
+
+  it("prefers focus flow over review on a fresh profile and review once cards exist", () => {
+    const fresh = pickPrimaryAction({
+      queueLength: 5,
+      hasFocusFlow: true,
+      hasFocusSummary: false,
+      hasCards: false,
+    });
+    expect(fresh).toEqual({ kind: "focus", label: "Start focus flow" });
+    expect(
+      pickPrimaryAction({
+        queueLength: 5,
+        hasFocusFlow: true,
+        hasFocusSummary: false,
+        hasCards: true,
+      }).kind,
+    ).toBe("review");
   });
 });

@@ -22,6 +22,7 @@ import {
   CoachCancelledError,
   CoachRunError,
   cancelledMessage,
+  fetchErrorOutcome,
   fetchFailedMessage,
   noGamesMessage,
   offlineMessage,
@@ -96,7 +97,10 @@ export async function runCoachAnalysis(options) {
       }
       if (error instanceof CoachFetchError) {
         if (error.code === "offline" || error.code === "network") {
-          throw new CoachRunError("offline", offlineMessage());
+          const onLine =
+            typeof navigator === "undefined" || navigator.onLine !== false;
+          const outcome = fetchErrorOutcome(error.code, onLine);
+          throw new CoachRunError(outcome.code, outcome.message);
         }
         if (error.code === "404") {
           throw new CoachRunError("404", unknownUserMessage(username));

@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChessBoard,
   type AttemptOutcome,
   type BoardArrow,
   type BoardMarker,
 } from "../components/ChessBoard";
-import { Eyebrow, PlayerHeader } from "../components/ui";
+import { Button, Eyebrow, PlayerHeader } from "../components/ui";
 import type { PuzzleRecord } from "../lib/codec";
 import type { CoachPuzzle } from "../lib/coachPack";
 import {
@@ -15,6 +15,7 @@ import {
   getPuzzleExpectedHint,
   isFirstTryPuzzle,
   puzzleAttemptCount,
+  puzzlePanelState,
   puzzleSolverColor,
   retryPuzzleMove,
   revealPuzzleSolution,
@@ -42,6 +43,7 @@ export interface PuzzlePlayerProps {
   onSolved?: (firstTry: boolean) => void;
   onNext?: () => void;
   nextLabel?: string;
+  sessionDone?: ReactNode;
   sessionInfo?: { index: number; total: number } | null;
 }
 
@@ -77,6 +79,7 @@ export function PuzzlePlayer({
   onSolved,
   onNext,
   nextLabel = "Next puzzle",
+  sessionDone,
   sessionInfo = null,
 }: PuzzlePlayerProps) {
   const [player, setPlayer] = useState<PuzzlePlayerState>(() =>
@@ -85,6 +88,7 @@ export function PuzzlePlayer({
   const playerRef = useRef(player);
   const [feedback, setFeedback] = useState(player.message);
   const [hintVisible, setHintVisible] = useState(false);
+  const [showFailure, setShowFailure] = useState(false);
   const [result, setResult] = useState<PuzzleResultView | null>(null);
 
   useEffect(() => {
@@ -93,6 +97,7 @@ export function PuzzlePlayer({
     setPlayer(fresh);
     setFeedback(fresh.message);
     setHintVisible(false);
+    setShowFailure(false);
     setResult(null);
   }, [puzzle.id, puzzle.fen]);
 
@@ -133,6 +138,7 @@ export function PuzzlePlayer({
     if (attempt.outcome === "wrong") {
       updatePlayer(attempt.state);
       setHintVisible(true);
+      setShowFailure(true);
       setFeedback(attempt.message);
       if (attempt.failedNow) {
         recordFailure(attempt.state, false, true);
@@ -204,6 +210,7 @@ export function PuzzlePlayer({
     const next = retryPuzzleMove(playerRef.current);
     updatePlayer(next);
     setHintVisible(false);
+    setShowFailure(false);
     setFeedback(next.message);
   };
 
@@ -215,7 +222,8 @@ export function PuzzlePlayer({
 
   const solverColor = puzzleSolverColor(puzzle.fen);
   const terminal = Boolean(result);
-  const activeFailed = player.failed && !terminal;
+  const panelState = puzzlePanelState({ showFailure, terminal });
+  const activeFailed = panelState.activeFailed;
   const hint = hintVisible ? getPuzzleExpectedHint(puzzle, player) : null;
   const markers: BoardMarker[] = hint
     ? [
@@ -352,23 +360,20 @@ export function PuzzlePlayer({
                 </p>
               )}
             </div>
+            {sessionDone && (
+              <p className="mt-2 text-sm font-semibold leading-snug text-ink-soft">
+                {sessionDone}
+              </p>
+            )}
             <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {onNext && (
-                <button
-                  type="button"
-                  onClick={onNext}
-                  className="min-h-12 rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
-                >
+                <Button variant="primary" onClick={onNext}>
                   {nextLabel}
-                </button>
+                </Button>
               )}
-              <button
-                type="button"
-                onClick={onExit}
-                className="min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper"
-              >
+              <Button variant="secondary" onClick={onExit}>
                 {exitLabel}
-              </button>
+              </Button>
             </div>
           </section>
         ) : (
@@ -406,32 +411,22 @@ export function PuzzlePlayer({
 
             <div className="grid grid-cols-2 gap-2">
               {!activeFailed && (
-                <button
-                  type="button"
-                  onClick={handleHint}
-                  className="min-h-12 rounded-2xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
-                >
+                <Button variant="secondary" onClick={handleHint}>
                   Show hint
-                </button>
+                </Button>
               )}
               {activeFailed && (
-                <button
-                  type="button"
-                  onClick={handleRetry}
-                  className="min-h-12 rounded-2xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
-                >
+                <Button variant="secondary" onClick={handleRetry}>
                   Retry
-                </button>
+                </Button>
               )}
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                className={activeFailed ? undefined : "col-start-2"}
                 onClick={handleReveal}
-                className={`min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper ${
-                  activeFailed ? "" : "col-start-2"
-                }`}
               >
                 Show solution
-              </button>
+              </Button>
             </div>
 
             <p className="text-center text-sm leading-snug text-ink-soft">

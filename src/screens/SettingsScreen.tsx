@@ -12,6 +12,8 @@ import {
 } from "../lib/coachPack";
 import { ensurePersisted, type PersistenceInfo } from "../lib/persist";
 import { normalizeChesscomUsername } from "../lib/profile";
+import { cancelledMessage } from "../lib/coachErrors";
+import { plural } from "../lib/progress";
 import {
   BADGE_DEFINITIONS,
   emptyRewards,
@@ -21,7 +23,13 @@ import {
 import { todayISO } from "../lib/srs";
 import { activeStreak, emptyStreakMeta } from "../lib/streak";
 import type { ProgressData } from "../lib/types";
-import { Eyebrow, ProgressBar, ScreenHeader } from "../components/ui";
+import {
+  Alert,
+  Button,
+  Eyebrow,
+  ProgressBar,
+  ScreenHeader,
+} from "../components/ui";
 
 export interface CoachRunViewLike {
   running: boolean;
@@ -44,6 +52,23 @@ interface SettingsScreenProps {
   onReplaceProgress: (data: ProgressData) => Promise<void>;
   onResetProgress: () => Promise<void>;
   onSaveUsername: (username: string | null) => Promise<void>;
+  onOpenToday?: () => void;
+  onOpenCrush?: () => void;
+}
+
+const ABOUT_LINK_CLASS =
+  "inline-flex min-h-11 items-center text-[15px] font-semibold text-pine underline decoration-sage-deep underline-offset-2";
+
+function packCounts(pack: CoachPack): string {
+  return `${plural(pack.source.gamesAnalysed, "game", "games")}, ${plural(
+    pack.puzzles.length,
+    "puzzle",
+    "puzzles",
+  )}, ${plural(
+    pack.crushPuzzles?.length ?? 0,
+    "crush puzzle",
+    "crush puzzles",
+  )}, ${plural(pack.openingCards.length, "opening card", "opening cards")}`;
 }
 
 interface Notice {
@@ -63,8 +88,12 @@ export function SettingsScreen({
   onReplaceProgress,
   onResetProgress,
   onSaveUsername,
+  onOpenToday,
+  onOpenCrush,
 }: SettingsScreenProps) {
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [packNotice, setPackNotice] = useState<string | null>(null);
+  const [pendingPack, setPendingPack] = useState<CoachPack | null>(null);
   const noticeIdRef = useRef(0);
   const showNotice = (kind: Notice["kind"], text: string) => {
     noticeIdRef.current += 1;
@@ -75,7 +104,6 @@ export function SettingsScreen({
   const [busy, setBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const packInputRef = useRef<HTMLInputElement | null>(null);
-  const noticeRef = useRef<HTMLDivElement | null>(null);
   const [persistence, setPersistence] = useState<PersistenceInfo | null>(null);
   const [username, setUsername] = useState(progress.profile?.username ?? "");
   const [usernameError, setUsernameError] = useState<string | null>(null);
@@ -95,12 +123,6 @@ export function SettingsScreen({
     setUsername(progress.profile?.username ?? "");
   }, [progress.profile?.username]);
 
-  useEffect(() => {
-    if (notice && noticeRef.current) {
-      noticeRef.current.scrollIntoView({ block: "nearest" });
-    }
-  }, [notice]);
-
   const cardCount = Object.keys(progress.cards).length;
   const activeStreakDays = activeStreak(
     progress.streak,
@@ -109,6 +131,8 @@ export function SettingsScreen({
   );
   const currentSummary = progressSummary(progress);
   const importedSummary = pendingImport ? progressSummary(pendingImport) : null;
+  const effectiveUsername =
+    progress.profile?.username ?? normalizeChesscomUsername(coachPack?.username);
   const rewards = progress.rewards ?? emptyRewards();
   const level = levelProgress(rewards.xp);
   const nextLevelXp = xpForLevel(level.level + 1);
@@ -176,6 +200,18 @@ export function SettingsScreen({
     }
   };
 
+  const commitCoachPackImport = async (pack: CoachPack) => {
+    try {
+      await onImportCoachPack(pack);
+      setPackNotice(`Coach pack imported: ${packCounts(pack)}.`);
+    } catch {
+      showNotice(
+        "error",
+        "Import failed: could not save the coach pack on this device. Your progress was not changed.",
+      );
+    }
+  };
+
   const handleCoachPackFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const input = event.target;
     const file = input.files?.[0];
@@ -201,19 +237,12 @@ export function SettingsScreen({
       showNotice("error", decoded.message);
       return;
     }
-    const pack = decoded.pack;
-    try {
-      await onImportCoachPack(pack);
-      showNotice(
-        "ok",
-        `Coach pack imported: ${pack.source.gamesAnalysed} games, ${pack.puzzles.length} puzzles, ${pack.openingCards.length} opening cards.`,
-      );
-    } catch {
-      showNotice(
-        "error",
-        "Import failed: could not save the coach pack on this device. Your progress was not changed.",
-      );
+    setPackNotice(null);
+    if (coachPack) {
+      setPendingPack(decoded.pack);
+      return;
     }
+    await commitCoachPackImport(decoded.pack);
   };
 
   const handleExportCoachPack = () => {
@@ -265,12 +294,8 @@ export function SettingsScreen({
     }
     setBusy(true);
     try {
-      const summary = `Progress imported: ${Object.keys(pendingImport.cards).length} cards, ${
-        pendingImport.reviews.length
-      } reviews, ${pendingImport.streak.current}-day streak.`;
       await onReplaceProgress(pendingImport);
       setPendingImport(null);
-      showNotice("ok", summary);
     } catch {
       showNotice(
         "error",
@@ -286,7 +311,6 @@ export function SettingsScreen({
     try {
       await onResetProgress();
       setResetDialogOpen(false);
-      showNotice("ok", "Progress reset on this device.");
     } catch {
       showNotice(
         "error",
@@ -306,27 +330,18 @@ export function SettingsScreen({
       />
 
       {notice && (
-        <div
-          key={notice.id}
-          ref={noticeRef}
-          role={notice.kind === "error" ? "alert" : "status"}
-          aria-live={notice.kind === "error" ? "assertive" : "polite"}
-          aria-atomic="true"
-          className={`scroll-mb-28 rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
-            notice.kind === "ok"
-              ? "border-sage-deep bg-sage/70 text-pine"
-              : "border-brick/20 bg-brick-soft text-brick"
-          }`}
-        >
+        <Alert key={notice.id} tone={notice.kind === "ok" ? "success" : "danger"}>
           {notice.text}
-        </div>
+        </Alert>
       )}
 
       <section className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm">
         <h2 className="font-display text-xl font-semibold text-ink">Progress backup</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">
           Export a JSON file from one device and import it on another. The file is only
-          created or read on this device; nothing is uploaded.
+          created or read on this device; nothing is uploaded. Your personal coach pack
+          (games, puzzles, opening cards) is not in this file — export it with Export
+          coach pack in Personal coach.
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-2 min-[300px]:grid-cols-3">
@@ -365,22 +380,22 @@ export function SettingsScreen({
         </p>
 
         <div className="mt-4 space-y-2">
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            block
+            icon={<DownloadIcon className="h-5 w-5" />}
             onClick={handleExport}
-            className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-pine px-4 text-[15px] font-semibold text-white transition-colors hover:bg-pine-light"
           >
-            <DownloadIcon className="h-5 w-5" />
             Export progress
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant="secondary"
+            block
+            icon={<UploadIcon className="h-5 w-5" />}
             onClick={() => fileInputRef.current?.click()}
-            className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-paper-deep bg-paper px-4 text-[15px] font-semibold text-ink transition-colors hover:bg-paper-deep"
           >
-            <UploadIcon className="h-5 w-5" />
             Import progress JSON
-          </button>
+          </Button>
           <input
             ref={fileInputRef}
             type="file"
@@ -426,14 +441,13 @@ export function SettingsScreen({
               className="min-h-12 w-full rounded-2xl border border-paper-deep bg-paper px-4 text-[15px] text-ink focus:border-amber"
             />
           </label>
-          <button
-            type="button"
+          <Button
+            variant="primary"
             disabled={usernameBusy}
             onClick={() => void handleSaveUsername()}
-            className="min-h-12 rounded-2xl bg-pine px-5 text-sm font-semibold text-white transition-colors hover:bg-pine-light disabled:opacity-50"
           >
             {usernameBusy ? "Saving…" : "Save username"}
-          </button>
+          </Button>
         </div>
         {usernameError && (
           <p
@@ -462,51 +476,73 @@ export function SettingsScreen({
           Analyse your latest 50 public Chess.com games as White and latest 50 as Black (up
           to 100 games) on this device. Everything stays in this browser.
         </p>
-        <button
-          type="button"
-          disabled={coachRun.running || !progress.profile?.username}
+        <Button
+          variant="primary"
+          block
+          disabled={coachRun.running || !effectiveUsername}
           onClick={onAnalyseGames}
-          className="mt-4 min-h-14 w-full rounded-2xl bg-pine px-4 text-[15px] font-semibold text-white transition-colors hover:bg-pine-light disabled:opacity-50"
+          className="mt-4"
         >
           {coachRun.running ? "Analysing…" : "Analyse latest 50 White + 50 Black games"}
-        </button>
-        {!progress.profile?.username && (
+        </Button>
+        {!effectiveUsername && (
           <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
             Enter and save a Chess.com username above first.
           </p>
         )}
 
         {coachRun.running && (
-          <div
-            role="status"
-            aria-live="polite"
-            className="mt-3 rounded-2xl border border-paper-deep bg-paper p-4 text-sm leading-relaxed text-ink"
+          <Alert
+            tone="info"
+            className="mt-3"
+            action={
+              <Button variant="secondary" size="sm" onClick={onCancelAnalysis}>
+                Cancel
+              </Button>
+            }
           >
-            <p className="font-semibold">
+            <span className="font-semibold">
               {coachRun.text} ({Math.round(coachRun.percent)}%)
-            </p>
-            <button
-              type="button"
-              onClick={onCancelAnalysis}
-              className="mt-2 min-h-11 rounded-xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink"
-            >
-              Cancel
-            </button>
-          </div>
+            </span>
+          </Alert>
         )}
 
         {!coachRun.running && (coachRun.error || coachRun.result) && (
-          <p
-            role={coachRun.error ? "alert" : "status"}
-            aria-live={coachRun.error ? "assertive" : "polite"}
-            className={`mt-3 rounded-2xl border px-4 py-3 text-sm leading-relaxed ${
+          <Alert
+            tone={
               coachRun.error
-                ? "border-brick/20 bg-brick-soft text-brick"
-                : "border-sage-deep bg-sage/70 text-pine"
-            }`}
+                ? "danger"
+                : coachRun.result === cancelledMessage()
+                  ? "info"
+                  : "success"
+            }
+            className="mt-3"
           >
             {coachRun.error ?? coachRun.result}
-          </p>
+          </Alert>
+        )}
+
+        {packNotice && (
+          <Alert
+            tone="success"
+            className="mt-3"
+            action={
+              <>
+                {onOpenToday && (
+                  <Button variant="secondary" size="sm" onClick={onOpenToday}>
+                    See your games
+                  </Button>
+                )}
+                {onOpenCrush && (
+                  <Button variant="secondary" size="sm" onClick={onOpenCrush}>
+                    Practise crush
+                  </Button>
+                )}
+              </>
+            }
+          >
+            {packNotice}
+          </Alert>
         )}
 
         {coachPack && (
@@ -519,15 +555,15 @@ export function SettingsScreen({
         )}
 
         <div className="mt-4 space-y-2">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            block
             disabled={coachRun.running}
+            icon={<UploadIcon className="h-5 w-5" />}
             onClick={() => packInputRef.current?.click()}
-            className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-paper-deep bg-paper px-4 text-[15px] font-semibold text-ink transition-colors hover:bg-paper-deep disabled:opacity-50"
           >
-            <UploadIcon className="h-5 w-5" />
             Import coach pack
-          </button>
+          </Button>
           <input
             ref={packInputRef}
             type="file"
@@ -540,14 +576,14 @@ export function SettingsScreen({
             }}
           />
           {coachPack && (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              block
+              icon={<DownloadIcon className="h-5 w-5" />}
               onClick={handleExportCoachPack}
-              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl border border-paper-deep bg-paper px-4 text-[15px] font-semibold text-ink transition-colors hover:bg-paper-deep"
             >
-              <DownloadIcon className="h-5 w-5" />
               Export coach pack
-            </button>
+            </Button>
           )}
         </div>
       </section>
@@ -634,14 +670,15 @@ export function SettingsScreen({
           cards and saved plan) stored on this device. Export a backup first if you
           might want it back.
         </p>
-        <button
-          type="button"
+        <Button
+          variant="danger-outline"
+          block
+          icon={<TrashIcon className="h-5 w-5" />}
+          className="mt-4"
           onClick={() => setResetDialogOpen(true)}
-          className="mt-4 flex min-h-13 w-full items-center justify-center gap-2 rounded-2xl border border-brick/30 bg-brick-soft px-4 text-[15px] font-semibold text-brick transition-colors hover:bg-brick/10"
         >
-          <TrashIcon className="h-5 w-5" />
           Reset progress
-        </button>
+        </Button>
       </section>
 
       <section className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm">
@@ -659,7 +696,7 @@ export function SettingsScreen({
               href="https://github.com/lichess-org/chess-openings"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-11 items-center text-[15px] font-semibold text-pine underline decoration-sage-deep underline-offset-2"
+              className={ABOUT_LINK_CLASS}
             >
               lichess-org/chess-openings
             </a>
@@ -674,7 +711,7 @@ export function SettingsScreen({
               href="https://github.com/jhlywa/chess.js"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-11 items-center text-[15px] font-semibold text-pine underline decoration-sage-deep underline-offset-2"
+              className={ABOUT_LINK_CLASS}
             >
               chess.js
             </a>
@@ -686,7 +723,7 @@ export function SettingsScreen({
               href="https://github.com/shaack/cm-chessboard"
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-11 items-center text-[15px] font-semibold text-pine underline decoration-sage-deep underline-offset-2"
+              className={ABOUT_LINK_CLASS}
             >
               cm-chessboard
             </a>
@@ -732,15 +769,27 @@ export function SettingsScreen({
         title="Replace progress on this device?"
         body={
           pendingImport && importedSummary
-            ? `The selected file contains ${importedSummary.cards} cards and ${
-                importedSummary.reviews
-              } reviews (last activity ${
+            ? `The selected file contains ${plural(
+                importedSummary.cards,
+                "card",
+                "cards",
+              )} and ${plural(
+                importedSummary.reviews,
+                "review",
+                "reviews",
+              )} (last activity ${
                 importedSummary.lastActivity ?? "none"
-              }). Current progress has ${currentSummary.cards} cards and ${
-                currentSummary.reviews
-              } reviews (last activity ${
+              }). Current progress has ${plural(
+                currentSummary.cards,
+                "card",
+                "cards",
+              )} and ${plural(
+                currentSummary.reviews,
+                "review",
+                "reviews",
+              )} (last activity ${
                 currentSummary.lastActivity ?? "none"
-              }). Importing replaces the cards, review log, streak, rewards and introduction dates currently stored here.`
+              }). Importing replaces the cards, review log, streak, rewards, introduction dates and saved Chess.com username. Your personal coach pack is not in this file.`
             : ""
         }
         confirmLabel="Import progress"
@@ -756,9 +805,35 @@ export function SettingsScreen({
       />
 
       <ConfirmDialog
+        open={pendingPack !== null}
+        title="Replace your saved coach pack?"
+        body={
+          pendingPack && coachPack
+            ? `Your saved pack has ${packCounts(coachPack)}. The new file has ${packCounts(pendingPack)}. Replacing overwrites it; your progress is not changed.`
+            : ""
+        }
+        confirmLabel="Replace coach pack"
+        busy={busy}
+        onConfirm={() => {
+          if (!pendingPack) return;
+          const pack = pendingPack;
+          setBusy(true);
+          void commitCoachPackImport(pack).finally(() => {
+            setBusy(false);
+            setPendingPack(null);
+          });
+        }}
+        onCancel={() => {
+          if (!busy) {
+            setPendingPack(null);
+          }
+        }}
+      />
+
+      <ConfirmDialog
         open={resetDialogOpen}
         title="Reset all progress?"
-        body="This permanently deletes every card, review log entry, streak, reward, saved Chess.com username, personal analysis, saved coach pack and introduction date on this device. This also removes your saved Chess.com username and personal analysis. This cannot be undone."
+        body="This permanently deletes every card, review log entry, streak, reward, saved Chess.com username, personal analysis, saved coach pack and introduction date on this device. This cannot be undone."
         confirmLabel="Reset progress"
         tone="danger"
         busy={busy}

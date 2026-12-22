@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import { coachPackStatusLine, type CoachPack } from "../lib/coachPack";
+import { normalizeChesscomUsername } from "../lib/profile";
+import { Button } from "./ui";
 import { ChevronDownIcon } from "./Icons";
 import { gamesSummaryLine } from "./todayModel";
 
@@ -50,6 +52,8 @@ export function ChesscomGames({
   const games = coachPack?.games ?? [];
   const visibleGames = showAll ? games : games.slice(0, 5);
   const running = Boolean(coachRun?.running);
+  const effectiveUsername =
+    username ?? normalizeChesscomUsername(coachPack?.username);
   const anyReview = games.some((game) => Boolean(game.review));
   const reviewCount = games.filter((game) => Boolean(game.review)).length;
   const summary = gamesSummaryLine({
@@ -57,22 +61,18 @@ export function ChesscomGames({
     reviewCount,
     running,
     percent: coachRun?.percent ?? 0,
-    hasUsername: Boolean(username),
+    hasUsername: Boolean(effectiveUsername),
   });
-  const runError = !running && coachRun?.error ? coachRun.error : null;
-  // Surface an analysis that starts or fails while the list is collapsed.
+  // Surface an analysis that starts while the list is collapsed.
   useEffect(() => {
-    if (running || runError) {
+    if (running) {
       setExpanded(true);
     }
-  }, [running, runError]);
+  }, [running]);
   const bodyId = "chesscom-games-body";
 
   return (
-    <div role="group" aria-labelledby="chesscom-games-heading" className="space-y-2">
-      <h2 id="chesscom-games-heading" className="sr-only">
-        Your Chess.com games
-      </h2>
+    <div role="group" aria-label="Your Chess.com games" className="space-y-2">
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
@@ -100,27 +100,18 @@ export function ChesscomGames({
             {coachRun.text} ({Math.round(coachRun.percent)}%)
           </p>
           {onCancelAnalysis && (
-            <button
-              type="button"
-              onClick={onCancelAnalysis}
-              className="min-h-11 rounded-xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
-            >
+            <Button variant="secondary" size="sm" onClick={onCancelAnalysis}>
               Cancel
-            </button>
+            </Button>
           )}
         </div>
-      )}
-      {runError && (
-        <p role="alert" className="rounded-xl bg-brick-soft px-3 py-2 text-sm text-brick">
-          {runError}
-        </p>
       )}
       <div id={bodyId} hidden={!expanded} className="space-y-2">
         <p className="text-sm leading-relaxed text-ink-soft">
           Evaluations of your latest public Chess.com games, analysed on this device.
         </p>
 
-        {!username && (
+        {!effectiveUsername && (
           <p className="rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
             Save your Chess.com username in Settings to get your latest games.{" "}
             {onOpenSettings && (
@@ -135,24 +126,15 @@ export function ChesscomGames({
           </p>
         )}
 
-        {username && onAnalyseGames && (
+        {effectiveUsername && onAnalyseGames && (
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={running}
-              onClick={onAnalyseGames}
-              className="min-h-11 rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep disabled:opacity-50"
-            >
+            <Button variant="secondary" size="sm" disabled={running} onClick={onAnalyseGames}>
               {running ? "Analysing latest games…" : "Get latest games"}
-            </button>
+            </Button>
             {crushCount > 0 && onOpenCrush && (
-              <button
-                type="button"
-                onClick={onOpenCrush}
-                className="min-h-11 rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
-              >
+              <Button variant="secondary" size="sm" onClick={onOpenCrush}>
                 Practise crushing moves ({crushCount})
-              </button>
+              </Button>
             )}
           </div>
         )}
@@ -217,36 +199,37 @@ export function ChesscomGames({
                       </a>
                     </p>
                     {game.review && onReviewGame && (
-                      <button
-                        type="button"
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="mt-2"
                         onClick={() => onReviewGame(game.id)}
                         aria-label={`Review game vs ${game.opponent.username}`}
-                        className="mt-2 min-h-11 rounded-xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
                       >
                         Review
-                      </button>
+                      </Button>
                     )}
                   </li>
                 );
               })}
             </ul>
             {games.length > 5 && (
-              <button
-                type="button"
+              <Button
+                variant="secondary"
+                size="sm"
+                block
                 onClick={() => setShowAll((value) => !value)}
-                className="min-h-11 w-full rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
               >
                 {showAll ? "Show fewer games" : `Show all ${games.length} games`}
-              </button>
+              </Button>
             )}
           </>
-        ) : (
+        ) : effectiveUsername ? (
           <p className="rounded-xl bg-paper p-3 text-sm leading-relaxed text-ink-soft">
-            {username
-              ? "No games evaluated yet. Tap Get latest games to fetch and evaluate your latest 50 games as White and 50 as Black on Chess.com."
-              : "Your saved Chess.com username is needed before games can be fetched."}
+            No games evaluated yet. Tap Get latest games to fetch and evaluate your
+            latest 50 games as White and 50 as Black on Chess.com.
           </p>
-        )}
+        ) : null}
       </div>
     </div>
   );

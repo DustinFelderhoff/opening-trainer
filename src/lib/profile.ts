@@ -78,6 +78,17 @@ export function emptyProfile(): ProfileData {
   return { username: null, chesscom: null };
 }
 
+/** Sets the pack's username only when no username is saved and the pack one is valid. */
+export function mergeImportedUsername(
+  profile: ProfileData | null | undefined,
+  pack: { username?: unknown } | null | undefined,
+): ProfileData {
+  const base = profile ?? emptyProfile();
+  if (base.username) return base;
+  const username = normalizeChesscomUsername(pack?.username);
+  return username ? { ...base, username } : base;
+}
+
 /** Lenient sanitiser; recomputes the Chess.com starting band from its stats. */
 export function readProfile(value: unknown): ProfileData {
   if (!isRecord(value)) return emptyProfile();

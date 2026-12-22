@@ -38,6 +38,7 @@ const LESSON_TREES: Record<Color, LessonNode> = {
 interface LearnScreenProps {
   line: OpeningLine;
   guideTitle?: string;
+  backLabel?: string;
   onExit: () => void;
   onDrill: (lineId?: string) => void;
   onLearned: (lineId: string) => void;
@@ -80,6 +81,7 @@ function buildRows(moves: string[], userColor: Color): MoveRow[] {
 export function LearnScreen({
   line,
   guideTitle,
+  backLabel = "Openings",
   onExit,
   onDrill,
   onLearned,
@@ -203,7 +205,7 @@ export function LearnScreen({
     <div className="puzzle-player puzzle-player--learn">
       <PlayerHeader
         layout="compact"
-        back={{ label: "Openings", onClick: onExit }}
+        back={{ label: backLabel, onClick: onExit }}
         title={title}
         meta={
           <>

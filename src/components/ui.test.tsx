@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { MasteryBar } from "./MasteryBar";
 import {
+  Alert,
   BackButton,
   Button,
   Eyebrow,
@@ -254,5 +255,28 @@ describe("PlayerHeader", () => {
     expect(out).toContain("mt-2");
     expect(out).toContain("Your move 1 of 5");
     expect(out.match(/<h1/g)?.length).toBe(1);
+  });
+});
+
+describe("Alert", () => {
+  it("uses status for info/success and alert for danger/warning", () => {
+    expect(html(<Alert tone="success">Saved</Alert>)).toContain('role="status"');
+    expect(html(<Alert tone="info" title="Running">50%</Alert>)).toContain(
+      'role="status"',
+    );
+    expect(html(<Alert tone="danger">Failed</Alert>)).toContain('role="alert"');
+    expect(html(<Alert tone="warning">Careful</Alert>)).toContain(
+      'role="alert"',
+    );
+  });
+
+  it("renders actions inside the alert", () => {
+    const out = html(
+      <Alert tone="success" action={<Button size="sm">Open</Button>}>
+        Imported
+      </Alert>,
+    );
+    expect(out).toContain("Imported");
+    expect(out).toContain(">Open</button>");
   });
 });

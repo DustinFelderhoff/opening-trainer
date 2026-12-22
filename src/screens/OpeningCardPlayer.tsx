@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Chess } from "chess.js";
 import {
   ChessBoard,
   type AttemptOutcome,
   type BoardArrow,
 } from "../components/ChessBoard";
-import { PlayerHeader } from "../components/ui";
+import { Button, PlayerHeader } from "../components/ui";
 import type { CoachOpeningCard } from "../lib/coachPack";
 import {
   evaluateOpeningCardMove,
@@ -23,6 +23,7 @@ export interface OpeningCardPlayerProps {
   exitLabel?: string;
   onNext?: () => void;
   nextLabel?: string;
+  sessionDone?: ReactNode;
   sessionInfo?: { index: number; total: number } | null;
 }
 
@@ -42,6 +43,7 @@ export function OpeningCardPlayer({
   exitLabel = "Back",
   onNext,
   nextLabel = "Next card",
+  sessionDone,
   sessionInfo = null,
 }: OpeningCardPlayerProps) {
   const [result, setResult] = useState<CardResult | null>(null);
@@ -172,32 +174,37 @@ export function OpeningCardPlayer({
               </>
             )}
           </div>
+          {sessionDone && (
+            <p className="mt-3 text-sm font-semibold leading-snug text-ink-soft">
+              {sessionDone}
+            </p>
+          )}
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            {!result.passed && (
+              <Button variant="primary" onClick={onExit}>
+                {exitLabel}
+              </Button>
+            )}
             {!result.passed && lineId && (
-              <button
-                type="button"
-                onClick={() => onShowLine(lineId)}
-                className="min-h-12 rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
-              >
+              <Button variant="secondary" onClick={() => onShowLine(lineId)}>
                 Show me this line
-              </button>
+              </Button>
             )}
-            {onNext && (
-              <button
-                type="button"
-                onClick={onNext}
-                className="min-h-12 rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
-              >
+            {result.passed && onNext && (
+              <Button variant="primary" onClick={onNext}>
                 {nextLabel}
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              onClick={onExit}
-              className="min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper"
-            >
-              {exitLabel}
-            </button>
+            {!result.passed && onNext && (
+              <Button variant="secondary" onClick={onNext}>
+                {nextLabel}
+              </Button>
+            )}
+            {result.passed && (
+              <Button variant="secondary" onClick={onExit}>
+                {exitLabel}
+              </Button>
+            )}
           </div>
         </section>
       ) : (

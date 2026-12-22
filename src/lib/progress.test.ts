@@ -9,6 +9,8 @@ import {
   lineStatus,
   markLineLearned,
   NEW_LINES_PER_DAY,
+  plural,
+  progressImportSummary,
   remainingNewAllowance,
   unintroducedLineIds,
 } from "./progress";
@@ -297,5 +299,30 @@ describe("progress status and daily plan", () => {
       },
     };
     expect(lineStatus(progress, "l1")).toBe("mastered");
+  });
+});
+
+describe("import summary pluralisation", () => {
+  it("uses singular and plural nouns", () => {
+    expect(plural(1, "card", "cards")).toBe("1 card");
+    expect(plural(3, "card", "cards")).toBe("3 cards");
+  });
+
+  it("summarises imported progress with correct plurals", () => {
+    const one = emptyProgress();
+    one.cards = { l1: newCard("l1", TODAY) };
+    one.reviews = [{ lineId: "l1", date: TODAY, passed: true } as never];
+    one.streak = { current: 1, longest: 1, lastReviewDate: TODAY };
+    expect(progressImportSummary(one)).toBe(
+      "Progress imported: 1 card, 1 review, 1-day streak.",
+    );
+    one.cards = { l1: newCard("l1", TODAY), l2: newCard("l2", TODAY) };
+    one.reviews = [
+      { lineId: "l1", date: TODAY, passed: true } as never,
+      { lineId: "l2", date: TODAY, passed: false } as never,
+    ];
+    expect(progressImportSummary(one)).toBe(
+      "Progress imported: 2 cards, 2 reviews, 1-day streak.",
+    );
   });
 });

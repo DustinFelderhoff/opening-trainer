@@ -35,6 +35,60 @@ export function focusFlowLabel(hasFocusSummary: boolean): FocusFlowLabel {
   return hasFocusSummary ? "Continue learning" : "Start focus flow";
 }
 
+export type LearnReturnTo = "openings" | "today" | "puzzles" | "path";
+
+const LEARN_BACK_LABELS: Record<LearnReturnTo, string> = {
+  openings: "Openings",
+  today: "Back to Today",
+  puzzles: "Back to puzzles",
+  path: "Back to path",
+};
+
+export function learnBackLabel(returnTo: LearnReturnTo): string {
+  return LEARN_BACK_LABELS[returnTo];
+}
+
+export interface ShowLineContext {
+  returnTo?: LearnReturnTo;
+  openingSession?: { ids: string[]; index: number } | null;
+  cardId?: string | null;
+}
+
+export interface SessionSummary {
+  total: number;
+  passed: number;
+  failed: number;
+  processed: number;
+  endedEarly: boolean;
+  xp: number;
+}
+
+export function formatSessionSummary(summary: SessionSummary): string {
+  const scope = summary.endedEarly
+    ? `ended after ${summary.processed} of ${summary.total}`
+    : `${summary.total} ${summary.total === 1 ? "line" : "lines"}`;
+  const xp = summary.xp > 0 ? ` · +${summary.xp} XP` : "";
+  return `Last session: ${summary.passed} passed, ${summary.failed} to revisit (${scope})${xp}`;
+}
+
+export interface LastSetSummary {
+  total: number;
+  solvedFirstTry: number;
+  attempted: number;
+  endedEarly: boolean;
+}
+
+export function sessionDoneLine(
+  kind: "puzzle" | "card",
+  done: number,
+  total: number,
+  xp: number,
+): string {
+  return `${done} of ${total} ${
+    kind === "puzzle" ? "due personal puzzles solved" : "due opening cards done"
+  } · +${xp} XP`;
+}
+
 export type PrimaryAction =
   | { kind: "review"; label: "Start review" }
   | { kind: "focus"; label: FocusFlowLabel }
@@ -48,15 +102,19 @@ export function pickPrimaryAction(input: {
   queueLength: number;
   hasFocusFlow: boolean;
   hasFocusSummary: boolean;
+  hasCards?: boolean;
 }): PrimaryAction {
-  if (input.queueLength > 0) {
-    return { kind: "review", label: "Start review" };
-  }
-  if (input.hasFocusFlow) {
+  if (
+    input.hasFocusFlow &&
+    (input.queueLength <= 0 || input.hasCards === false)
+  ) {
     return {
       kind: "focus",
       label: focusFlowLabel(input.hasFocusSummary),
     };
+  }
+  if (input.queueLength > 0) {
+    return { kind: "review", label: "Start review" };
   }
   return { kind: "none", label: "" };
 }

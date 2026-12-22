@@ -1,9 +1,12 @@
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, type Dispatch, type SetStateAction } from "react";
 import { OPENING_GROUPS } from "../data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
 import { CHECKPOINT_BY_ID } from "../lib/checkpoints";
 import type { DailyPlan } from "../lib/plan";
-import { selectPuzzleOfDayRecord } from "../lib/puzzleContent";
+import {
+  plannedSetCapacity,
+  selectPuzzleOfDayRecord,
+} from "../lib/puzzleContent";
 import {
   dueLineIds,
   introducedTodayCount,
@@ -32,14 +35,19 @@ import { ChevronDownIcon, ChevronRightIcon, PlayIcon } from "../components/Icons
 import { InstallRow } from "../components/InstallRow";
 import { ChesscomGames } from "../components/ChesscomGames";
 import { MasteryBar } from "../components/MasteryBar";
-import { Eyebrow, ProgressBar, ScreenHeader } from "../components/ui";
+import { Alert, Button, Eyebrow, ProgressBar, ScreenHeader } from "../components/ui";
 import { summarizeOpeningGroup } from "../components/openingsGroups";
 import {
   focusFlowLabel,
+  formatSessionSummary,
   fromGamesSummary,
   moreSummary,
   pickPrimaryAction,
+  sessionDoneLine,
   upNextStatusLine,
+  type LastSetSummary,
+  type SessionSummary,
+  type ShowLineContext,
 } from "../components/todayModel";
 import { CheckpointPlayer } from "./CheckpointPlayer";
 import { PuzzlePlayer } from "./PuzzlePlayer";
@@ -50,17 +58,37 @@ const LazyGameReview = lazy(() =>
   })),
 );
 
-export interface SessionSummary {
-  total: number;
-  passed: number;
-  failed: number;
+export interface TodaySession {
+  ids: string[];
+  index: number;
 }
+
+export interface TodayUi {
+  fromGamesOpen: boolean;
+  moreOpen: boolean;
+  personalSession: TodaySession | null;
+  openingSession: TodaySession | null;
+  sessionStartXp: number | null;
+}
+
+export const initialTodayUi: TodayUi = {
+  fromGamesOpen: false,
+  moreOpen: false,
+  personalSession: null,
+  openingSession: null,
+  sessionStartXp: null,
+};
 
 interface TodayScreenProps {
   progress: ProgressData;
   repertoire: Repertoire;
   today: string;
   lastSummary: SessionSummary | null;
+  lastSet: LastSetSummary | null;
+  notice: { tone: "success"; text: string } | null;
+  onClearNotice: () => void;
+  todayUi: TodayUi;
+  onTodayUiChange: Dispatch<SetStateAction<TodayUi>>;
   badgeAnnouncements?: string[];
   onOpenRewards?: () => void;
   corePack: DecodedPuzzlePack | null;
@@ -79,7 +107,7 @@ interface TodayScreenProps {
     passed: boolean,
     fromToday: boolean,
   ) => void;
-  onShowLine: (lineId: string) => void;
+  onShowLine: (lineId: string, context?: ShowLineContext) => void;
   onOpenPlan?: () => void;
   onOpenFocusFlow?: () => void;
   focusSummary?: { title: string; done: number; total: number } | null;
@@ -114,16 +142,16 @@ function formatDateLabel(iso: string): string {
   });
 }
 
-const OUTLINE_BUTTON_CLASS =
-  "min-h-11 rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep";
-const FILLED_PRIMARY_CLASS =
-  "mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-pine px-5 text-base font-semibold text-white shadow-sm transition-colors hover:bg-pine-light active:scale-[0.99]";
-
 export function TodayScreen({
   progress,
   repertoire,
   today,
   lastSummary,
+  lastSet,
+  notice,
+  onClearNotice,
+  todayUi,
+  onTodayUiChange,
   badgeAnnouncements = [],
   onOpenRewards,
   corePack,
@@ -150,23 +178,20 @@ export function TodayScreen({
   const [showPotd, setShowPotd] = useState(false);
   const [reviewGameId, setReviewGameId] = useState<string | null>(null);
   const [showCheckpointId, setShowCheckpointId] = useState<string | null>(null);
-  const [fromGamesOpen, setFromGamesOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [personalSession, setPersonalSession] = useState<{
-    ids: string[];
-    index: number;
-  } | null>(null);
-  const [openingSession, setOpeningSession] = useState<{
-    ids: string[];
-    index: number;
-  } | null>(null);
+  const setUi = onTodayUiChange;
+  const fromGamesOpen = todayUi.fromGamesOpen;
+  const moreOpen = todayUi.moreOpen;
+  const personalSession = todayUi.personalSession;
+  const openingSession = todayUi.openingSession;
   const rewards = progress.rewards ?? emptyRewards();
   const rewardsXp = rewards.xp;
   const level = levelProgress(rewardsXp);
   const nextLevelXp = xpForLevel(level.level + 1);
   const plannedBand = plan?.puzzles.band ?? plannedPuzzleBand(progress.profile, rewards);
   const planned = plan?.puzzles.focus ?? plannedFocus(rewards);
-  const plannedStats = puzzleBandStats(rewards, plannedBand);
+  const plannedStats = puzzleBandStats(rewards, plannedBand, {
+    excludeSources: ["potd"],
+  });
   const potdEntry = plan?.puzzleOfTheDay ?? rewards.potdLog[today];
   const potdPuzzle = corePack ? selectPuzzleOfDayRecord(corePack, today) : null;
   const potdState =
@@ -216,6 +241,26 @@ export function TodayScreen({
   const reviewGame = reviewGameId
     ? coachPack?.games.find((game) => game.id === reviewGameId && game.review) ?? null
     : null;
+  const sessionXp = Math.max(
+    0,
+    rewardsXp - (todayUi.sessionStartXp ?? rewardsXp),
+  );
+  const setCount = corePack
+    ? plannedSetCapacity(corePack, plannedBand, planned, potdPuzzle)
+    : 0;
+  const updateSession = (
+    key: "personalSession" | "openingSession",
+    action: "next" | "close",
+  ) =>
+    setUi((current) => {
+      const active = current[key];
+      if (action === "close") {
+        return { ...current, [key]: null, sessionStartXp: null };
+      }
+      return active
+        ? { ...current, [key]: { ...active, index: active.index + 1 } }
+        : current;
+    });
 
   if (reviewGame) {
     return (
@@ -239,6 +284,7 @@ export function TodayScreen({
     const activePersonal = currentId ? personalById.get(currentId) : undefined;
     if (activePersonal) {
       const hasNext = personalSession.index + 1 < personalSession.ids.length;
+      const total = personalSession.ids.length;
       return (
         <PuzzlePlayer
           key={activePersonal.record.id}
@@ -246,23 +292,16 @@ export function TodayScreen({
           coachPuzzle={activePersonal.puzzle}
           fromToday
           onRecordAttempt={onPuzzleAttempt}
-          onExit={() => setPersonalSession(null)}
+          onExit={() => updateSession("personalSession", "close")}
           exitLabel="Back to Today"
-          onNext={
-            hasNext
-              ? () =>
-                  setPersonalSession((current) =>
-                    current ? { ...current, index: current.index + 1 } : current,
-                  )
-              : undefined
+          onNext={() => updateSession("personalSession", hasNext ? "next" : "close")}
+          nextLabel={hasNext ? "Next due puzzle" : "Finish — back to Today"}
+          sessionDone={
+            hasNext ? undefined : sessionDoneLine("puzzle", total, total, sessionXp)
           }
-          nextLabel="Next due puzzle"
           sessionInfo={
-            personalSession.ids.length > 1
-              ? {
-                  index: personalSession.index,
-                  total: personalSession.ids.length,
-                }
+            total > 1
+              ? { index: personalSession.index, total }
               : null
           }
         />
@@ -274,28 +313,28 @@ export function TodayScreen({
     const activeCard = currentId ? openingById.get(currentId) : undefined;
     if (activeCard) {
       const hasNext = openingSession.index + 1 < openingSession.ids.length;
+      const total = openingSession.ids.length;
       return (
         <OpeningCardPlayer
           key={activeCard.id}
           card={activeCard}
           fromToday
           onAttempt={onOpeningCardAttempt}
-          onShowLine={onShowLine}
-          onExit={() => setOpeningSession(null)}
-          exitLabel="Back to Today"
-          onNext={
-            hasNext
-              ? () =>
-                  setOpeningSession((current) =>
-                    current ? { ...current, index: current.index + 1 } : current,
-                  )
-              : undefined
+          onShowLine={(lineId) =>
+            onShowLine(lineId, {
+              returnTo: "today",
+              openingSession: todayUi.openingSession,
+            })
           }
-          nextLabel="Next due card"
+          onExit={() => updateSession("openingSession", "close")}
+          exitLabel="Back to Today"
+          onNext={() => updateSession("openingSession", hasNext ? "next" : "close")}
+          nextLabel={hasNext ? "Next due card" : "Finish — back to Today"}
+          sessionDone={
+            hasNext ? undefined : sessionDoneLine("card", total, total, sessionXp)
+          }
           sessionInfo={
-            openingSession.ids.length > 1
-              ? { index: openingSession.index, total: openingSession.ids.length }
-              : null
+            total > 1 ? { index: openingSession.index, total } : null
           }
         />
       );
@@ -362,6 +401,7 @@ export function TodayScreen({
     queueLength,
     hasFocusFlow: Boolean(onOpenFocusFlow),
     hasFocusSummary: Boolean(focusSummary),
+    hasCards: Object.keys(progress.cards).length > 0,
   });
   const upNextLine = upNextStatusLine({
     queueLength,
@@ -389,6 +429,8 @@ export function TodayScreen({
         }
         title="Today"
       />
+
+      {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
 
       <section
         aria-labelledby="up-next-heading"
@@ -418,24 +460,31 @@ export function TodayScreen({
         <p className="mt-1 text-base font-semibold text-ink">{upNextLine}</p>
 
         {primary.kind === "review" && (
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            block
+            icon={<PlayIcon className="h-5 w-5" />}
             onClick={onStartReview}
-            className={FILLED_PRIMARY_CLASS}
+            className="mt-2"
           >
-            <PlayIcon className="h-5 w-5" />
             {primary.label}
-          </button>
+          </Button>
         )}
         {primary.kind === "focus" && onOpenFocusFlow && (
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            block
+            icon={<PlayIcon className="h-5 w-5" />}
             onClick={onOpenFocusFlow}
-            className={FILLED_PRIMARY_CLASS}
+            className="mt-2"
           >
-            <PlayIcon className="h-5 w-5" />
             {primary.label}
-          </button>
+          </Button>
+        )}
+        {primary.kind !== "review" && queueLength > 0 && (
+          <Button variant="secondary" block onClick={onStartReview} className="mt-2">
+            Start review
+          </Button>
         )}
 
         {queueLength > 0 && onOpenFocusFlow && (
@@ -480,12 +529,14 @@ export function TodayScreen({
 
         {lastSummary && (
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-            Last session: {lastSummary.passed} passed, {lastSummary.failed} to
-            revisit
-            {lastSummary.total === 1
-              ? " (1 line)"
-              : ` (${lastSummary.total} lines)`}
-            .
+            {formatSessionSummary(lastSummary)}
+          </p>
+        )}
+        {lastSet && (
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            {lastSet.endedEarly
+              ? `Last set: ended after ${lastSet.attempted} of ${lastSet.total}`
+              : `Last set: solved first try ${lastSet.solvedFirstTry}/${lastSet.total}`}
           </p>
         )}
       </section>
@@ -507,16 +558,17 @@ export function TodayScreen({
               )}
             </div>
             {coreError ? (
-              <div role="alert" className="mt-1 text-sm text-brick">
+              <Alert tone="danger" className="mt-1">
                 <p>{coreError}</p>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="mt-2"
                   onClick={onRetryCore}
-                  className="mt-2 min-h-11 rounded-xl border border-brick/30 bg-card px-4 text-sm font-semibold text-ink"
                 >
                   Retry
-                </button>
-              </div>
+                </Button>
+              </Alert>
             ) : potdPuzzle ? (
               <>
                 <p className="mt-0.5 text-sm leading-snug text-ink-soft">
@@ -530,16 +582,20 @@ export function TodayScreen({
                     ? ` Themes: ${potdPuzzle.themes.join(", ")}.`
                     : ""}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setShowPotd(true)}
+                <Button
+                  variant="secondary"
+                  block
+                  className="mt-2"
+                  onClick={() => {
+                    onClearNotice();
+                    setShowPotd(true);
+                  }}
                   aria-describedby="potd-help"
-                  className={`mt-2 w-full ${OUTLINE_BUTTON_CLASS}`}
                 >
                   {potdState === "Not started"
                     ? "Solve puzzle of the day"
                     : "Try puzzle of the day again"}
-                </button>
+                </Button>
               </>
             ) : (
               <p className="mt-1 text-sm leading-relaxed text-ink-soft">
@@ -549,22 +605,27 @@ export function TodayScreen({
           </div>
 
           <div className="border-t border-paper-deep pt-2">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="text-base font-semibold text-ink">Today&apos;s set</p>
                 <p className="mt-0.5 text-sm leading-snug text-ink-soft">
-                  {plannedBand} · {focusLabel} ·{" "}
-                  {plannedStats.firstTrySolved}/{plannedStats.attempted} first try
+                  {setCount} {setCount === 1 ? "puzzle" : "puzzles"} · {plannedBand} ·{" "}
+                  {focusLabel} · {plannedStats.firstTrySolved}/{plannedStats.attempted}{" "}
+                  first try
+                </p>
+                <p className="text-sm leading-snug text-ink-soft">
+                  Starts on Puzzles · comes back to Today.
                 </p>
               </div>
               {onStartPuzzleSet && (
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="shrink-0"
                   onClick={onStartPuzzleSet}
-                  className="min-h-11 shrink-0 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-ink hover:bg-paper-deep"
                 >
                   Start puzzle set
-                </button>
+                </Button>
               )}
             </div>
           </div>
@@ -573,7 +634,12 @@ export function TodayScreen({
             <div className="border-t border-paper-deep pt-2">
               <button
                 type="button"
-                onClick={() => setFromGamesOpen((value) => !value)}
+                onClick={() =>
+                  setUi((current) => ({
+                    ...current,
+                    fromGamesOpen: !current.fromGamesOpen,
+                  }))
+                }
                 aria-expanded={fromGamesOpen}
                 aria-controls="from-games-body"
                 className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-1 py-0.5 text-left hover:bg-paper"
@@ -611,18 +677,21 @@ export function TodayScreen({
                       </p>
                     </div>
                     {duePersonalIds.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPersonalSession({
-                            ids: [...duePersonalIds],
-                            index: 0,
-                          })
-                        }
-                        className={`mt-2 w-full ${OUTLINE_BUTTON_CLASS}`}
+                      <Button
+                        variant="secondary"
+                        block
+                        className="mt-2"
+                        onClick={() => {
+                          onClearNotice();
+                          setUi((current) => ({
+                            ...current,
+                            personalSession: { ids: [...duePersonalIds], index: 0 },
+                            sessionStartXp: rewardsXp,
+                          }));
+                        }}
                       >
                         Practise due personal puzzles ({duePersonalIds.length})
-                      </button>
+                      </Button>
                     ) : (
                       <p className="mt-1 text-sm text-ink-soft">
                         No personal puzzles due today.
@@ -641,18 +710,21 @@ export function TodayScreen({
                       </p>
                     </div>
                     {dueOpeningIds.length > 0 ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setOpeningSession({
-                            ids: [...dueOpeningIds],
-                            index: 0,
-                          })
-                        }
-                        className={`mt-2 w-full ${OUTLINE_BUTTON_CLASS}`}
+                      <Button
+                        variant="secondary"
+                        block
+                        className="mt-2"
+                        onClick={() => {
+                          onClearNotice();
+                          setUi((current) => ({
+                            ...current,
+                            openingSession: { ids: [...dueOpeningIds], index: 0 },
+                            sessionStartXp: rewardsXp,
+                          }));
+                        }}
                       >
                         Practise due opening cards ({dueOpeningIds.length})
-                      </button>
+                      </Button>
                     ) : (
                       <p className="mt-1 text-sm text-ink-soft">
                         No opening cards due today.
@@ -674,7 +746,10 @@ export function TodayScreen({
               onOpenSettings={onOpenSettings}
               onOpenCrush={onOpenCrush}
               crushCount={crushCount}
-              onReviewGame={setReviewGameId}
+              onReviewGame={(gameId) => {
+                onClearNotice();
+                setReviewGameId(gameId);
+              }}
             />
           </div>
         </div>
@@ -689,14 +764,15 @@ export function TodayScreen({
             Progress
           </Eyebrow>
           {onOpenRewards && (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
+              iconRight={<ChevronRightIcon className="h-4 w-4" />}
+              aria-label="Open Settings"
               onClick={onOpenRewards}
-              className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-pine hover:bg-paper-deep"
             >
-              Details
-              <ChevronRightIcon className="h-4 w-4" />
-            </button>
+              Settings
+            </Button>
           )}
         </div>
         <p className="text-base font-semibold text-ink">
@@ -727,7 +803,9 @@ export function TodayScreen({
         </Eyebrow>
         <button
           type="button"
-          onClick={() => setMoreOpen((value) => !value)}
+          onClick={() =>
+            setUi((current) => ({ ...current, moreOpen: !current.moreOpen }))
+          }
           aria-expanded={moreOpen}
           aria-controls="today-more-body"
           className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-1 py-0.5 text-left text-sm font-semibold text-ink hover:bg-paper"
@@ -787,13 +865,17 @@ export function TodayScreen({
                             {checkpointStatus}
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setShowCheckpointId(checkpoint.id)}
-                          className="min-h-11 shrink-0 rounded-xl border border-paper-deep bg-card px-3 text-sm font-semibold text-ink hover:bg-paper-deep"
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          className="shrink-0"
+                          onClick={() => {
+                            onClearNotice();
+                            setShowCheckpointId(checkpoint.id);
+                          }}
                         >
                           {log ? "Review" : "Start"}
-                        </button>
+                        </Button>
                       </li>
                     );
                   })}
@@ -809,14 +891,15 @@ export function TodayScreen({
           )}
 
           {coachPack && onOpenPlan && (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
+              size="sm"
+              block
+              iconRight={<ChevronRightIcon className="h-4 w-4" />}
               onClick={onOpenPlan}
-              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-pine hover:bg-paper-deep"
             >
               My plan
-              <ChevronRightIcon className="h-4 w-4" />
-            </button>
+            </Button>
           )}
 
           {plan && plan.reasons.length > 0 && (

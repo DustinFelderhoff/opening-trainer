@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   emptyProfile,
+  mergeImportedUsername,
   normalizeChesscomUsername,
   readProfile,
 } from "./profile";
@@ -76,5 +77,26 @@ describe("profile sanitising and saved username", () => {
         },
       }),
     ).toEqual({ username: null, chesscom: null });
+  });
+});
+
+describe("mergeImportedUsername", () => {
+  it("adopts a valid pack username when none is saved", () => {
+    expect(
+      mergeImportedUsername(emptyProfile(), { username: "Demo-Player" }),
+    ).toEqual({ username: "demo-player", chesscom: null });
+    expect(mergeImportedUsername(null, { username: "demo-player" }).username).toBe(
+      "demo-player",
+    );
+  });
+
+  it("never overwrites an existing username or adopts an invalid one", () => {
+    const existing = { username: "stinger005", chesscom: null };
+    expect(mergeImportedUsername(existing, { username: "demo-player" })).toBe(
+      existing,
+    );
+    expect(mergeImportedUsername(emptyProfile(), { username: "bad name!" })).toEqual(
+      emptyProfile(),
+    );
   });
 });

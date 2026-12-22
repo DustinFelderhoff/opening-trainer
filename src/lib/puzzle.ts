@@ -324,6 +324,22 @@ export function retryPuzzleMove(state: PuzzlePlayerState): PuzzlePlayerState {
   return { ...state, hint: null, message: "Your turn — play the best move." };
 }
 
+export interface PuzzlePanelState {
+  activeFailed: boolean;
+  showRetry: boolean;
+  showHint: boolean;
+}
+
+/** Visible panel state; the local `showFailure` flag clears the failed UI on Retry
+ * while the grading `failed` flag stays set (so first-try grading is unaffected). */
+export function puzzlePanelState(input: {
+  showFailure: boolean;
+  terminal: boolean;
+}): PuzzlePanelState {
+  const activeFailed = input.showFailure && !input.terminal;
+  return { activeFailed, showRetry: activeFailed, showHint: !activeFailed };
+}
+
 export function failureAttempts(state: PuzzlePlayerState, reveal: boolean): number {
   return puzzleAttemptCount(state, reveal);
 }

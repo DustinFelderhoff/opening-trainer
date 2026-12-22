@@ -896,8 +896,25 @@ export function evaluateBadges(
 export function puzzleBandStats(
   rewards: RewardsData,
   band: BandId,
+  options?: { excludeSources?: readonly string[] },
 ): { attempted: number; firstTrySolved: number } {
-  return bandStatsFromRewards(rewards, band);
+  const stats = bandStatsFromRewards(rewards, band);
+  if (!options?.excludeSources?.includes("potd")) return stats;
+  const potdIds = new Set<number | string>(
+    Object.values(rewards.potdLog).map((entry) => entry.puzzleId),
+  );
+  if (potdIds.size === 0) return stats;
+  let excludedAttempted = 0;
+  let excludedFirstTry = 0;
+  for (const [id, entry] of Object.entries(rewards.puzzleLog)) {
+    if (entry.band !== band || !potdIds.has(id)) continue;
+    excludedAttempted += 1;
+    if (entry.firstTrySolved) excludedFirstTry += 1;
+  }
+  return {
+    attempted: Math.max(0, stats.attempted - excludedAttempted),
+    firstTrySolved: Math.max(0, stats.firstTrySolved - excludedFirstTry),
+  };
 }
 
 function bandStatsFromRewards(

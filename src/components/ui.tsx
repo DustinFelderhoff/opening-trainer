@@ -172,6 +172,46 @@ export function Eyebrow({
   );
 }
 
+export type AlertTone = "info" | "success" | "warning" | "danger";
+
+const ALERT_TONES: Record<AlertTone, string> = {
+  info: "border-paper-deep bg-card text-ink shadow-sm",
+  success: "border-sage-deep bg-sage/70 text-pine-text",
+  warning: "border-amber/25 bg-amber-soft text-ink",
+  danger: "border-brick/20 bg-brick-soft text-brick-text",
+};
+
+export interface AlertProps {
+  tone: AlertTone;
+  title?: ReactNode;
+  children: ReactNode;
+  action?: ReactNode;
+  className?: string;
+}
+
+export function Alert({
+  tone,
+  title,
+  children,
+  action,
+  className,
+}: AlertProps) {
+  const isAlert = tone === "danger" || tone === "warning";
+  return (
+    <div
+      role={isAlert ? "alert" : "status"}
+      aria-live={isAlert ? "assertive" : "polite"}
+      className={`rounded-panel border px-4 py-3 text-body leading-relaxed ${ALERT_TONES[tone]}${className ? ` ${className}` : ""}`}
+    >
+      {title ? <p className="font-semibold">{title}</p> : null}
+      <div>{children}</div>
+      {action ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2">{action}</div>
+      ) : null}
+    </div>
+  );
+}
+
 export interface ScreenHeaderProps {
   title: string;
   eyebrow?: ReactNode;
