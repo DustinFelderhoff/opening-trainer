@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { OPENING_GROUPS, linesForGroup } from "../data";
 import { distinguishingMovesByLine, lineButtonLabel } from "../lib/moveText";
-import { lineStatus, type LineStatus } from "../lib/progress";
+import { lineStatus, todayISO, type LineStatus } from "../lib/progress";
 import type { Color, ProgressData } from "../lib/types";
 import {
   CheckIcon,
@@ -10,20 +10,31 @@ import {
   SearchIcon,
 } from "../components/Icons";
 import { MasteryBar } from "../components/MasteryBar";
-import { filterOpeningLines, summarizeOpeningGroup } from "../components/openingsGroups";
+import {
+  LONDON_GUIDE_TITLE,
+  filterOpeningLines,
+  pickGroupDrillLineId,
+  pickStudyGuideRoot,
+  showsStudyGuide,
+  summarizeOpeningGroup,
+} from "../components/openingsGroups";
 
 interface OpeningsScreenProps {
   progress: ProgressData;
   expanded: Record<Color, boolean>;
   onToggleGroup: (color: Color) => void;
+  onOpenGuide: (lineId: string) => void;
   onLearn: (lineId: string) => void;
   onDrill: (lineId: string) => void;
 }
 
-function StatusBadge({ status }: { status: LineStatus }) {
+function StatusBadge({ status, id }: { status: LineStatus; id?: string }) {
   if (status === "mastered") {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-pine">
+      <span
+        id={id}
+        className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-pine"
+      >
         <CheckIcon className="h-4 w-4" />
         Mastered
       </span>
@@ -31,14 +42,20 @@ function StatusBadge({ status }: { status: LineStatus }) {
   }
   if (status === "learning") {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-amber">
+      <span
+        id={id}
+        className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-amber"
+      >
         <span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber" />
         Learning
       </span>
     );
   }
   return (
-    <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-ink-soft">
+    <span
+      id={id}
+      className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-ink-soft"
+    >
       <span aria-hidden="true" className="h-2 w-2 rounded-full bg-ink-soft" />
       New
     </span>
@@ -49,12 +66,14 @@ export function OpeningsScreen({
   progress,
   expanded,
   onToggleGroup,
+  onOpenGuide,
   onLearn,
   onDrill,
 }: OpeningsScreenProps) {
   const [query, setQuery] = useState("");
   const trimmedQuery = query.trim();
   const isSearching = trimmedQuery.length > 0;
+  const today = todayISO();
 
   return (
     <div className="space-y-5">
@@ -99,6 +118,12 @@ export function OpeningsScreen({
           const visibleLines = filterOpeningLines(allLines, query);
           const open = expanded[group.color] || isSearching;
           const summary = summarizeOpeningGroup(allLines, progress);
+          const guideRoot = showsStudyGuide(group.color, query)
+            ? pickStudyGuideRoot(allLines)
+            : null;
+          const guideDrillLineId = guideRoot
+            ? pickGroupDrillLineId(allLines, progress, today)
+            : null;
 
           return (
             <section
@@ -165,7 +190,50 @@ export function OpeningsScreen({
                     </p>
                   )}
 
-                  {visibleLines.length === 0 ? (
+                  {guideRoot ? (
+                    <ul className="divide-y divide-paper-deep">
+                      <li className="relative flex items-stretch gap-2 px-3 py-2">
+                        <button
+                          type="button"
+                          onClick={() => onOpenGuide(guideRoot.id)}
+                          aria-label={LONDON_GUIDE_TITLE}
+                          aria-describedby="london-guide-summary"
+                          className="absolute inset-0 rounded-xl transition-colors hover:bg-paper/60"
+                        />
+                        <div className="pointer-events-none relative min-w-0 flex-1 px-1.5 py-1">
+                          <span className="block text-base font-semibold leading-snug text-ink">
+                            {LONDON_GUIDE_TITLE}
+                          </span>
+                          <span
+                            id="london-guide-summary"
+                            className="mt-0.5 block text-sm leading-snug text-ink-soft"
+                          >
+                            {summary.total} lines · {summary.mastered} mastered ·{" "}
+                            {summary.learning} learning · {summary.fresh} new
+                          </span>
+                          <span className="mt-2 block">
+                            <MasteryBar
+                              label={LONDON_GUIDE_TITLE}
+                              mastered={summary.mastered}
+                              total={summary.total}
+                            />
+                          </span>
+                          <span className="mt-1 block text-sm text-ink-soft">
+                            {summary.mastered}/{summary.total} mastered
+                          </span>
+                        </div>
+                        {guideDrillLineId && (
+                          <button
+                            type="button"
+                            onClick={() => onDrill(guideDrillLineId)}
+                            className="relative min-h-11 min-w-11 shrink-0 self-center rounded-xl border border-paper-deep bg-card px-3 text-sm font-semibold text-pine transition-colors hover:bg-paper"
+                          >
+                            Drill
+                          </button>
+                        )}
+                      </li>
+                    </ul>
+                  ) : visibleLines.length === 0 ? (
                     <p className="px-4 py-6 text-center text-sm leading-relaxed text-ink-soft">
                       No lines match “{trimmedQuery}”. Try another variation name or ECO
                       code.
@@ -175,6 +243,7 @@ export function OpeningsScreen({
                       {visibleLines.map((line) => {
                         const status = lineStatus(progress, line.id);
                         const movesHint = distinguishingMoves[line.id];
+                        const statusId = `line-status-${line.id}`;
                         return (
                           <li
                             key={line.id}
@@ -184,6 +253,7 @@ export function OpeningsScreen({
                               type="button"
                               onClick={() => onLearn(line.id)}
                               aria-label={lineButtonLabel(line.name, movesHint)}
+                              aria-describedby={statusId}
                               className="flex min-h-11 min-w-0 flex-1 items-start gap-2 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-paper/60"
                             >
                               <span className="mt-0.5 shrink-0 rounded bg-sand px-1.5 py-0.5 text-sm font-bold leading-tight tracking-wide text-ink-soft">
@@ -194,7 +264,7 @@ export function OpeningsScreen({
                                   {line.name}
                                 </span>
                                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm leading-snug text-ink-soft">
-                                  <StatusBadge status={status} />
+                                  <StatusBadge status={status} id={statusId} />
                                   {movesHint && (
                                     <span className="min-w-0 truncate">{movesHint}</span>
                                   )}

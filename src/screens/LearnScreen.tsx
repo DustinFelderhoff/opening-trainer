@@ -14,6 +14,7 @@ import {
   buildLessonTree,
   extendToLeaf,
   nodeAtPath,
+  walkedLines,
   type LessonNode,
 } from "../lib/lessonTree";
 import { formatMoveLabel, formatMoveSequence } from "../lib/moveText";
@@ -21,17 +22,19 @@ import type { Color, OpeningLine } from "../lib/types";
 
 const INITIAL_LESSON_PLIES = 8;
 
+const LINES_BY_COLOR: Record<Color, OpeningLine[]> = {
+  white: repertoire.openings.filter((opening) => opening.color === "white"),
+  black: repertoire.openings.filter((opening) => opening.color === "black"),
+};
+
 const LESSON_TREES: Record<Color, LessonNode> = {
-  white: buildLessonTree(
-    repertoire.openings.filter((opening) => opening.color === "white"),
-  ),
-  black: buildLessonTree(
-    repertoire.openings.filter((opening) => opening.color === "black"),
-  ),
+  white: buildLessonTree(LINES_BY_COLOR.white),
+  black: buildLessonTree(LINES_BY_COLOR.black),
 };
 
 interface LearnScreenProps {
   line: OpeningLine;
+  guideTitle?: string;
   onExit: () => void;
   onDrill: (lineId?: string) => void;
   onLearned: (lineId: string) => void;
@@ -71,8 +74,16 @@ function buildRows(moves: string[], userColor: Color): MoveRow[] {
   return rows;
 }
 
-export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenProps) {
+export function LearnScreen({
+  line,
+  guideTitle,
+  onExit,
+  onDrill,
+  onLearned,
+}: LearnScreenProps) {
   const tree = LESSON_TREES[line.color];
+  const colorLines = LINES_BY_COLOR[line.color];
+  const title = guideTitle ?? line.name;
   const [guide, setGuide] = useState<string[]>(() =>
     extendToLeaf(
       tree,
@@ -81,16 +92,27 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
     ),
   );
   const [step, setStep] = useState(0);
-  const notifiedRef = useRef(false);
+  const notifiedRef = useRef<Set<string>>(new Set());
   const total = guide.length;
   const final = step >= total;
+  const walked = walkedLines(colorLines, guide);
+  const walkedKey = walked.map((opening) => opening.id).join("|");
 
   useEffect(() => {
-    if (final && !notifiedRef.current) {
-      notifiedRef.current = true;
-      onLearned(line.id);
+    if (!final) {
+      return;
     }
-  }, [final, line.id, onLearned]);
+    const targetIds = guideTitle
+      ? walkedKey
+        ? walkedKey.split("|")
+        : []
+      : [line.id];
+    const fresh = targetIds.filter((id) => !notifiedRef.current.has(id));
+    for (const id of fresh) {
+      notifiedRef.current.add(id);
+      onLearned(id);
+    }
+  }, [final, guideTitle, line.id, walkedKey, onLearned]);
 
   const path = guide.slice(0, step);
   const node = nodeAtPath(tree, path);
@@ -106,14 +128,7 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
     (option) => option.ply === firstBranchPly,
   );
   const drillLineId =
-    repertoire.openings
-      .filter(
-        (opening) =>
-          opening.color === line.color &&
-          opening.moves.length <= guide.length &&
-          opening.moves.every((move, index) => move === guide[index]),
-      )
-      .sort((a, b) => b.moves.length - a.moves.length)[0]?.id ?? line.id;
+    [...walked].sort((a, b) => b.moves.length - a.moves.length)[0]?.id ?? line.id;
 
   const goTo = (moves: string[]) => {
     setGuide(extendToLeaf(tree, moves));
@@ -138,7 +153,7 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
   const sideToMove = sideToMoveName(fen);
   const playedMoves =
     step > 0 ? formatMoveSequence(guide.slice(0, step)) : "none";
-  const boardLabel = `Chessboard for ${line.name}. ${sideToMove} to move. ${
+  const boardLabel = `Chessboard for ${title}. ${sideToMove} to move. ${
     lastMoveLabel ? `Last move ${lastMoveLabel}.` : "Starting position."
   }`;
   const boardDescription = `Learn mode. You play ${
@@ -162,7 +177,7 @@ export function LearnScreen({ line, onExit, onDrill, onLearned }: LearnScreenPro
           </p>
         </div>
         <h1 className="mt-1 font-display text-2xl font-semibold leading-tight text-ink">
-          {line.name}
+          {title}
         </h1>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
           <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">

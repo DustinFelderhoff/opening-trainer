@@ -35,6 +35,15 @@ export function buildLessonTree(lines: LessonLine[]): LessonNode {
   return root;
 }
 
+/** Repertoire lines whose full move sequence was walked by `moves`. */
+export function walkedLines<T extends LessonLine>(lines: T[], moves: string[]): T[] {
+  return lines.filter(
+    (line) =>
+      line.moves.length <= moves.length &&
+      line.moves.every((move, index) => move === moves[index]),
+  );
+}
+
 export function nodeAtPath(root: LessonNode, path: string[]): LessonNode | null {
   let node: LessonNode | null = root;
   for (const san of path) {

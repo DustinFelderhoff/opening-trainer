@@ -5,6 +5,7 @@ import {
   extendToLeaf,
   nodeAtPath,
   preferredChild,
+  walkedLines,
 } from "./lessonTree";
 
 const lines = [
@@ -54,6 +55,26 @@ describe("lessonTree", () => {
       "Nf6",
       "Bf4",
     ]);
+  });
+
+  it("returns the lines whose full move sequence was walked", () => {
+    const repertoireLines = [
+      { id: "short", moves: ["d4", "Nf6", "Nf3", "g6", "Bf4"] },
+      { id: "mid", moves: ["d4", "Nf6", "Nf3", "g6", "Bf4", "Bg7", "e3"] },
+      { id: "other", moves: ["d4", "d5", "Bf4"] },
+    ];
+    expect(
+      walkedLines(repertoireLines, [
+        "d4",
+        "Nf6",
+        "Nf3",
+        "g6",
+        "Bf4",
+        "Bg7",
+        "e3",
+        "d6",
+      ]).map((l) => l.id),
+    ).toEqual(["short", "mid"]);
   });
 
   it("lists sibling branch alternatives along a path in path order", () => {

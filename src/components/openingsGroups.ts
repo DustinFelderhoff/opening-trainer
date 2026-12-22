@@ -1,5 +1,8 @@
+import { isDue } from "../lib/srs";
 import { lineStatus } from "../lib/progress";
-import type { OpeningLine, ProgressData } from "../lib/types";
+import type { Color, OpeningLine, ProgressData } from "../lib/types";
+
+export const LONDON_GUIDE_TITLE = "London System study guide";
 
 export interface OpeningGroupSummary {
   total: number;
@@ -48,4 +51,58 @@ export function filterOpeningLines(
       line.name.toLowerCase().includes(normalized) ||
       line.eco.toLowerCase().includes(normalized),
   );
+}
+
+/** White shows one London study guide entry; searching lists matching lines. */
+export function showsStudyGuide(color: Color, query: string): boolean {
+  return color === "white" && query.trim().length === 0;
+}
+
+/**
+ * Starting line for the London study guide: the shortest line named exactly
+ * "London System" (a48-london-system), else the shortest line in the group.
+ */
+export function pickStudyGuideRoot(lines: OpeningLine[]): OpeningLine | null {
+  if (lines.length === 0) {
+    return null;
+  }
+  const exact = lines.filter((line) => line.name === "London System");
+  const pool = exact.length > 0 ? exact : lines;
+  return [...pool].sort(
+    (a, b) => a.moves.length - b.moves.length || a.id.localeCompare(b.id),
+  )[0];
+}
+
+/**
+ * Next line to drill inside a group: the earliest due card, else the first new
+ * line, else the first unmastered line, else the first line.
+ */
+export function pickGroupDrillLineId(
+  lines: OpeningLine[],
+  progress: ProgressData,
+  today: string,
+): string | null {
+  if (lines.length === 0) {
+    return null;
+  }
+  const ids = new Set(lines.map((line) => line.id));
+  const due = Object.values(progress.cards)
+    .filter((card) => ids.has(card.lineId) && isDue(card, today))
+    .sort(
+      (a, b) =>
+        a.due.localeCompare(b.due) ||
+        a.reps - b.reps ||
+        a.lineId.localeCompare(b.lineId),
+    )[0];
+  if (due) {
+    return due.lineId;
+  }
+  const fresh = lines.find((line) => !progress.cards[line.id]);
+  if (fresh) {
+    return fresh.id;
+  }
+  const unmastered = lines.find(
+    (line) => lineStatus(progress, line.id) !== "mastered",
+  );
+  return (unmastered ?? lines[0]).id;
 }

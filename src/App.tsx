@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { BottomTabs, type Tab } from "./components/BottomTabs";
+import { LONDON_GUIDE_TITLE } from "./components/openingsGroups";
 import { findLine, repertoire } from "./data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "./lib/codec";
 import type { CoachOpeningCard, CoachPack } from "./lib/coachPack";
@@ -91,7 +92,7 @@ const GAMES_PER_COLOR = 50;
 
 type View =
   | { kind: "tabs"; tab: Tab }
-  | { kind: "learn"; lineId: string; returnTab: Tab }
+  | { kind: "learn"; lineId: string; returnTab: Tab; studyGuide?: boolean }
   | { kind: "drill"; lineId: string; returnTab: Tab }
   | { kind: "plan"; returnTab: Tab }
   | { kind: "focus"; returnTab: Tab };
@@ -370,6 +371,10 @@ export default function App() {
 
   const handleLearn = (lineId: string) => {
     setView({ kind: "learn", lineId, returnTab: "openings" });
+  };
+
+  const handleOpenGuide = (lineId: string) => {
+    setView({ kind: "learn", lineId, returnTab: "openings", studyGuide: true });
   };
 
   const handleDrillFromOpenings = (lineId: string) => {
@@ -950,6 +955,7 @@ export default function App() {
           progress={progress}
           expanded={expandedGroups}
           onToggleGroup={handleToggleGroup}
+          onOpenGuide={handleOpenGuide}
           onLearn={handleLearn}
           onDrill={handleDrillFromOpenings}
         />
@@ -1093,8 +1099,9 @@ export default function App() {
     } else if (view.kind === "learn") {
       content = (
         <LearnScreen
-          key={line.id}
+          key={`${line.id}${view.studyGuide ? "-guide" : ""}`}
           line={line}
+          guideTitle={view.studyGuide ? LONDON_GUIDE_TITLE : undefined}
           onExit={handleLearnExit}
           onDrill={handleLearnDrill}
           onLearned={handleLearned}
