@@ -4,10 +4,15 @@ import { LazyScreen } from "./components/LazyScreen";
 import { Alert, Button } from "./components/ui";
 import { LONDON_GUIDE_TITLE } from "./components/openingsGroups";
 import {
+  initialOpeningsUi,
+  initialPuzzlesUi,
   learnBackLabel,
   tabForView,
   type LastSetSummary,
   type LearnReturnTo,
+  type OpeningsUiState,
+  type PendingScroll,
+  type PuzzlesUiState,
   type SessionSummary,
   type ShowLineContext,
 } from "./components/todayModel";
@@ -75,7 +80,6 @@ import {
 import type { Color, ProgressData } from "./lib/types";
 import { DrillScreen, type GradeOutcome } from "./screens/DrillScreen";
 import { OpeningsScreen } from "./screens/OpeningsScreen";
-import type { PuzzleMode } from "./screens/PuzzlesScreen";
 import {
   initialTodayUi,
   TodayScreen,
@@ -169,12 +173,15 @@ export default function App() {
     null,
   );
   const [todayUi, setTodayUi] = useState<TodayUi>(initialTodayUi);
-  const [puzzleMode, setPuzzleMode] = useState<PuzzleMode>("puzzles");
+  const [puzzlesUi, setPuzzlesUi] = useState<PuzzlesUiState>(initialPuzzlesUi);
+  const [openingsUi, setOpeningsUi] = useState<OpeningsUiState>(initialOpeningsUi);
   const [setOrigin, setSetOrigin] = useState<"today" | "puzzles">("puzzles");
   const [pendingCardReturn, setPendingCardReturn] =
     useState<PendingCardReturn | null>(null);
   const [revealCardId, setRevealCardId] = useState<string | null>(null);
   const [solverActive, setSolverActive] = useState(false);
+  const pendingScrollRef = useRef<PendingScroll | null>(null);
+  const skipScrollResetRef = useRef(false);
   const [updateAvailable, setUpdateAvailable] = useState(() =>
     Boolean((window as Window & { __openingTrainerUpdate?: boolean }).__openingTrainerUpdate),
   );
@@ -378,6 +385,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (skipScrollResetRef.current) {
+      skipScrollResetRef.current = false;
+      return;
+    }
     window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   }, [view]);
 
@@ -424,18 +435,33 @@ export default function App() {
   const handleLearn = (lineId: string) => {
     setNotice(null);
     setPendingCardReturn(null);
+    pendingScrollRef.current = {
+      tab: "openings",
+      sourceLineId: lineId,
+      scrollY: window.scrollY,
+    };
     setView({ kind: "learn", lineId, returnTo: "openings" });
   };
 
   const handleOpenGuide = (lineId: string) => {
     setNotice(null);
     setPendingCardReturn(null);
+    pendingScrollRef.current = {
+      tab: "openings",
+      sourceLineId: lineId,
+      scrollY: window.scrollY,
+    };
     setView({ kind: "learn", lineId, returnTo: "openings", studyGuide: true });
   };
 
   const handleDrillFromOpenings = (lineId: string) => {
     setNotice(null);
     setPendingCardReturn(null);
+    pendingScrollRef.current = {
+      tab: "openings",
+      sourceLineId: lineId,
+      scrollY: window.scrollY,
+    };
     setSession(null);
     setView({ kind: "drill", lineId, returnTo: "openings" });
   };
@@ -561,6 +587,17 @@ export default function App() {
 
   const finishLearnOrDrill = (returnTo: LearnReturnTo) => {
     const pending = pendingCardReturn;
+    const targetTab: Tab | null =
+      returnTo === "today"
+        ? "today"
+        : returnTo === "puzzles"
+          ? "puzzles"
+          : returnTo === "openings"
+            ? "openings"
+            : null;
+    if (targetTab && pendingScrollRef.current?.tab === targetTab) {
+      skipScrollResetRef.current = true;
+    }
     if (returnTo === "today") {
       if (pending?.returnTo === "today") {
         setTodayUi((current) => ({
@@ -574,9 +611,10 @@ export default function App() {
       return;
     }
     if (returnTo === "puzzles") {
-      setPuzzleMode("my-games");
+      setPuzzlesUi((current) => ({ ...current, mode: "my-games" }));
       if (pending?.returnTo === "puzzles" && pending.cardId) {
         setRevealCardId(pending.cardId);
+        skipScrollResetRef.current = true;
       }
       setPendingCardReturn(null);
       setView({ kind: "tabs", tab: "puzzles" });
@@ -647,12 +685,15 @@ export default function App() {
     setLastSummary(null);
     setLastSet(null);
     setTodayUi(initialTodayUi);
-    setPuzzleMode("puzzles");
+    setPuzzlesUi(initialPuzzlesUi);
+    setOpeningsUi(initialOpeningsUi);
     setSetOrigin("puzzles");
     setAutoStartPuzzleSet(false);
     setPendingCardReturn(null);
     setRevealCardId(null);
     setSolverActive(false);
+    pendingScrollRef.current = null;
+    skipScrollResetRef.current = false;
   };
 
   const handleReplaceProgress = async (data: ProgressData) => {
@@ -813,6 +854,7 @@ export default function App() {
   const handleReviewGame = (gameId: string) => {
     setNotice(null);
     setSolverActive(false);
+    pendingScrollRef.current = { tab: "today", scrollY: window.scrollY };
     setView({ kind: "review", gameId });
   };
 
@@ -823,6 +865,9 @@ export default function App() {
     const returnTo: LearnReturnTo =
       context?.returnTo ?? (currentTab === "today" || currentTab === "puzzles" ? currentTab : "openings");
     setNotice(null);
+    if (returnTo === "today" && pendingScrollRef.current?.tab !== "today") {
+      pendingScrollRef.current = { tab: "today", scrollY: window.scrollY };
+    }
     setPendingCardReturn({
       returnTo,
       openingSession: context?.openingSession ?? null,
@@ -1063,6 +1108,7 @@ export default function App() {
           onClearNotice={() => setNotice(null)}
           todayUi={todayUi}
           onTodayUiChange={setTodayUi}
+          pendingScrollRef={pendingScrollRef}
           badgeAnnouncements={badgeAnnouncements}
           onOpenRewards={() => {
             setNotice(null);
@@ -1121,6 +1167,13 @@ export default function App() {
           onOpenGuide={handleOpenGuide}
           onLearn={handleLearn}
           onDrill={handleDrillFromOpenings}
+          query={openingsUi.query}
+          onQueryChange={(query) =>
+            setOpeningsUi((current) =>
+              current.query === query ? current : { ...current, query },
+            )
+          }
+          pendingScrollRef={pendingScrollRef}
         />
       );
     } else if (view.tab === "puzzles") {
@@ -1143,8 +1196,8 @@ export default function App() {
               coachPack={coachPack}
               onOpeningCardAttempt={handleOpeningCardAttempt}
               onShowLine={handleShowLine}
-              mode={puzzleMode}
-              onModeChange={setPuzzleMode}
+              puzzlesUi={puzzlesUi}
+              onPuzzlesUiChange={setPuzzlesUi}
               setOrigin={setOrigin}
               onSetOriginChange={setSetOrigin}
               onSetFinished={handleSetFinished}
@@ -1231,7 +1284,12 @@ export default function App() {
       coachPack?.games.find(
         (game) => game.id === view.gameId && game.review,
       ) ?? null;
-    const exitReview = () => setView({ kind: "tabs", tab: "today" });
+    const exitReview = () => {
+      if (pendingScrollRef.current?.tab === "today") {
+        skipScrollResetRef.current = true;
+      }
+      setView({ kind: "tabs", tab: "today" });
+    };
     content = reviewGame ? (
       <LazyScreen
         load={loadGameReview}
@@ -1389,6 +1447,8 @@ export default function App() {
     if (session) {
       setLastSummary(summarizeSession(session, true));
     }
+    pendingScrollRef.current = null;
+    skipScrollResetRef.current = false;
     setNotice(null);
     setSession(null);
     setView({ kind: "tabs", tab });

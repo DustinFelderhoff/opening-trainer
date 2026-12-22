@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useLayoutEffect, type MutableRefObject } from "react";
 import { OPENING_GROUPS, linesForGroup } from "../data";
+import type { PendingScroll } from "../components/todayModel";
 import { distinguishingMovesByLine, lineButtonLabel } from "../lib/moveText";
 import { lineStatus, todayISO, type LineStatus } from "../lib/progress";
 import type { Color, ProgressData } from "../lib/types";
@@ -27,6 +28,9 @@ interface OpeningsScreenProps {
   onOpenGuide: (lineId: string) => void;
   onLearn: (lineId: string) => void;
   onDrill: (lineId: string) => void;
+  query: string;
+  onQueryChange: (query: string) => void;
+  pendingScrollRef?: MutableRefObject<PendingScroll | null>;
 }
 
 function StatusBadge({ status, id }: { status: LineStatus; id?: string }) {
@@ -70,11 +74,31 @@ export function OpeningsScreen({
   onOpenGuide,
   onLearn,
   onDrill,
+  query,
+  onQueryChange,
+  pendingScrollRef,
 }: OpeningsScreenProps) {
-  const [query, setQuery] = useState("");
   const trimmedQuery = query.trim();
   const isSearching = trimmedQuery.length > 0;
   const today = todayISO();
+
+  useLayoutEffect(() => {
+    const pending = pendingScrollRef?.current;
+    if (!pending || pending.tab !== "openings") return;
+    pendingScrollRef!.current = null;
+    if (pending.sourceLineId) {
+      const row = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-line-id]"),
+      ).find((element) => element.dataset.lineId === pending.sourceLineId);
+      if (row) {
+        row.scrollIntoView({ block: "center" });
+        return;
+      }
+    }
+    if (typeof pending.scrollY === "number") {
+      window.scrollTo({ top: pending.scrollY, left: 0, behavior: "auto" });
+    }
+  }, [pendingScrollRef, query, expanded]);
 
   return (
     <div className="space-y-5">
@@ -90,7 +114,7 @@ export function OpeningsScreen({
         <input
           type="search"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => onQueryChange(event.target.value)}
           placeholder="Search by name or ECO code…"
           className="min-h-12 w-full rounded-2xl border border-paper-deep bg-card py-2.5 pl-11 pr-12 text-base text-ink shadow-sm placeholder:text-ink-soft focus:border-amber"
         />
@@ -98,7 +122,7 @@ export function OpeningsScreen({
           <button
             type="button"
             aria-label="Clear search"
-            onClick={() => setQuery("")}
+            onClick={() => onQueryChange("")}
             className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-ink-soft hover:bg-paper hover:text-ink"
           >
             <CloseIcon className="h-5 w-5" />
@@ -187,7 +211,10 @@ export function OpeningsScreen({
 
                   {guideRoot ? (
                     <ul className="divide-y divide-paper-deep">
-                      <li className="relative flex items-stretch gap-2 px-3 py-2">
+                      <li
+                        data-line-id={guideRoot.id}
+                        className="relative flex items-stretch gap-2 px-3 py-2"
+                      >
                         <button
                           type="button"
                           onClick={() => onOpenGuide(guideRoot.id)}
@@ -242,6 +269,7 @@ export function OpeningsScreen({
                         return (
                           <li
                             key={line.id}
+                            data-line-id={line.id}
                             className="flex items-stretch gap-2 px-3 py-1"
                           >
                             <button

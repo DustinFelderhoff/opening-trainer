@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
 import type { CoachOpeningCard, CoachPack } from "../lib/coachPack";
 import {
@@ -36,7 +43,12 @@ import {
   ScreenHeader,
 } from "../components/ui";
 import { CloseIcon } from "../components/Icons";
-import type { LastSetSummary, ShowLineContext } from "../components/todayModel";
+import {
+  INITIAL_PUZZLES_VISIBLE,
+  type LastSetSummary,
+  type PuzzlesUiState,
+  type ShowLineContext,
+} from "../components/todayModel";
 
 export type PuzzleMode = "puzzles" | "my-games";
 
@@ -59,8 +71,8 @@ interface PuzzlesScreenProps {
     fromToday: boolean,
   ) => void;
   onShowLine: (lineId: string, context?: ShowLineContext) => void;
-  mode: PuzzleMode;
-  onModeChange: (mode: PuzzleMode) => void;
+  puzzlesUi: PuzzlesUiState;
+  onPuzzlesUiChange: Dispatch<SetStateAction<PuzzlesUiState>>;
   setOrigin: "today" | "puzzles";
   onSetOriginChange: (origin: "today" | "puzzles") => void;
   onSetFinished: (summary: LastSetSummary) => void;
@@ -86,7 +98,6 @@ const PUZZLE_MODES: ReadonlyArray<{ id: PuzzleMode; label: string }> = [
   { id: "my-games", label: "My games" },
 ];
 
-const FIRST_PAGE_ROWS = 10;
 const PAGE_STEP_ROWS = 20;
 const ROW_BUTTON_CLASS =
   "flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-paper-deep bg-card px-4 py-2 text-left text-sm transition-colors hover:bg-paper";
@@ -100,8 +111,8 @@ export function PuzzlesScreen({
   coachPack = null,
   onOpeningCardAttempt,
   onShowLine,
-  mode,
-  onModeChange,
+  puzzlesUi,
+  onPuzzlesUiChange,
   setOrigin,
   onSetOriginChange,
   onSetFinished,
@@ -115,25 +126,42 @@ export function PuzzlesScreen({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [personalCardId, setPersonalCardId] = useState<string | null>(null);
   const [openingCardId, setOpeningCardId] = useState<string | null>(null);
-  const [band, setBand] = useState<BandId>(() =>
-    plannedPuzzleBand(progress.profile, rewards),
-  );
-  const [focus, setFocus] = useState<PuzzleFocusFilter>(() => {
-    const planned = plannedFocus(rewards);
-    return planned === "all" ? "all" : planned;
-  });
   const [puzzles, setPuzzles] = useState<PuzzleRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
-  const [visibleCount, setVisibleCount] = useState(FIRST_PAGE_ROWS);
   const [sequence, setSequence] = useState<SequenceState | null>(null);
   const [summary, setSummary] = useState<LastSetSummary | null>(null);
   const [startingSet, setStartingSet] = useState(false);
   const [setError, setSetError] = useState<string | null>(null);
   const autoStartedRef = useRef(false);
+  const listScrollRef = useRef<number | null>(null);
   const plannedBand = plannedPuzzleBand(progress.profile, rewards);
   const plannedFocusValue = plannedFocus(rewards);
+  const band = puzzlesUi.band ?? plannedBand;
+  const focus: PuzzleFocusFilter =
+    puzzlesUi.focus ?? (plannedFocusValue === "all" ? "all" : plannedFocusValue);
+  const visibleCount = puzzlesUi.visibleCount;
+  const mode = puzzlesUi.mode;
+  const setMode = (next: PuzzleMode) =>
+    onPuzzlesUiChange((current) => ({ ...current, mode: next }));
+  const setBand = (next: BandId) =>
+    onPuzzlesUiChange((current) => ({
+      ...current,
+      band: next,
+      visibleCount: INITIAL_PUZZLES_VISIBLE,
+    }));
+  const setFocus = (next: PuzzleFocusFilter) =>
+    onPuzzlesUiChange((current) => ({
+      ...current,
+      focus: next,
+      visibleCount: INITIAL_PUZZLES_VISIBLE,
+    }));
+  const setVisibleCount = (updater: (count: number) => number) =>
+    onPuzzlesUiChange((current) => ({
+      ...current,
+      visibleCount: updater(current.visibleCount),
+    }));
   const today = todayISO();
   const todayPotdId = corePack
     ? selectPuzzleOfDayRecord(corePack, today).id
@@ -154,7 +182,6 @@ export function PuzzlesScreen({
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
-    setVisibleCount(FIRST_PAGE_ROWS);
     // Drop the previous selection's rows immediately so they are never shown under the
     // new band/focus heading while the new chunk is still loading.
     setPuzzles([]);
@@ -181,6 +208,7 @@ export function PuzzlesScreen({
   }, [corePack, band, focus, retryNonce]);
 
   const startPuzzle = (puzzle: PuzzleRecord, isPotd = false) => {
+    listScrollRef.current = window.scrollY;
     setSummary(null);
     setSequence({
       puzzles: [puzzle],
@@ -223,9 +251,13 @@ export function PuzzlesScreen({
         setSetError("No puzzles are available in this band and focus yet.");
         return;
       }
-      onModeChange("puzzles");
-      setBand(targetBand);
-      setFocus(targetFocus);
+      onPuzzlesUiChange((current) => ({
+        ...current,
+        mode: "puzzles",
+        band: targetBand,
+        focus: targetFocus,
+        visibleCount: INITIAL_PUZZLES_VISIBLE,
+      }));
       onSetOriginChange(origin);
       setSequence({
         puzzles: picked,
@@ -330,6 +362,14 @@ export function PuzzlesScreen({
     };
   }, [sequence, activePersonal, onSolverActiveChange]);
 
+  useLayoutEffect(() => {
+    if (sequence || activePersonal || activeOpeningCard) return;
+    const saved = listScrollRef.current;
+    if (saved === null) return;
+    listScrollRef.current = null;
+    window.scrollTo({ top: saved, left: 0, behavior: "auto" });
+  }, [sequence, activePersonal, activeOpeningCard, puzzles, loading, mode]);
+
   if (activePersonal) {
     return (
       <PuzzlePlayer
@@ -409,7 +449,7 @@ export function PuzzlesScreen({
                 role="radio"
                 aria-checked={selected}
                 tabIndex={selected ? 0 : -1}
-                onClick={() => onModeChange(item.id)}
+                onClick={() => setMode(item.id)}
                 onKeyDown={(event) => {
                   const step =
                     event.key === "ArrowRight" || event.key === "ArrowDown"
@@ -422,7 +462,7 @@ export function PuzzlesScreen({
                   const nextIndex =
                     (index + step + PUZZLE_MODES.length) % PUZZLE_MODES.length;
                   const next = PUZZLE_MODES[nextIndex];
-                  onModeChange(next.id);
+                  setMode(next.id);
                   const group = event.currentTarget.parentElement;
                   const radios = group
                     ? Array.from(
@@ -727,7 +767,10 @@ export function PuzzlesScreen({
                     <li key={record.id}>
                       <button
                         type="button"
-                        onClick={() => setPersonalCardId(record.id)}
+                        onClick={() => {
+                          listScrollRef.current = window.scrollY;
+                          setPersonalCardId(record.id);
+                        }}
                         aria-label={`Start ${puzzle.title}`}
                         className={ROW_BUTTON_CLASS}
                       >
@@ -761,7 +804,10 @@ export function PuzzlesScreen({
                     <li key={cardDef.id}>
                       <button
                         type="button"
-                        onClick={() => setOpeningCardId(cardDef.id)}
+                        onClick={() => {
+                          listScrollRef.current = window.scrollY;
+                          setOpeningCardId(cardDef.id);
+                        }}
                         data-opening-card-id={cardDef.id}
                         aria-label={`Start ${cardDef.title}`}
                         className={ROW_BUTTON_CLASS}

@@ -30,7 +30,8 @@ describe("puzzle filters and row labels", () => {
   it("formats focus labels and puzzle row text", () => {
     expect(puzzleFocusLabel("all")).toBe("All");
     expect(puzzleFocusLabel("london")).toBe("London");
-    expect(puzzleFocusLabel("missed_mate")).toBe("missed mate");
+    expect(puzzleFocusLabel("missed_mate")).toBe("Missed mate");
+    expect(puzzleFocusLabel("hanging_piece")).toBe("Hanging piece");
     expect(
       puzzleRowLabels({
         rating: 823,

@@ -2,6 +2,37 @@
 // components so the layout decisions can be unit tested.
 
 import type { Tab } from "./BottomTabs";
+import type { PuzzleFocusFilter } from "../lib/puzzleContent";
+import type { BandId } from "../lib/types";
+
+export interface PendingScroll {
+  tab: Tab;
+  sourceLineId?: string;
+  scrollY?: number;
+  rowId?: string;
+}
+
+export interface OpeningsUiState {
+  query: string;
+}
+
+export const initialOpeningsUi: OpeningsUiState = { query: "" };
+
+export interface PuzzlesUiState {
+  mode: "puzzles" | "my-games";
+  band: BandId | null;
+  focus: PuzzleFocusFilter | null;
+  visibleCount: number;
+}
+
+export const INITIAL_PUZZLES_VISIBLE = 10;
+
+export const initialPuzzlesUi: PuzzlesUiState = {
+  mode: "puzzles",
+  band: null,
+  focus: null,
+  visibleCount: INITIAL_PUZZLES_VISIBLE,
+};
 
 export type ViewTabInput =
   | { kind: "tabs"; tab: Tab }

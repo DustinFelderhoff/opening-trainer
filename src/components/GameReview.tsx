@@ -303,11 +303,13 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
           )}
         </div>
 
-        <div className="line-clamp-2 h-7 text-sm leading-none text-ink-soft">
-          <span className="font-semibold text-ink">
-            You {accuracyText(accuracy.user)} · Opp {accuracyText(accuracy.opponent)}
-          </span>{" "}
-          · <span>{opening}</span> ·{" "}
+        <div className="flex h-7 flex-col justify-center text-sm leading-none text-ink-soft">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 font-semibold text-ink">
+              You {accuracyText(accuracy.user)} · Opp {accuracyText(accuracy.opponent)}
+            </span>
+            <span className="min-w-0 flex-1 truncate">{opening}</span>
+          </div>
           <span>
             {counts.inaccuracy} inacc · {counts.mistake} mis · {counts.blunder} blunder
           </span>

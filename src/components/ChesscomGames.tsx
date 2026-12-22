@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { coachPackStatusLine, type CoachPack } from "../lib/coachPack";
 import { normalizeChesscomUsername } from "../lib/profile";
 import { Button } from "./ui";
@@ -21,6 +21,10 @@ interface ChesscomGamesProps {
   onOpenCrush?: () => void;
   crushCount?: number;
   onReviewGame?: (gameId: string) => void;
+  expanded: boolean;
+  showAll: boolean;
+  onExpandedChange: (expanded: boolean) => void;
+  onShowAllChange: (showAll: boolean) => void;
 }
 
 function formatGameDate(value: string): string {
@@ -45,10 +49,11 @@ export function ChesscomGames({
   onOpenCrush,
   crushCount = 0,
   onReviewGame,
+  expanded,
+  showAll,
+  onExpandedChange,
+  onShowAllChange,
 }: ChesscomGamesProps) {
-  const [showAll, setShowAll] = useState(false);
-  // Secondary content: collapsed by default to a one-line summary row.
-  const [expanded, setExpanded] = useState(false);
   const games = coachPack?.games ?? [];
   const visibleGames = showAll ? games : games.slice(0, 5);
   const running = Boolean(coachRun?.running);
@@ -65,17 +70,17 @@ export function ChesscomGames({
   });
   // Surface an analysis that starts while the list is collapsed.
   useEffect(() => {
-    if (running) {
-      setExpanded(true);
+    if (running && !expanded) {
+      onExpandedChange(true);
     }
-  }, [running]);
+  }, [running, expanded, onExpandedChange]);
   const bodyId = "chesscom-games-body";
 
   return (
     <div role="group" aria-label="Your Chess.com games" className="space-y-2">
       <button
         type="button"
-        onClick={() => setExpanded((value) => !value)}
+        onClick={() => onExpandedChange(!expanded)}
         aria-expanded={expanded}
         aria-controls={bodyId}
         className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-1 py-0.5 text-left hover:bg-paper"
@@ -218,7 +223,7 @@ export function ChesscomGames({
                 variant="secondary"
                 size="sm"
                 block
-                onClick={() => setShowAll((value) => !value)}
+                onClick={() => onShowAllChange(!showAll)}
               >
                 {showAll ? "Show fewer games" : `Show all ${games.length} games`}
               </Button>

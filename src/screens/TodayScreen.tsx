@@ -1,4 +1,12 @@
-import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from "react";
 import { OPENING_GROUPS } from "../data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
 import { CHECKPOINT_BY_ID } from "../lib/checkpoints";
@@ -46,6 +54,7 @@ import {
   sessionDoneLine,
   upNextStatusLine,
   type LastSetSummary,
+  type PendingScroll,
   type SessionSummary,
   type ShowLineContext,
 } from "../components/todayModel";
@@ -64,6 +73,8 @@ export interface TodayUi {
   openingSession: TodaySession | null;
   sessionXp: number;
   sessionFailed: boolean;
+  chesscomExpanded: boolean;
+  showAllGames: boolean;
 }
 
 export const initialTodayUi: TodayUi = {
@@ -73,6 +84,8 @@ export const initialTodayUi: TodayUi = {
   openingSession: null,
   sessionXp: 0,
   sessionFailed: false,
+  chesscomExpanded: false,
+  showAllGames: false,
 };
 
 interface TodayScreenProps {
@@ -85,6 +98,7 @@ interface TodayScreenProps {
   onClearNotice: () => void;
   todayUi: TodayUi;
   onTodayUiChange: Dispatch<SetStateAction<TodayUi>>;
+  pendingScrollRef?: MutableRefObject<PendingScroll | null>;
   badgeAnnouncements?: string[];
   onOpenRewards?: () => void;
   corePack: DecodedPuzzlePack | null;
@@ -150,6 +164,7 @@ export function TodayScreen({
   onClearNotice,
   todayUi,
   onTodayUiChange,
+  pendingScrollRef,
   badgeAnnouncements = [],
   onOpenRewards,
   corePack,
@@ -237,6 +252,33 @@ export function TodayScreen({
   const activeCheckpoint = showCheckpointId
     ? CHECKPOINT_BY_ID.get(showCheckpointId)
     : undefined;
+  const localScrollRef = useRef<PendingScroll | null>(null);
+  const scrollRef = pendingScrollRef ?? localScrollRef;
+  const rememberTodayPlace = (rowId: string) => {
+    scrollRef.current = { tab: "today", scrollY: window.scrollY, rowId };
+  };
+  useLayoutEffect(() => {
+    if (personalSession || openingSession || activeCheckpoint || showPotd) return;
+    const pending = scrollRef.current;
+    if (!pending || pending.tab !== "today") return;
+    scrollRef.current = null;
+    const saved = pending.scrollY ?? 0;
+    const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    if (saved <= max) {
+      window.scrollTo({ top: saved, left: 0, behavior: "auto" });
+      return;
+    }
+    const row = pending.rowId
+      ? Array.from(document.querySelectorAll<HTMLElement>("[data-today-row]")).find(
+          (element) => element.dataset.todayRow === pending.rowId,
+        )
+      : null;
+    if (row) {
+      row.scrollIntoView({ block: "center" });
+    } else {
+      window.scrollTo({ top: max, left: 0, behavior: "auto" });
+    }
+  }, [personalSession, openingSession, activeCheckpoint, showPotd, scrollRef]);
   const mappedPersonal = coachPack ? mapCoachPackPuzzles(coachPack) : [];
   const validOpeningCards = coachPack
     ? mapOpeningCards(coachPack)
@@ -596,7 +638,7 @@ export function TodayScreen({
         </Eyebrow>
 
         <div className="mt-2">
-          <div>
+          <div data-today-row="potd">
             <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
               <p className="text-base font-semibold text-ink">Puzzle of the day</p>
               {potdPuzzle && (
@@ -634,6 +676,7 @@ export function TodayScreen({
                   className="mt-2"
                   onClick={() => {
                     onClearNotice();
+                    rememberTodayPlace("potd");
                     setShowPotd(true);
                   }}
                   aria-describedby="potd-help"
@@ -677,7 +720,7 @@ export function TodayScreen({
           </div>
 
           {showFromGames && (
-            <div className="border-t border-paper-deep pt-2">
+            <div data-today-row="from-games" className="border-t border-paper-deep pt-2">
               <button
                 type="button"
                 onClick={() =>
@@ -713,7 +756,7 @@ export function TodayScreen({
                 className="mt-2 space-y-2"
               >
                 {mappedPersonal.length > 0 && (
-                  <div className="rounded-xl bg-paper p-3">
+                  <div data-today-row="personal-puzzles" className="rounded-xl bg-paper p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-base font-semibold text-ink">
                         Personal puzzles
@@ -727,9 +770,10 @@ export function TodayScreen({
                         variant="secondary"
                         block
                         className="mt-2"
-                        onClick={() =>
-                          startSession("personalSession", duePersonalIds)
-                        }
+                        onClick={() => {
+                          rememberTodayPlace("personal-puzzles");
+                          startSession("personalSession", duePersonalIds);
+                        }}
                       >
                         Practise due personal puzzles ({duePersonalIds.length})
                       </Button>
@@ -741,7 +785,7 @@ export function TodayScreen({
                   </div>
                 )}
                 {validOpeningCards.length > 0 && (
-                  <div className="rounded-xl bg-paper p-3">
+                  <div data-today-row="opening-cards" className="rounded-xl bg-paper p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-base font-semibold text-ink">
                         Opening cards due
@@ -755,9 +799,10 @@ export function TodayScreen({
                         variant="secondary"
                         block
                         className="mt-2"
-                        onClick={() =>
-                          startSession("openingSession", dueOpeningIds)
-                        }
+                        onClick={() => {
+                          rememberTodayPlace("opening-cards");
+                          startSession("openingSession", dueOpeningIds);
+                        }}
                       >
                         Practise due opening cards ({dueOpeningIds.length})
                       </Button>
@@ -786,6 +831,22 @@ export function TodayScreen({
                 onClearNotice();
                 onReviewGame(gameId);
               }}
+              expanded={todayUi.chesscomExpanded}
+              showAll={todayUi.showAllGames}
+              onExpandedChange={(next) =>
+                setUi((current) =>
+                  current.chesscomExpanded === next
+                    ? current
+                    : { ...current, chesscomExpanded: next },
+                )
+              }
+              onShowAllChange={(next) =>
+                setUi((current) =>
+                  current.showAllGames === next
+                    ? current
+                    : { ...current, showAllGames: next },
+                )
+              }
             />
           </div>
         </div>
@@ -885,6 +946,7 @@ export function TodayScreen({
                     return (
                       <li
                         key={checkpoint.id}
+                        data-today-row={`checkpoint-${checkpoint.id}`}
                         className="flex items-center justify-between gap-2 rounded-xl bg-paper py-1 pl-3 pr-1 text-sm"
                       >
                         <div className="min-w-0">
@@ -907,6 +969,7 @@ export function TodayScreen({
                           className="shrink-0"
                           onClick={() => {
                             onClearNotice();
+                            rememberTodayPlace(`checkpoint-${checkpoint.id}`);
                             setShowCheckpointId(checkpoint.id);
                           }}
                         >

@@ -269,15 +269,58 @@ export function slicePuzzlesForUnit<T extends FocusPuzzleCandidate>(
   return slice.length > 0 ? slice : sorted;
 }
 
+export interface FocusSetProgress {
+  nodeId: string;
+  ids: string[];
+  index: number;
+}
+
 export interface FocusProgressEntry {
   completed: string[];
   updatedAt?: string;
+  setProgress?: FocusSetProgress;
 }
 
 export interface FocusFlowState {
   version: 1;
   lastFocus: FocusId | null;
   focuses: Partial<Record<FocusId, FocusProgressEntry>>;
+}
+
+/** Saves the active puzzle set position for a focus path (additive optional field). */
+export function saveFocusSetProgress(
+  state: FocusFlowState,
+  focusId: FocusId,
+  progress: FocusSetProgress,
+): FocusFlowState {
+  const entry = state.focuses[focusId];
+  return {
+    ...state,
+    focuses: {
+      ...state.focuses,
+      [focusId]: {
+        ...(entry ?? { completed: [] }),
+        setProgress: {
+          nodeId: progress.nodeId,
+          ids: [...progress.ids],
+          index: progress.index,
+        },
+      },
+    },
+  };
+}
+
+/** Honest picker card subtitle based on the band's usable puzzle pool. */
+export function focusSubtitle(path: FocusPath, band: BandId): string {
+  if (path.id === "tactics") {
+    return TACTICS_AVAILABLE_BANDS.includes(band)
+      ? `${FOCUS_PUZZLES_PER_SET}-puzzle sets at your planned band`
+      : "Puzzle sets at your planned band";
+  }
+  if (path.id === "london" || path.id === "caro-kann") {
+    return `${path.id === "london" ? "White" : "Black"} repertoire · lessons, drills and 2-puzzle sets`;
+  }
+  return path.subtitle;
 }
 
 export function emptyFocusFlowState(): FocusFlowState {
@@ -390,6 +433,27 @@ export function readFocusFlowState(value: unknown): FocusFlowState {
       const entry: FocusProgressEntry = { completed };
       if (typeof raw.updatedAt === "string" && raw.updatedAt.length > 0) {
         entry.updatedAt = raw.updatedAt;
+      }
+      const setProgress = raw.setProgress;
+      if (
+        isRecord(setProgress) &&
+        typeof setProgress.nodeId === "string" &&
+        setProgress.nodeId.length > 0 &&
+        Array.isArray(setProgress.ids) &&
+        setProgress.ids.length > 0 &&
+        setProgress.ids.every(
+          (id): id is string => typeof id === "string" && id.length > 0,
+        ) &&
+        typeof setProgress.index === "number" &&
+        Number.isInteger(setProgress.index) &&
+        setProgress.index >= 0 &&
+        setProgress.index < setProgress.ids.length
+      ) {
+        entry.setProgress = {
+          nodeId: setProgress.nodeId,
+          ids: [...setProgress.ids],
+          index: setProgress.index,
+        };
       }
       focuses[focusId] = entry;
     }

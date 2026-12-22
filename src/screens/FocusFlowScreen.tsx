@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { BookIcon, CheckIcon, PlayIcon, PuzzleIcon } from "../components/Icons";
 import {
   Button,
@@ -20,9 +27,11 @@ import {
   emptyFocusFlowState,
   focusPathNodes,
   focusPathProgress,
+  focusSubtitle,
   isNodeComplete,
   nextFocusNode,
   pickCurrentFocus,
+  saveFocusSetProgress,
   selectFocus,
   slicePuzzlesForUnit,
   type FocusFlowState,
@@ -114,8 +123,13 @@ export function FocusFlowScreen({
   );
   const flowStateRef = useRef<FocusFlowState | null>(initialStateRef.current ?? null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerFrom, setPickerFrom] = useState<"today" | "path">("today");
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
   const [puzzleStep, setPuzzleStep] = useState<PuzzleStepState | null>(null);
+  const pathScrollRef = useRef(0);
+  const pathRestoreRef = useRef<number | null>(null);
+  const pathJustOpenedRef = useRef(true);
+  const lastFocusRef = useRef<string | null>(null);
   const onStateChangeRef = useRef(onStateChange);
   onStateChangeRef.current = onStateChange;
   const progressRef = useRef(progress);
@@ -162,6 +176,16 @@ export function FocusFlowScreen({
     return focusPathNodes(currentFocus).find((node) => node.id === activeNodeId) ?? null;
   }, [activeNodeId, currentFocus]);
 
+  const pathNodes = useMemo(
+    () => (currentFocus ? focusPathNodes(currentFocus) : []),
+    [currentFocus],
+  );
+  const pathNextNode = useMemo(
+    () => (currentFocus && flowState ? nextFocusNode(currentFocus, flowState) : null),
+    [currentFocus, flowState],
+  );
+  const pathCurrentNode = pathNextNode ?? pathNodes[0] ?? null;
+
   const solverVisible = Boolean(
     activeNode &&
       (activeNode.kind !== "puzzles" || puzzleStep?.status === "ready"),
@@ -172,6 +196,35 @@ export function FocusFlowScreen({
       if (solverVisible) onSolverActiveChange?.(false);
     };
   }, [solverVisible, onSolverActiveChange]);
+
+  useLayoutEffect(() => {
+    if (!flowState || pickerOpen || !currentFocus || activeNode) return;
+    if (pathRestoreRef.current !== null) {
+      const saved = pathRestoreRef.current;
+      pathRestoreRef.current = null;
+      lastFocusRef.current = currentFocus.id;
+      window.scrollTo({ top: saved, left: 0, behavior: "auto" });
+      return;
+    }
+    const focusChanged = lastFocusRef.current !== currentFocus.id;
+    lastFocusRef.current = currentFocus.id;
+    if (focusChanged || pathJustOpenedRef.current) {
+      pathJustOpenedRef.current = false;
+      window.scrollTo({ top: 0, left: 0, behavior: "auto" });
+    }
+    if (pathCurrentNode) {
+      const node = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-focus-node]"),
+      ).find((element) => element.dataset.focusNode === pathCurrentNode.id);
+      node?.scrollIntoView({ block: "center" });
+    }
+  }, [
+    flowState,
+    pickerOpen,
+    currentFocus?.id,
+    activeNode?.id,
+    pathCurrentNode?.id,
+  ]);
 
   const applyFlowState = useCallback((next: FocusFlowState) => {
     const current = flowStateRef.current;
@@ -196,19 +249,45 @@ export function FocusFlowScreen({
     setPuzzleStep(null);
   };
 
+  const openPicker = () => {
+    if (currentFocus) {
+      pathScrollRef.current = window.scrollY;
+      setPickerFrom("path");
+    } else {
+      setPickerFrom("today");
+    }
+    setActiveNodeId(null);
+    setPuzzleStep(null);
+    setPickerOpen(true);
+  };
+
+  const closePicker = () => {
+    if (pickerFrom === "path" && currentFocus) {
+      pathRestoreRef.current = pathScrollRef.current;
+      setPickerOpen(false);
+      setPickerFrom("today");
+      return;
+    }
+    onExit();
+  };
+
   const handleSelectFocus = (focusId: FocusId) => {
     const current = flowStateRef.current;
     if (!current) return;
     applyFlowState(selectFocus(current, focusId));
     setPickerOpen(false);
+    setPickerFrom("today");
     setActiveNodeId(null);
     setPuzzleStep(null);
+    pathJustOpenedRef.current = true;
+    window.scrollTo({ top: 0, left: 0, behavior: "auto" });
   };
 
   const activeNodeKey = activeNode?.id ?? null;
   const activeNodeKind = activeNode?.kind ?? null;
   const activePuzzleFocus = activeNode?.puzzleFocus ?? null;
   const activeUnitCount = currentFocus?.units.length ?? 1;
+  const activeFocusId = currentFocus?.id ?? null;
 
   useEffect(() => {
     if (!activeNodeKey || activeNodeKind !== "puzzles") {
@@ -227,29 +306,73 @@ export function FocusFlowScreen({
         if (cancelled) return;
         const rewards = progressRef.current.rewards ?? emptyRewards();
         const unitCount = activeUnitCount > 0 ? activeUnitCount : 1;
-        const sliced = slicePuzzlesForUnit(loaded, activeNodeKey, unitCount);
-        let picked = pickPuzzleSet(
-          sliced,
-          rewards,
-          band,
-          focus,
-          FOCUS_PUZZLES_PER_SET,
-          [],
-        );
-        if (picked.length === 0) {
+        const saved = activeFocusId
+          ? flowStateRef.current?.focuses[activeFocusId]?.setProgress
+          : undefined;
+        let picked: PuzzleRecord[] | null = null;
+        let resumeIndex = 0;
+        if (
+          saved &&
+          saved.nodeId === activeNodeKey &&
+          saved.ids.length > 0 &&
+          saved.index >= 0 &&
+          saved.index < saved.ids.length
+        ) {
+          const byId = new Map(loaded.map((puzzle) => [puzzle.id, puzzle] as const));
+          const savedPuzzles = saved.ids
+            .map((id) => byId.get(id))
+            .filter((puzzle): puzzle is PuzzleRecord => Boolean(puzzle));
+          if (savedPuzzles.length === saved.ids.length) {
+            picked = savedPuzzles;
+            resumeIndex = saved.index;
+          }
+        }
+        if (!picked) {
+          const sliced = slicePuzzlesForUnit(loaded, activeNodeKey, unitCount);
           picked = pickPuzzleSet(
-            loaded,
+            sliced,
             rewards,
             band,
             focus,
             FOCUS_PUZZLES_PER_SET,
             [],
           );
+          if (picked.length === 0) {
+            picked = pickPuzzleSet(
+              loaded,
+              rewards,
+              band,
+              focus,
+              FOCUS_PUZZLES_PER_SET,
+              [],
+            );
+          }
         }
         if (picked.length === 0) {
           setPuzzleStep({ status: "empty" });
-        } else {
-          setPuzzleStep({ status: "ready", puzzles: picked, index: 0 });
+          return;
+        }
+        const ready = picked;
+        setPuzzleStep({ status: "ready", puzzles: ready, index: resumeIndex });
+        const currentFlow = flowStateRef.current;
+        if (activeFocusId && currentFlow) {
+          const existing = currentFlow.focuses[activeFocusId]?.setProgress;
+          const ids = ready.map((puzzle) => puzzle.id);
+          const unchanged =
+            existing &&
+            existing.nodeId === activeNodeKey &&
+            existing.index === resumeIndex &&
+            existing.ids.length === ids.length &&
+            existing.ids.every((id, i) => id === ids[i]);
+          if (!unchanged) {
+            applyFlowState(
+              saveFocusSetProgress(currentFlow, activeFocusId, {
+                nodeId: activeNodeKey,
+                ids,
+                index: resumeIndex,
+              }),
+            );
+          }
         }
       })
       .catch((error: unknown) => {
@@ -272,6 +395,8 @@ export function FocusFlowScreen({
     activeNodeKind,
     activePuzzleFocus,
     activeUnitCount,
+    activeFocusId,
+    applyFlowState,
   ]);
 
   if (!flowState) {
@@ -286,7 +411,7 @@ export function FocusFlowScreen({
     return (
       <div className="space-y-5">
         <ScreenHeader
-          back={{ label: "Back", onClick: onExit }}
+          back={{ label: "Back", onClick: closePicker }}
           eyebrow="Focus flow"
           title="Choose a focus"
           subtitle="Pick a guided path. Lessons, drills and puzzles unlock one step at a time."
@@ -310,7 +435,7 @@ export function FocusFlowScreen({
                       {path.title}
                     </h2>
                     <p className="mt-1 text-sm leading-snug text-ink-soft">
-                      {path.subtitle}
+                      {focusSubtitle(path, band)}
                     </p>
                   </div>
                   {isLast && path.available && (
@@ -484,7 +609,18 @@ export function FocusFlowScreen({
           nextLabel={hasNext ? "Next" : "Finish"}
           onNext={() => {
             if (hasNext) {
-              setPuzzleStep({ ...puzzleStep, index: index + 1 });
+              const nextIndex = index + 1;
+              setPuzzleStep({ ...puzzleStep, index: nextIndex });
+              const currentFlow = flowStateRef.current;
+              if (currentFlow) {
+                applyFlowState(
+                  saveFocusSetProgress(currentFlow, currentFocus.id, {
+                    nodeId: activeNode.id,
+                    ids: puzzles.map((puzzle) => puzzle.id),
+                    index: nextIndex,
+                  }),
+                );
+              }
             } else {
               markComplete(currentFocus.id, activeNode.id);
               backToPath();
@@ -524,8 +660,8 @@ export function FocusFlowScreen({
     );
   }
 
-  const nodes = focusPathNodes(currentFocus);
-  const nextNode = nextFocusNode(currentFocus, flowState);
+  const nodes = pathNodes;
+  const nextNode = pathNextNode;
   const { done, total } = focusPathProgress(currentFocus, flowState);
   const continueNode = nextNode ?? nodes[0] ?? null;
   const nodeIndexById = new Map(nodes.map((node, index) => [node.id, index] as const));
@@ -536,15 +672,7 @@ export function FocusFlowScreen({
         <ScreenHeader
           back={{ label: "Back", onClick: onExit }}
           topRight={
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
-                setActiveNodeId(null);
-                setPuzzleStep(null);
-                setPickerOpen(true);
-              }}
-            >
+            <Button variant="secondary" size="sm" onClick={openPicker}>
               Change focus
             </Button>
           }
@@ -604,9 +732,11 @@ export function FocusFlowScreen({
                     )}
                     <button
                       type="button"
+                      data-focus-node={node.id}
                       disabled={locked}
                       onClick={() => {
                         if (locked) return;
+                        pathJustOpenedRef.current = false;
                         setPuzzleStep(null);
                         setActiveNodeId(node.id);
                       }}

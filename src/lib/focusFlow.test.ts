@@ -14,10 +14,12 @@ import {
   focusNodeUnitIndex,
   focusPathNodes,
   focusPathProgress,
+  focusSubtitle,
   isNodeComplete,
   nextFocusNode,
   pickCurrentFocus,
   readFocusFlowState,
+  saveFocusSetProgress,
   selectFocus,
   slicePuzzlesForUnit,
   type FocusPath,
@@ -310,6 +312,74 @@ describe("readFocusFlowState", () => {
       focuses: {},
     });
     expect(parsed.lastFocus).toBeNull();
+  });
+
+  it("keeps a valid setProgress and drops invalid values", () => {
+    const valid = readFocusFlowState({
+      version: 1,
+      lastFocus: "london",
+      focuses: {
+        london: {
+          completed: [],
+          setProgress: {
+            nodeId: "london:u1:puzzles",
+            ids: ["p1", "p2"],
+            index: 1,
+          },
+        },
+        tactics: {
+          completed: [],
+          setProgress: { nodeId: "tactics:u1:puzzles", ids: ["p1"], index: 2 },
+        },
+        "caro-kann": {
+          completed: [],
+          setProgress: { nodeId: "caro-kann:u1:puzzles", ids: [1], index: 0 },
+        },
+        games: {
+          completed: [],
+          setProgress: { nodeId: "", ids: ["p1"], index: 0 },
+        },
+      },
+    });
+    expect(valid.focuses.london?.setProgress).toEqual({
+      nodeId: "london:u1:puzzles",
+      ids: ["p1", "p2"],
+      index: 1,
+    });
+    expect(valid.focuses.tactics?.setProgress).toBeUndefined();
+    expect(valid.focuses["caro-kann"]?.setProgress).toBeUndefined();
+    expect(valid.focuses.games?.setProgress).toBeUndefined();
+  });
+
+  it("clears setProgress when a node completes", () => {
+    const state = saveFocusSetProgress(
+      selectFocus(emptyFocusFlowState(), "london"),
+      "london",
+      { nodeId: "london:u1:puzzles", ids: ["p1", "p2"], index: 1 },
+    );
+    expect(state.focuses.london?.setProgress?.index).toBe(1);
+    const completed = completeFocusNode(state, "london", "london:u1:puzzles");
+    expect(completed.focuses.london?.completed).toContain("london:u1:puzzles");
+    expect(completed.focuses.london?.setProgress).toBeUndefined();
+  });
+});
+
+describe("focusSubtitle", () => {
+  const paths = buildFocusPaths({ repertoire, band: "800-999", coachPack: null });
+
+  it("uses honest puzzle set sizes for each focus and band", () => {
+    expect(focusSubtitle(paths[0], "800-999")).toBe(
+      "White repertoire · lessons, drills and 2-puzzle sets",
+    );
+    expect(focusSubtitle(paths[1], "800-999")).toBe(
+      "Black repertoire · lessons, drills and 2-puzzle sets",
+    );
+    expect(focusSubtitle(paths[2], "800-999")).toBe(
+      "5-puzzle sets at your planned band",
+    );
+    expect(focusSubtitle(paths[2], "1600-1800")).toBe(
+      "Puzzle sets at your planned band",
+    );
   });
 });
 

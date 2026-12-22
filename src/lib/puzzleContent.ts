@@ -184,14 +184,9 @@ export const PUZZLE_FOCUS_CHIPS: ReadonlyArray<{
   (filter) => filter.id !== "own-game" && filter.id !== "crush",
 ).map(({ id, label }) => ({ id, label }));
 
-const FOCUS_LABELS: Record<string, string> = {
-  all: "All",
-  london: "London",
-  "caro-kann": "Caro-Kann",
-  "middlegame-tactics": "Middlegame tactics",
-  "own-game": "My games",
-  crush: "Crush",
-};
+const FOCUS_LABELS: Record<string, string> = Object.fromEntries(
+  PUZZLE_FOCUS_FILTERS.map((filter) => [filter.id, filter.label]),
+);
 
 export function puzzleFocusLabel(value: string): string {
   return FOCUS_LABELS[value] ?? value.replace(/_/g, " ");
