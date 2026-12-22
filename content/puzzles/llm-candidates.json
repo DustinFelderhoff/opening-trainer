@@ -1,0 +1,1239 @@
+{
+  "schema": 1,
+  "source": {
+    "id": "llm-generated",
+    "name": "LLM-composed puzzle candidates (first batch)",
+    "model": "DeepSeek V4.1 Flash 1214 (opencode-go free model)",
+    "date": "2026-12-22",
+    "license": "CC0 1.0 Public Domain Dedication: original positions composed by the model for this project and dedicated to the public domain; no third-party text, puzzles or openings data used. Not engine-tuned: the model wrote each FEN/line in one pass, then scripts/validate-llm-puzzles.mjs checks legality and the Stockfish gate.",
+    "note": "Side to move is stored in the FEN. `solution` is the UCI line the model intended (first move must equal the engine best move to pass the gate; final verified records store the engine PV up to 6 plies). `themes` are the LPK1 tags that route the record to `motif` in app/content/scripts/lib/chunks.mjs."
+  },
+  "candidates": [
+    {
+      "id": "llm-001",
+      "fen": "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "a1a8"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "backRankMate"
+      ],
+      "theme": "Back-rank mate: rook to a8, the black king is boxed in by its own pawns.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-002",
+      "fen": "6k1/5ppp/8/8/8/8/5PPP/1R4K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "b1b8"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "backRankMate"
+      ],
+      "theme": "Back-rank mate delivered by the b-file rook.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-003",
+      "fen": "6k1/5ppp/8/8/8/8/5PPP/2R3K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "c1c8"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "backRankMate"
+      ],
+      "theme": "Back-rank mate delivered by the c-file rook.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-004",
+      "fen": "6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d1d8"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "backRankMate"
+      ],
+      "theme": "Back-rank mate delivered by the d-file rook.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-005",
+      "fen": "6k1/5ppp/8/8/8/8/5PPP/4R1K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "e1e8"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "backRankMate"
+      ],
+      "theme": "Back-rank mate delivered by the e-file rook.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-006",
+      "fen": "r5k1/5ppp/8/8/8/8/P4PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "a8a1"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "backRankMate"
+      ],
+      "theme": "Black's rook mates on a1: White's king is boxed in on the back rank.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-007",
+      "fen": "2r3k1/5ppp/8/8/8/8/P4PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "c8c1"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "backRankMate"
+      ],
+      "theme": "Black's rook mates on c1 along the empty first rank.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-008",
+      "fen": "4r1k1/5ppp/8/8/8/8/P4PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "e8e1"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "backRankMate"
+      ],
+      "theme": "Black's rook mates on e1 along the empty first rank.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-009",
+      "fen": "6rk/6pp/8/4N3/8/8/5PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "e5f7"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "smotheredMate"
+      ],
+      "theme": "Smothered mate: knight to f7 checks the h8 king, hemmed in by its own rook and pawns.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-010",
+      "fen": "6k1/8/8/8/4n3/8/6PP/6RK b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "e4f2"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "smotheredMate"
+      ],
+      "theme": "Smothered mate: Black knight to f2 mates the h1 king trapped by its own rook and pawns.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-011",
+      "fen": "6k1/5ppp/8/8/8/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d1d8"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "backRankMate"
+      ],
+      "theme": "Queen to d8 mates on the back rank through the empty eighth rank.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-012",
+      "fen": "3q2k1/5ppp/8/8/8/8/P4PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "d8d1"
+      ],
+      "motif": "king_safety",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "backRankMate"
+      ],
+      "theme": "Black queen to d1 mates on the back rank.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-013",
+      "fen": "7k/4Q3/6K1/8/8/8/8/8 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "e7g7"
+      ],
+      "motif": "missed_mate",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "mate",
+        "mateIn1"
+      ],
+      "theme": "Queen to g7 mates, protected by the g6 king.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-014",
+      "fen": "6k1/5ppp/8/2B3N1/8/3Q4/8/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d3h7"
+      ],
+      "motif": "missed_mate",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "mate",
+        "mateIn1"
+      ],
+      "theme": "Queen takes h7 mate: bishop on c5 covers f8 and the g5 knight protects h7.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-015",
+      "fen": "6k1/5p1p/8/2B3N1/8/3Q4/8/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d3h7"
+      ],
+      "motif": "missed_mate",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "mate",
+        "mateIn1"
+      ],
+      "theme": "Queen takes h7 mate: the g5 knight guards h7 and the c5 bishop covers f8.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-016",
+      "fen": "7k/6pp/8/8/8/6Q1/5PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "g3b8"
+      ],
+      "motif": "missed_mate",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "mate",
+        "mateIn1"
+      ],
+      "theme": "Queen swings along the diagonal to b8 for mate on the eighth rank.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-017",
+      "fen": "6k1/5ppp/6Q1/8/8/8/6PP/7K b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "g6b1"
+      ],
+      "motif": "missed_mate",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "mate",
+        "mateIn1"
+      ],
+      "theme": "Black queen to b1 mates along the first rank.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-018",
+      "fen": "3qkb2/3p1ppp/5n2/7Q/2B5/5N2/5PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "h5f7"
+      ],
+      "motif": "missed_mate",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "mate",
+        "mateIn1"
+      ],
+      "theme": "Scholar-style Qxf7 mate: the c4 bishop protects f7 and the black king's pieces block every escape.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-019",
+      "fen": "6k1/5ppp/5n2/2b5/7q/5N2/3P1PPP/3QKB2 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "h4f2"
+      ],
+      "motif": "missed_mate",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "mate",
+        "mateIn1"
+      ],
+      "theme": "Black Qxf2 mate: the c5 bishop protects f2 and White's own pieces block the e1 king.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-020",
+      "fen": "7k/8/7K/8/8/8/8/R7 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "a1a8"
+      ],
+      "motif": "missed_mate",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "mate",
+        "mateIn1"
+      ],
+      "theme": "King-and-rook mate: the h6 king covers g7 and h7 while the rook delivers mate on a8.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-021",
+      "fen": "r7/8/8/8/8/7k/8/7K b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "a8a1"
+      ],
+      "motif": "missed_mate",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "mate",
+        "mateIn1"
+      ],
+      "theme": "Black king-and-rook mate: the h3 king covers g2 and h2 while the rook mates on a1.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-022",
+      "fen": "6rk/6pp/8/6N1/8/8/5PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "g5f7"
+      ],
+      "motif": "missed_mate",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "mate",
+        "mateIn1"
+      ],
+      "theme": "Knight to f7 mates the h8 king smothered by its own g8 rook and g7/h7 pawns.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-023",
+      "fen": "6k1/p4ppp/8/3b4/8/8/5PPP/3R2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d1d5"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "Loose bishop on d5: the rook takes it along the open d-file.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-024",
+      "fen": "3r2k1/5ppp/8/8/3B4/8/P4PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "d8d4"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "Undefended bishop on d4: Black's rook captures it down the d-file.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-025",
+      "fen": "6k1/p4ppp/8/4n3/8/8/5PPP/4R1K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "e1e5"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "Loose knight on e5: the rook takes it up the open e-file.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-026",
+      "fen": "6k1/5ppp/8/R2q4/8/7P/5PP1/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "d5a5"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "White's rook on a5 is undefended: the queen takes it along the fifth rank.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-027",
+      "fen": "6k1/p4ppp/8/4n3/8/2B5/5PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "c3e5"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "Loose knight on e5: the c3 bishop takes it on the long diagonal.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-028",
+      "fen": "6k1/5ppp/8/4b3/3N4/8/5PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "e5d4"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "Undefended knight on d4: the e5 bishop takes it.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-029",
+      "fen": "6k1/5p1p/6p1/3r4/8/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d1d5"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "Loose rook on d5: the queen takes it up the open d-file.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-030",
+      "fen": "6k1/p2q1ppp/8/4N3/8/8/5PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "e5d7"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "Undefended queen on d7: the e5 knight jumps in and takes it.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-031",
+      "fen": "6k1/5ppp/8/3Q1n2/8/8/5PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "f6d5"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "White queen on d5 is loose: the f6 knight takes it.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-032",
+      "fen": "6k1/p4p1p/7r/8/8/8/5PPP/2B3K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "c1h6"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "Undefended rook on h6: the c1 bishop takes it along the long diagonal.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-033",
+      "fen": "6k1/5ppp/8/5n2/7R/8/5PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "f5h4"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "White rook on h4 is loose: the f5 knight takes it.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-034",
+      "fen": "6k1/p4ppp/8/3n4/8/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d1d5"
+      ],
+      "motif": "hanging_piece",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "hangingPiece"
+      ],
+      "theme": "Undefended knight on d5: the queen takes it along the d-file.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-035",
+      "fen": "6k1/5ppp/8/4p3/2N5/8/5PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "c4e5"
+      ],
+      "motif": "hanging_pawn",
+      "estimatedBand": "1400-1599",
+      "themes": [
+        "hangingPawn"
+      ],
+      "theme": "Free centre pawn on e5: the c4 knight captures it.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-036",
+      "fen": "6k1/5ppp/8/5n2/4P3/8/5PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "f6e4"
+      ],
+      "motif": "hanging_pawn",
+      "estimatedBand": "1400-1599",
+      "themes": [
+        "hangingPawn"
+      ],
+      "theme": "Loose e4 pawn: Black's f6 knight captures it.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-037",
+      "fen": "6k1/5ppp/1p6/2P5/8/8/5PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "c5b6"
+      ],
+      "motif": "hanging_pawn",
+      "estimatedBand": "1400-1599",
+      "themes": [
+        "hangingPawn"
+      ],
+      "theme": "Pawn takes pawn: the c5 pawn wins the loose b6 pawn.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-038",
+      "fen": "6k1/5ppp/2p5/1P6/8/8/5PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "c6b5"
+      ],
+      "motif": "hanging_pawn",
+      "estimatedBand": "1400-1599",
+      "themes": [
+        "hangingPawn"
+      ],
+      "theme": "Pawn takes pawn: Black's c6 pawn wins the b5 pawn.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-039",
+      "fen": "5rk1/5ppp/8/3p4/8/8/5PPP/3R2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d1d5"
+      ],
+      "motif": "hanging_pawn",
+      "estimatedBand": "1400-1599",
+      "themes": [
+        "hangingPawn"
+      ],
+      "theme": "Rook takes the undefended d5 pawn, restoring material balance.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-040",
+      "fen": "3r2k1/5ppp/8/8/3P4/8/5PPP/5RK1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "d8d4"
+      ],
+      "motif": "hanging_pawn",
+      "estimatedBand": "1400-1599",
+      "themes": [
+        "hangingPawn"
+      ],
+      "theme": "Black rook takes the undefended d4 pawn, restoring material balance.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-041",
+      "fen": "6k1/4qppp/8/3p4/8/8/P4PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d1d5"
+      ],
+      "motif": "hanging_pawn",
+      "estimatedBand": "1400-1599",
+      "themes": [
+        "hangingPawn"
+      ],
+      "theme": "Queen takes the loose d5 pawn in a queen endgame.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-042",
+      "fen": "6k1/5ppp/8/8/3P3q/8/5PPP/4Q1K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "h4d4"
+      ],
+      "motif": "hanging_pawn",
+      "estimatedBand": "1400-1599",
+      "themes": [
+        "hangingPawn"
+      ],
+      "theme": "Black queen takes the undefended d4 pawn.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-043",
+      "fen": "q4k2/p5p1/8/8/8/8/5PP1/6RK w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "h1h8",
+        "f8e7",
+        "h8a8"
+      ],
+      "motif": "allowed_pin",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "skewer"
+      ],
+      "theme": "Rook skewer: Rh8+ checks the f8 king on the eighth rank with the a8 queen lined up behind.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-044",
+      "fen": "3q4/3k1ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "a1d1",
+        "d7e6",
+        "d1d8"
+      ],
+      "motif": "allowed_pin",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "skewer"
+      ],
+      "theme": "Rook skewer: Rd1+ checks the d7 king with the d8 queen behind it.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-045",
+      "fen": "4k3/pp3ppp/2n5/1B1P4/8/8/5PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d5c6"
+      ],
+      "motif": "allowed_pin",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "pin"
+      ],
+      "theme": "Pinned knight on c6: the d5 pawn captures it, winning a piece for a pawn.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-046",
+      "fen": "6k1/5ppp/8/8/1b1p4/2N5/PP3PPP/4K3 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "d4c3"
+      ],
+      "motif": "allowed_pin",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "pin"
+      ],
+      "theme": "Knight on c3 pinned to the e1 king by the b4 bishop: ...dxc3 wins it for a pawn.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-047",
+      "fen": "4k3/p3qp1p/8/5P2/8/8/2N3PP/4R1K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "f5f6"
+      ],
+      "motif": "allowed_pin",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "pin"
+      ],
+      "theme": "Queen pinned on the e-file: f6 attacks it and it cannot leave e7.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-048",
+      "fen": "4r1k1/6pp/2n5/8/5p2/8/P3QP1P/4K3 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "f4f3"
+      ],
+      "motif": "allowed_pin",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "pin"
+      ],
+      "theme": "White queen pinned on the e-file by the e8 rook: ...f3 attacks it and wins it.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-049",
+      "fen": "3r4/3k1ppp/8/8/8/8/5PPP/Q5K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "a1d1",
+        "d7e6",
+        "d1d8"
+      ],
+      "motif": "allowed_pin",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "skewer"
+      ],
+      "theme": "Queen skewer: Qd1+ checks the d7 king with the d8 rook behind it.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-050",
+      "fen": "3q2k1/p4pp1/5n2/6B1/4P3/7P/5PP1/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "e4e5"
+      ],
+      "motif": "allowed_pin",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "pin"
+      ],
+      "theme": "Knight f6 is pinned to the d8 queen by the g5 bishop: e5 attacks it and wins material.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-051",
+      "fen": "r1q3k1/p4ppp/8/3N4/8/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d5e7",
+        "g8h8",
+        "e7c8"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Knight fork: Ne7+ checks the g8 king and hits the c8 queen.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-052",
+      "fen": "2r3k1/p4ppp/8/q2N4/8/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d5e7",
+        "g8h8",
+        "e7c8"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Knight fork: Ne7+ checks the g8 king and hits the c8 rook.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-053",
+      "fen": "r3k3/5ppp/8/3N4/7q/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d5c7",
+        "e8e7",
+        "c7a8"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Knight fork: Nc7+ checks the e8 king and attacks the a8 rook.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-054",
+      "fen": "3rq1k1/p4p1p/8/3N4/8/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d5f6",
+        "g8g7",
+        "f6e8"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Knight fork: Nf6+ checks the g8 king and attacks the e8 queen.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-055",
+      "fen": "r5k1/5ppp/4q3/3N4/8/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d5c7",
+        "e6c8",
+        "c7a8"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Knight fork: Nc7 hits both the a8 rook and the e6 queen.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-056",
+      "fen": "6k1/p5pp/3n1n2/8/4P3/8/5PPP/4R1K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "e4e5"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Pawn fork: e5 attacks both black knights on d6 and f6.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-057",
+      "fen": "6k1/5ppp/1n1n4/8/2P5/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "c4c5"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Pawn fork: c5 attacks both knights on b6 and d6.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-058",
+      "fen": "2q3k1/p4ppp/8/5N2/8/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "f5e7",
+        "g8h8",
+        "e7c8"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Knight fork: Ne7+ checks the g8 king and attacks the c8 queen.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-059",
+      "fen": "6k1/5ppp/8/4n3/8/8/5P1P/4Q1K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "e5f3",
+        "g1g2",
+        "f3e1"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Knight fork with check: ...Nf3+ hits the g1 king and the e1 queen.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-060",
+      "fen": "r3r1k1/5ppp/8/3N4/8/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d5c7",
+        "e8e7",
+        "c7a8"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Knight fork: Nc7 attacks both rooks on a8 and e8.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-061",
+      "fen": "6k1/5ppp/8/8/1n6/8/5PPP/R3R1K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "b4c2",
+        "g1f1",
+        "c2a1"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Knight fork: ...Nc2 hits both rooks on a1 and e1.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-062",
+      "fen": "3q2k1/p4ppp/8/3p4/8/2N1N3/5PPP/3R2K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "d5d4"
+      ],
+      "motif": "allowed_fork",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "fork"
+      ],
+      "theme": "Pawn fork: ...d4 attacks both white knights on c3 and e3.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-063",
+      "fen": "7k/p4pqp/8/8/3N4/8/1B3PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d4f5",
+        "h8g8",
+        "f5g7"
+      ],
+      "motif": "missed_capture",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "discoveredAttack"
+      ],
+      "theme": "Discovered attack: Nf5+ lets the b2 bishop hit the g7 queen while checking the h8 king.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-064",
+      "fen": "4q1k1/p5pp/8/3N4/8/1B6/5PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d5f6",
+        "g8h8",
+        "f6e8"
+      ],
+      "motif": "missed_capture",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "doubleCheck"
+      ],
+      "theme": "Double check: Nf6+ unmasks the b3 bishop and hits the e8 queen with the knight.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-065",
+      "fen": "5q1k/p4p1p/8/4N3/8/8/1B3PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "e5g6",
+        "h8g8",
+        "g6f8"
+      ],
+      "motif": "missed_capture",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "doubleCheck"
+      ],
+      "theme": "Double check: Ng6+ unmasks the b2 bishop and forks the f8 queen with the knight.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-066",
+      "fen": "6k1/1b3ppp/8/8/4n3/8/P4P1P/5Q1K b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "e4g3",
+        "h1g1",
+        "g3f1"
+      ],
+      "motif": "missed_capture",
+      "estimatedBand": "1000-1199",
+      "themes": [
+        "doubleCheck"
+      ],
+      "theme": "Double check: ...Ng3+ unmasks the b7 bishop and forks the f1 queen with the knight.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-067",
+      "fen": "3q2k1/p4ppp/3b1n2/8/2B1P3/5N2/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "e4e5"
+      ],
+      "motif": "opening_pawn_move",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "opening"
+      ],
+      "theme": "Opening pawn thrust: e5 forks the d6 bishop and f6 knight.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-068",
+      "fen": "6k1/p4ppp/1q6/3n4/4P3/5N2/4QPPP/5BK1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "e4d5"
+      ],
+      "motif": "opening_pawn_move",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "opening"
+      ],
+      "theme": "Opening pawn capture: exd5 wins the loose d5 knight.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-069",
+      "fen": "r2q2k1/5ppp/3b4/4p3/8/2PN1N2/P4PPP/3Q2K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "e5e4"
+      ],
+      "motif": "opening_pawn_move",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "opening"
+      ],
+      "theme": "Opening pawn advance: ...e4 forks the knights on d3 and f3.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-070",
+      "fen": "5bk1/4qppp/5n2/4p3/3N4/1Q6/P4PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "e5d4"
+      ],
+      "motif": "opening_pawn_move",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "opening"
+      ],
+      "theme": "Opening pawn capture: ...exd4 wins the loose d4 knight.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-071",
+      "fen": "6k1/1P3ppp/5n2/8/8/8/5PPP/6K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "b7b8q"
+      ],
+      "motif": "middlegame-tactics",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "middlegame"
+      ],
+      "theme": "Promotion: the b7 pawn queens and there is no piece to stop it.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-072",
+      "fen": "6k1/p2b1ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d1d7"
+      ],
+      "motif": "middlegame-tactics",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "middlegame"
+      ],
+      "theme": "Rook takes the loose d7 bishop up the open d-file.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-073",
+      "fen": "3r2k1/3B1ppp/8/8/8/8/P4PPP/6K1 b - - 0 1",
+      "sideToMove": "b",
+      "solution": [
+        "d8d7"
+      ],
+      "motif": "middlegame-tactics",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "middlegame"
+      ],
+      "theme": "Black rook takes the loose d7 bishop down the open d-file.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    },
+    {
+      "id": "llm-074",
+      "fen": "3r2k1/p4p1p/6p1/8/8/8/5PPP/3Q2K1 w - - 0 1",
+      "sideToMove": "w",
+      "solution": [
+        "d1d8"
+      ],
+      "motif": "middlegame-tactics",
+      "estimatedBand": "1200-1399",
+      "themes": [
+        "middlegame"
+      ],
+      "theme": "Queen takes the loose d8 rook and escapes mate threats; the g6 pawn gives the black king luft.",
+      "model": "DeepSeek V4.1 Flash 1214",
+      "date": "2026-12-22"
+    }
+  ]
+}

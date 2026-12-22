@@ -1,8 +1,11 @@
-// Builds app/content/puzzles/puzzles.json (schema 3) and
-// app/content/puzzles/masters-meta.json from multiple puzzle sources:
+// Builds app/content/puzzles/puzzles.json (schema 3) from three puzzle sources:
 //   A. the CC0 Lichess puzzle database (streamed, selected per weakness/focus cell);
 //   B. puzzles mined with Stockfish from CC0 Lichess open-database games
-//      (scripts/build-masters-puzzles.mjs, cached in .cache/masters-mined.json).
+//      (scripts/build-masters-puzzles.mjs, cached in .cache/masters-mined.json),
+//      provenance sidecar in puzzles/masters-meta.json;
+//   C. LLM-generated puzzles (model-authored, Stockfish-gated) from
+//      puzzles/llm-verified.json (written by scripts/validate-llm-puzzles.mjs from
+//      puzzles/llm-candidates.json), added on top of the cell quotas.
 // Personal puzzles from the user's own Chess.com games are added at runtime from the
 // coach pack and are not part of these files.
 //
@@ -10,15 +13,19 @@
 //   { id, fen, moves, rating, band, focus, themes, openingTags, popularity, nbPlays }
 // so app/content/packs/puzzles/*.lpk can reassemble to exactly these records.
 //
-// Selection (deterministic, selectionVersion 3):
-//   - london / caro-kann opening chunks keep the band quotas below;
-//   - each coach weakness cell (8 motifs x bands 800-999..1400-1599) is filled to 60:
-//     mined puzzles first (from the cache, capped 60 per cell), Lichess puzzles fill
-//     the remainder. Lichess puzzles are classified into weakness keys with
+// Selection (deterministic, selectionVersion 4):
+//   - london / caro-kann opening chunks keep the band quotas below (20 per band);
+//   - each coach weakness cell (8 motifs x bands 800-999..1600-1800) is filled to 150:
+//     mined puzzles first (from the cache, capped 24 per cell in bands 800-1599), Lichess
+//     puzzles fill the remainder. Lichess puzzles are classified into weakness keys with
 //     scripts/lib/chunks.mjs from the dataset's own theme tags (+ first-move facts).
-//   - Quality floor for Lichess puzzles: NbPlays >= 80, Popularity >= 50;
+//     A cell short of real supply is left short (never padded); hanging_pawn/800-999 has
+//     only 24 mined + 61 Lichess candidates (85).
+//   - quality floor for Lichess puzzles: NbPlays >= 80, Popularity >= 50;
 //     preference = popularity + 8*log10(nbPlays) + 2*(rule-relevant theme count)
 //     + 3*(has London/Caro opening tag), ties by PuzzleId.
+//   - verified LLM records (ids lm-*) are appended on top of the quotas (never replacing
+//     CC0 picks); duplicates by id or (fen + moves) are skipped.
 //
 // Usage:
 //   node scripts/build-puzzles.mjs                  # build from caches (mines if no cache)
@@ -27,7 +34,7 @@
 //   node scripts/build-puzzles.mjs --stats          # candidate counts only (no write)
 
 import { createReadStream } from "node:fs";
-import { mkdir, open, stat, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createZstdDecompress } from "node:zlib";
@@ -66,32 +73,36 @@ const CONTENT_ROOT = path.resolve(HERE, "..");
 const CACHE_FILE = path.join(CONTENT_ROOT, ".cache", "lichess_db_puzzle.csv.zst");
 const OUTPUT_FILE = path.join(CONTENT_ROOT, "puzzles", "puzzles.json");
 const MASTERS_META_FILE = path.join(CONTENT_ROOT, "puzzles", "masters-meta.json");
+const LLM_CANDIDATES_FILE = path.join(CONTENT_ROOT, "puzzles", "llm-candidates.json");
+const LLM_VERIFIED_FILE = path.join(CONTENT_ROOT, "puzzles", "llm-verified.json");
 let lichessMeta = null;
 
 export const LICHESS_SOURCE_ID = "lichess-puzzle-db";
+export const LLM_SOURCE_ID = "llm-generated";
 const SCHEMA_VERSION = 3;
-const SELECTION_VERSION = 3;
+const SELECTION_VERSION = 4;
 
-// Opening chunks: 9 puzzles per band each (45 London + 45 Caro-Kann). The repository
-// is dominated by the coach weakness cells below (8 motifs x 4 bands x 60 = 1920).
-// Total 2010 records keeps puzzles.json inside the 700 KB source budget and the
-// simulated compact storage inside its budget.
+// Opening chunks: 20 puzzles per band each (100 London + 100 Caro-Kann over 5 bands).
+// The repository is dominated by the coach weakness cells below (8 motifs x 5 bands x 150
+// = 6000 planned; hanging_pawn/800-999 is supply-bound at 85) plus 42 verified LLM records.
+// This keeps puzzles.json inside its source budget and the compact storage inside budget v9.
 export const LONDON_QUOTAS = {
-  "800-999": 9,
-  "1000-1199": 9,
-  "1200-1399": 9,
-  "1400-1599": 9,
-  "1600-1800": 9,
+  "800-999": 20,
+  "1000-1199": 20,
+  "1200-1399": 20,
+  "1400-1599": 20,
+  "1600-1800": 20,
 };
 export const CARO_QUOTAS = {
-  "800-999": 9,
-  "1000-1199": 9,
-  "1200-1399": 9,
-  "1400-1599": 9,
-  "1600-1800": 9,
+  "800-999": 20,
+  "1000-1199": 20,
+  "1200-1399": 20,
+  "1400-1599": 20,
+  "1600-1800": 20,
 };
-export const WEAKNESS_BANDS = ["800-999", "1000-1199", "1200-1399", "1400-1599"];
-export const WEAKNESS_CELL_QUOTA = 60;
+export const WEAKNESS_BANDS = ["800-999", "1000-1199", "1200-1399", "1400-1599", "1600-1800"];
+export const WEAKNESS_CELL_QUOTA = 150;
+const CELL_CAP = 260; // retained top candidates per cell; must exceed WEAKNESS_CELL_QUOTA
 
 const MIN_NB_PLAYS = 80;
 const MIN_POPULARITY = 50;
@@ -166,15 +177,23 @@ async function head() {
 }
 
 async function ensureCache(refresh) {
+  // Offline-friendly: a complete-looking cache file is used as-is with no network request.
+  if (!refresh) {
+    try {
+      const info = await stat(CACHE_FILE);
+      if (info.size > 0) {
+        console.log(`Using cached database (${info.size} bytes, no network check).`);
+        return { size: info.size, lastModified: null, etag: null, offline: true };
+      }
+    } catch {
+      // not cached yet
+    }
+  }
   const meta = await head();
   let have = 0;
   if (!refresh) {
     try {
       const info = await stat(CACHE_FILE);
-      if (info.size === meta.size) {
-        console.log(`Using cached database (${meta.size} bytes, last-modified ${meta.lastModified}).`);
-        return meta;
-      }
       if (info.size > 0 && info.size < meta.size) {
         have = info.size;
         console.log(`Resuming download at ${(have / 1048576).toFixed(1)} MB of ${(meta.size / 1048576).toFixed(1)} MB.`);
@@ -444,6 +463,11 @@ class Cell {
     this.items.sort((a, b) => b.score - a.score || a.record.id.localeCompare(b.record.id));
     return this.items.slice(0, this.quota).map((item) => item.record);
   }
+  /** All retained candidates in preference order (used to backfill cell duplicates). */
+  takeAll() {
+    this.items.sort((a, b) => b.score - a.score || a.record.id.localeCompare(b.record.id));
+    return this.items.map((item) => item.record);
+  }
 }
 
 function preference(row) {
@@ -452,9 +476,90 @@ function preference(row) {
   return row.popularity + 8 * plays + 2 * motifCount;
 }
 
+const LLM_RECORD_FIELDS = [
+  "id",
+  "fen",
+  "moves",
+  "rating",
+  "band",
+  "focus",
+  "themes",
+  "openingTags",
+  "popularity",
+  "nbPlays",
+];
+const LLM_BAND_MIDPOINT = {
+  "800-999": 900,
+  "1000-1199": 1100,
+  "1200-1399": 1300,
+  "1400-1599": 1500,
+  "1600-1800": 1700,
+};
+
+/**
+ * Loads the LLM-verified records written by scripts/validate-llm-puzzles.mjs. They are
+ * deterministic data (gate values recorded in `meta`); this function only re-checks the
+ * structural invariants and the chunk routing, never re-runs Stockfish.
+ */
+async function loadLlmVerified() {
+  let doc;
+  try {
+    doc = JSON.parse(await readFile(LLM_VERIFIED_FILE, "utf8"));
+  } catch (error) {
+    throw new Error(
+      `Cannot read ${path.relative(process.cwd(), LLM_VERIFIED_FILE)} (${error instanceof Error ? error.message : error}); run "node scripts/validate-llm-puzzles.mjs" first.`,
+    );
+  }
+  if (doc?.schema !== 1 || doc?.source?.id !== LLM_SOURCE_ID || !Array.isArray(doc.records) || !Array.isArray(doc.meta)) {
+    throw new Error("llm-verified.json: unexpected schema (need schema 1, source.id 'llm-generated', records[], meta[])");
+  }
+  if (!/CC0/i.test(doc.source.license ?? "")) throw new Error("llm-verified.json: source.license must state CC0");
+  const metaById = new Map(doc.meta.map((entry) => [entry.id, entry]));
+  const records = [];
+  const meta = [];
+  for (const record of doc.records) {
+    const keys = Object.keys(record);
+    if (keys.length !== LLM_RECORD_FIELDS.length || LLM_RECORD_FIELDS.some((field) => !keys.includes(field))) {
+      throw new Error(`llm-verified.json: record ${record?.id} must have exactly the LPK1 fields`);
+    }
+    if (typeof record.id !== "string" || !record.id.startsWith("lm-")) {
+      throw new Error(`llm-verified.json: record id ${JSON.stringify(record?.id)} must start with "lm-"`);
+    }
+    const entry = metaById.get(record.id);
+    if (!entry) throw new Error(`llm-verified.json: missing meta entry for ${record.id}`);
+    if (entry.gateBand !== record.band) throw new Error(`llm-verified.json: ${record.id} band != meta.gateBand`);
+    if (record.rating !== LLM_BAND_MIDPOINT[record.band]) {
+      throw new Error(`llm-verified.json: ${record.id} rating must be the band midpoint`);
+    }
+    if (record.focus !== "middlegame-tactics" || record.openingTags.length !== 0) {
+      throw new Error(`llm-verified.json: ${record.id} focus/openingTags must be middlegame-tactics / []`);
+    }
+    const engine = entry.engine ?? {};
+    const unique =
+      engine.gapWinPct >= 5 || (typeof engine.gapCp === "number" && engine.gapCp >= 80);
+    if (engine.depth !== 16 || engine.multipv !== 4 || engine.bestWinPct < 55 || !unique) {
+      throw new Error(`llm-verified.json: ${record.id} does not carry passing engine gate values`);
+    }
+    if (engine.playedMoveUci || engine.pvFirstMoveUci) {
+      // optional fields; when present they must agree with the recorded solution
+      if (engine.playedMoveUci && engine.playedMoveUci !== record.moves[0]) {
+        throw new Error(`llm-verified.json: ${record.id} played move != moves[0]`);
+      }
+    }
+    const chunkKey = chunkKeyOf(record);
+    if (chunkKey !== `${entry.motif}/${record.band}`) {
+      throw new Error(`llm-verified.json: ${record.id} routes to ${chunkKey}, meta.motif says ${entry.motif}`);
+    }
+    records.push({ ...record, themes: [...record.themes], openingTags: [] });
+    meta.push(entry);
+  }
+  return { doc, records, meta };
+}
+
 async function selectPuzzles({ statsOnly }) {
   // 1. Mined masters puzzles first (they fill weakness cells up to the cell quota).
   const masters = statsOnly ? null : await loadMastersMined({ log: console.log });
+  const llm = statsOnly ? null : await loadLlmVerified();
   const minedRecords = [];
   const minedMeta = [];
   const minedCellCounts = {};
@@ -478,7 +583,7 @@ async function selectPuzzles({ statsOnly }) {
   const ensureCell = (key, quota) => {
     let cell = cells.get(key);
     if (!cell || cell.quota < quota) {
-      cell = new Cell(key, quota, 160);
+      cell = new Cell(key, quota, CELL_CAP);
       if (cells.has(key) && quota > 0) cell.quota = quota;
       cells.set(key, cell);
     }
@@ -546,29 +651,51 @@ async function selectPuzzles({ statsOnly }) {
     return null;
   }
 
-  const selected = [];
-  for (const [key, cell] of [...cells.entries()].sort()) {
-    const taken = cell.take();
-    for (const record of taken) {
-      if (chunkKeyOf(record) !== key) {
-        throw new Error(`internal: record ${record.id} classified as ${chunkKeyOf(record)}, expected ${key}`);
-      }
-      selected.push(record);
-    }
-    if (taken.length < cell.quota) {
-      console.warn(`  WARNING: ${key} has ${taken.length}/${cell.quota} Lichess candidates`);
-    }
-  }
-  // Combine, dedupe by id and (fen + moves).
+  // Combine, dedupe by id and (fen + moves). Mined first, then each cell's candidates in
+  // preference order; a duplicate is skipped and the next candidate backfills the cell,
+  // so every cell reaches its quota whenever enough unique candidates exist.
   const all = [];
   const seenIds = new Set();
   const seenPos = new Set();
-  for (const record of [...minedRecords, ...selected]) {
+  let duplicatesDropped = 0;
+  const addRecord = (record) => {
     const posKey = `${record.fen}|${record.moves.join(" ")}`;
-    if (seenIds.has(record.id) || seenPos.has(posKey)) continue;
+    if (seenIds.has(record.id) || seenPos.has(posKey)) return false;
     seenIds.add(record.id);
     seenPos.add(posKey);
     all.push(record);
+    return true;
+  };
+  for (const record of minedRecords) addRecord(record);
+
+  const cellShortfalls = {};
+  for (const [key, cell] of [...cells.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const ordered = cell.takeAll();
+    let taken = 0;
+    for (const record of ordered) {
+      if (taken >= cell.quota) break;
+      if (chunkKeyOf(record) !== key) {
+        throw new Error(`internal: record ${record.id} classified as ${chunkKeyOf(record)}, expected ${key}`);
+      }
+      if (addRecord(record)) taken += 1;
+      else duplicatesDropped += 1;
+    }
+    // cell.quota is the Lichess remainder after the mined records already added to the cell.
+    if (taken < cell.quota) {
+      cellShortfalls[key] = { quota: cell.quota, taken, kept: ordered.length };
+    }
+  }
+  for (const [key, s] of Object.entries(cellShortfalls)) {
+    console.warn(
+      `  WARNING: ${key} has ${s.taken}/${s.quota} remaining-quota Lichess candidates (supply-bound, not padded)`,
+    );
+  }
+  // Verified LLM records (lm-*) are added on top of the quotas; never replace CC0 picks.
+  let llmAdded = 0;
+  let llmSkippedDuplicate = 0;
+  for (const record of llm?.records ?? []) {
+    if (addRecord(record)) llmAdded += 1;
+    else llmSkippedDuplicate += 1;
   }
   all.sort((a, b) => a.rating - b.rating || a.id.localeCompare(b.id));
 
@@ -577,7 +704,11 @@ async function selectPuzzles({ statsOnly }) {
   const byBand = {};
   const byChunk = {};
   for (const record of all) {
-    const source = record.id.startsWith("li-") ? LICHESS_SOURCE_ID : MASTERS_SOURCE_ID;
+    const source = record.id.startsWith("li-")
+      ? LICHESS_SOURCE_ID
+      : record.id.startsWith("lx-")
+        ? MASTERS_SOURCE_ID
+        : LLM_SOURCE_ID;
     bySource[source] = (bySource[source] ?? 0) + 1;
     byFocus[record.focus] = (byFocus[record.focus] ?? 0) + 1;
     byBand[record.band] = (byBand[record.band] ?? 0) + 1;
@@ -607,13 +738,28 @@ async function selectPuzzles({ statsOnly }) {
       month: MASTERS_MONTH,
       note: "Mined with Stockfish; rating is an estimate (band midpoint), not a measured rating. Details in puzzles/masters-meta.json.",
     },
+    {
+      id: LLM_SOURCE_ID,
+      name: llm?.doc?.source?.name ?? "LLM-generated puzzles (verified subset)",
+      generator: "scripts/validate-llm-puzzles.mjs",
+      model: llm?.doc?.source?.model ?? null,
+      date: llm?.doc?.source?.date ?? null,
+      license: llm?.doc?.source?.license ?? "",
+      licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
+      verifiedFile: "puzzles/llm-verified.json",
+      candidatesFile: "puzzles/llm-candidates.json",
+      counters: llm?.doc?.counters ?? null,
+      gate: llm?.doc?.gate ?? null,
+      note: "Original positions composed by the model (no third-party source), engine-gated with the same Stockfish uniqueness gate as mined puzzles; added on top of the CC0 cell quotas (ids lm-*). rating is an estimate (band midpoint), not a measured rating. Per-record gate numbers are in puzzles/llm-verified.json meta[].",
+    },
   ];
 
   const output = {
     schema: SCHEMA_VERSION,
     selectionVersion: SELECTION_VERSION,
     sources: sortedSources,
-    generator: "app/content/scripts/build-puzzles.mjs + scripts/build-masters-puzzles.mjs",
+    generator:
+      "app/content/scripts/build-puzzles.mjs + scripts/build-masters-puzzles.mjs + scripts/validate-llm-puzzles.mjs",
     selection: {
       lichess: {
         qualityFloor: { minNbPlays: MIN_NB_PLAYS, minPopularity: MIN_POPULARITY },
@@ -622,13 +768,34 @@ async function selectPuzzles({ statsOnly }) {
         weaknessCellQuota: WEAKNESS_CELL_QUOTA,
         weaknessBands: WEAKNESS_BANDS,
         weaknessKeys: COACH_WEAKNESS_KEYS,
+        cellCap: CELL_CAP,
+        duplicatesDropped,
+        cellShortfalls,
         preference:
           "popularity + 8*log10(nbPlays) + 2*(kept theme count) + 3 for london/caro; ties by PuzzleId",
+        supplyRule:
+          "a cell short of real supply is left short (no padding); hanging_pawn/800-999 has 85 candidates (24 mined + 61 Lichess)",
         recordFields:
           "LPK1 record fields: id, fen, moves, rating, band, focus, themes, openingTags, popularity, nbPlays; themes = rule-relevant dataset tags only (up to 5), openingTags = first dataset tag (up to 1)",
       },
       masters: masters?.selection ?? null,
       mastersBandEstimate: MASTERS_BAND_RULE,
+      llm: llm
+        ? {
+            addedOnTopOfQuota: true,
+            candidatesFile: "puzzles/llm-candidates.json",
+            verifiedFile: "puzzles/llm-verified.json",
+            generator: "scripts/validate-llm-puzzles.mjs",
+            model: llm.doc.source.model,
+            date: llm.doc.source.date,
+            gate: llm.doc.gate,
+            counters: llm.doc.counters,
+            verified: llm.records.length,
+            added: llmAdded,
+            skippedDuplicate: llmSkippedDuplicate,
+            bandEstimate: "same estimateBand() as the mined masters source; rating = band midpoint",
+          }
+        : null,
     },
     counts: { total: all.length, bySource, byFocus, byBand, byChunk },
     puzzles: all,

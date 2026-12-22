@@ -13,11 +13,14 @@
 //      unique ids and positions, counts match
 //   4. app/content/puzzles/masters-meta.json - provenance + gate evidence matches
 //      every mined ("lx-") puzzle and no others
+//   4b. app/content/puzzles/llm-verified.json - provenance + Stockfish gate evidence
+//      matches every LLM ("lm-") puzzle and no others (candidates/verified files)
 //   5. app/content/packs/puzzles/*.lpk - decode every pack with the reference LPK1
 //      decoder; the chunks must reassemble in originalIndex order to exactly
 //      puzzles.json; core holds the 366-day puzzle-of-the-day pool + manifest and
-//      matches manifest counts/rawBytes/ratings/motifs; no trailing bytes; required
-//      weakness chunks (8 coach motifs x bands 800-1599) exist with >= 60 puzzles
+//      matches manifest counts/rawBytes/ratings/motifs; required weakness chunks
+//      (8 coach motifs x bands 800-999..1600-1800) exist, >= 150 puzzles each except
+//      the supply-bound hanging_pawn/800-999 (>= 80)
 //   6. Original-work check: no "Lotus" branding in authored content text.
 
 import { readFile, readdir } from "node:fs/promises";
@@ -50,6 +53,7 @@ const REPO_ROOT = path.resolve(CONTENT_ROOT, "../..");
 const REPERTOIRE_FILE = path.join(REPO_ROOT, "app/src/data/repertoire.json");
 const PUZZLES_FILE = path.join(CONTENT_ROOT, "puzzles/puzzles.json");
 const MASTERS_META_FILE = path.join(CONTENT_ROOT, "puzzles/masters-meta.json");
+const LLM_META_FILE = path.join(CONTENT_ROOT, "puzzles/llm-verified.json");
 const CHECKPOINTS_FILE = path.join(CONTENT_ROOT, "plans/checkpoints.json");
 const PACKS_DIR = path.join(CONTENT_ROOT, "packs/puzzles");
 
@@ -66,7 +70,7 @@ const BANDS = [
   { id: "1400-1599", min: 1400, max: 1599 },
   { id: "1600-1800", min: 1600, max: 1800 },
 ];
-const PUZZLE_SOURCES = ["lichess-puzzle-db", "lichess-open-masters"];
+const PUZZLE_SOURCES = ["lichess-puzzle-db", "lichess-open-masters", "llm-generated"];
 const PUZZLE_RECORD_FIELDS = [
   "id",
   "fen",
@@ -81,8 +85,11 @@ const PUZZLE_RECORD_FIELDS = [
 ];
 const MASTERS_MONTH = "2026-11";
 const MASTERS_MIN_ELO = 2200;
-const WEAKNESS_BANDS = ["800-999", "1000-1199", "1200-1399", "1400-1599"];
-const WEAKNESS_MIN_COUNT = 60;
+const WEAKNESS_BANDS = ["800-999", "1000-1199", "1200-1399", "1400-1599", "1600-1800"];
+const WEAKNESS_MIN_COUNT = 80; // supply-bound cell floor (hanging_pawn/800-999 = 86)
+const WEAKNESS_CELL_FLOOR = 150; // every other weakness cell must reach the quota
+const SUPPLY_BOUND_CELLS = new Set(["hanging_pawn/800-999"]);
+const BAND_MIDPOINTS = [900, 1100, 1300, 1500];
 const DAILY_COUNT = 365;
 const LONDON_OPENING_RE = /^London_System($|_)/;
 const CARO_OPENING_RE = /^Caro-Kann_Defense($|_)/;
@@ -341,13 +348,22 @@ async function validatePuzzles() {
     }
     for (const source of data.sources) {
       const label = `puzzles: source[${source?.id ?? "?"}]`;
-      if (!isNonEmptyString(source?.name) || !isNonEmptyString(source?.url) || !isNonEmptyString(source?.page)) {
-        fail(`${label}: name, url and page are required`);
-      }
       if (!isNonEmptyString(source?.license) || !/CC0/i.test(source.license)) {
         fail(`${label}: license must state CC0`);
       }
       if (!isNonEmptyString(source?.licenseUrl)) fail(`${label}: licenseUrl missing`);
+      if (source.id === "llm-generated") {
+        if (!isNonEmptyString(source?.name) || !isNonEmptyString(source?.model) || !isNonEmptyString(source?.date)) {
+          fail(`${label}: name, model and date are required`);
+        }
+        if (source.verifiedFile !== "puzzles/llm-verified.json") {
+          fail(`${label}: verifiedFile must be puzzles/llm-verified.json`);
+        }
+        continue;
+      }
+      if (!isNonEmptyString(source?.name) || !isNonEmptyString(source?.url) || !isNonEmptyString(source?.page)) {
+        fail(`${label}: name, url and page are required`);
+      }
       if (source.id === "lichess-open-masters" && source.month !== MASTERS_MONTH) {
         fail(`${label}: month must be ${MASTERS_MONTH}`);
       }
@@ -378,7 +394,8 @@ async function validatePuzzles() {
     ids.add(record.id);
     const isLichess = record.id.startsWith("li-");
     const isMined = record.id.startsWith("lx-");
-    if (!isLichess && !isMined) return fail(`${label}: id must start with li- or lx-`);
+    const isLlm = record.id.startsWith("lm-");
+    if (!isLichess && !isMined && !isLlm) return fail(`${label}: id must start with li-, lx- or lm-`);
     if (!isNonEmptyString(record.fen)) return fail(`${label}: missing fen`);
     const chess = sanityCheckFen(record.fen, label);
     if (!chess) return;
@@ -398,10 +415,9 @@ async function validatePuzzles() {
     }
     const band = bandForRating(record.rating);
     if (!band) return;
-    if (isMined) {
-      const allowedMinedRatings = [900, 1100, 1300, 1500];
-      if (!allowedMinedRatings.includes(record.rating)) {
-        fail(`${label}: mined rating must be a band midpoint (900/1100/1300/1500)`);
+    if (isMined || isLlm) {
+      if (!BAND_MIDPOINTS.includes(record.rating)) {
+        fail(`${label}: ${isMined ? "mined" : "llm"} rating must be a band midpoint (900/1100/1300/1500)`);
       }
     }
     if (record.band !== band.id) fail(`${label}: band "${record.band}" does not match rating ${record.rating}`);
@@ -433,6 +449,12 @@ async function validatePuzzles() {
       if (openingTags.length !== 0) fail(`${label}: mined openingTags must be []`);
       if (record.popularity !== 0 || record.nbPlays !== 0) fail(`${label}: mined popularity/nbPlays must be 0`);
     }
+    if (isLlm) {
+      if (record.focus !== "middlegame-tactics") fail(`${label}: llm focus must be middlegame-tactics`);
+      if (openingTags.length !== 0) fail(`${label}: llm openingTags must be []`);
+      if (record.popularity !== 0 || record.nbPlays !== 0) fail(`${label}: llm popularity/nbPlays must be 0`);
+      if (themes.length > 5) fail(`${label}: at most 5 themes`);
+    }
     const chunkKey = chunkKeyOf(record);
     const base = chunkBaseKeyOf(record);
     if (base !== chunkKey.split("/")[0] || record.band !== chunkKey.split("/")[1]) {
@@ -442,7 +464,7 @@ async function validatePuzzles() {
     if (isMined && !COACH_WEAKNESS_KEYS.includes(base)) {
       fail(`${label}: mined puzzle must map to a coach weakness key, got ${base}`);
     }
-    const source = isLichess ? "lichess-puzzle-db" : "lichess-open-masters";
+    const source = isLichess ? "lichess-puzzle-db" : isMined ? "lichess-open-masters" : "llm-generated";
     sourceCounts[source] = (sourceCounts[source] ?? 0) + 1;
     focusCounts[record.focus] = (focusCounts[record.focus] ?? 0) + 1;
     bandCounts[record.band] = (bandCounts[record.band] ?? 0) + 1;
@@ -455,8 +477,9 @@ async function validatePuzzles() {
     for (const band of WEAKNESS_BANDS) {
       const key = `${base}/${band}`;
       const count = chunkCounts[key] ?? 0;
-      if (count < WEAKNESS_MIN_COUNT) {
-        fail(`puzzles: weakness chunk ${key} has ${count} < ${WEAKNESS_MIN_COUNT}`);
+      const floor = SUPPLY_BOUND_CELLS.has(key) ? WEAKNESS_MIN_COUNT : WEAKNESS_CELL_FLOOR;
+      if (count < floor) {
+        fail(`puzzles: weakness chunk ${key} has ${count} < ${floor}`);
       }
     }
   }
@@ -544,6 +567,70 @@ async function validatePuzzles() {
       fail("masters-meta: file missing");
     } else {
       fail(`masters-meta: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+
+  // Provenance sidecar for LLM-generated puzzles (puzzles/llm-verified.json):
+  // every lm- puzzle must carry passing Stockfish gate numbers, and no others.
+  try {
+    const llm = JSON.parse(await readFile(LLM_META_FILE, "utf8"));
+    if (llm.schema !== 1) fail("llm-verified: schema must be 1");
+    if (llm.source?.id !== "llm-generated") fail("llm-verified: source.id must be llm-generated");
+    if (!isNonEmptyString(llm.source?.license) || !/CC0/i.test(llm.source.license)) {
+      fail("llm-verified: source.license must state CC0");
+    }
+    if (!isNonEmptyString(llm.source?.model) || !isNonEmptyString(llm.source?.date)) {
+      fail("llm-verified: source.model and source.date are required");
+    }
+    const entries = Array.isArray(llm.meta) ? llm.meta : [];
+    const metaIds = new Set();
+    const puzzleById = new Map(data.puzzles.map((p) => [p.id, p]));
+    for (const entry of entries) {
+      const label = `llm-verified ${entry?.id ?? "?"}`;
+      if (!isNonEmptyString(entry?.id) || !entry.id.startsWith("lm-")) {
+        fail(`${label}: id must start with lm-`);
+        continue;
+      }
+      if (metaIds.has(entry.id)) fail(`${label}: duplicate id`);
+      metaIds.add(entry.id);
+      const puzzle = puzzleById.get(entry.id);
+      if (!puzzle) {
+        fail(`${label}: does not match an llm puzzle in puzzles.json`);
+        continue;
+      }
+      if (entry.motif !== weaknessKeyOf(puzzle)) {
+        fail(`${label}: motif "${entry.motif}" != chunk base "${weaknessKeyOf(puzzle)}"`);
+      }
+      if (entry.gateBand !== puzzle.band) fail(`${label}: gateBand != puzzle band`);
+      if (entry.playedMoveUci !== puzzle.moves[0]) fail(`${label}: playedMoveUci != solution first move`);
+      if (entry.pvFirstMoveUci !== undefined && entry.pvFirstMoveUci !== puzzle.moves[0]) {
+        fail(`${label}: pvFirstMoveUci != solution first move`);
+      }
+      const eng = entry.engine;
+      if (!eng || eng.depth !== 16 || eng.multipv !== 4) {
+        fail(`${label}: engine must be depth 16, multipv 4`);
+      } else {
+        if (typeof eng.bestWinPct !== "number" || eng.bestWinPct < 55) {
+          fail(`${label}: engine.bestWinPct must be >= 55`);
+        }
+        const unique = eng.gapWinPct >= 5 || (typeof eng.gapCp === "number" && eng.gapCp >= 80);
+        if (!unique) fail(`${label}: engine numbers do not satisfy the uniqueness gate`);
+        if (Math.abs(eng.gapWinPct - Math.round((eng.bestWinPct - eng.secondWinPct) * 10) / 10) > 0.11) {
+          fail(`${label}: gapWinPct does not match bestWinPct - secondWinPct`);
+        }
+      }
+    }
+    for (const id of puzzleById.keys()) {
+      if (id.startsWith("lm-") && !metaIds.has(id)) fail(`llm-verified: missing entry for ${id}`);
+    }
+    const recordIds = new Set((llm.records ?? []).map((r) => r?.id));
+    for (const id of metaIds) if (!recordIds.has(id)) fail(`llm-verified: meta entry ${id} missing from records[]`);
+    for (const id of recordIds) if (metaIds.size > 0 && !metaIds.has(id)) fail(`llm-verified: records[] id ${id} missing from meta[]`);
+  } catch (error) {
+    if (error instanceof Error && error.code === "ENOENT") {
+      fail("llm-verified: file missing (run scripts/validate-llm-puzzles.mjs)");
+    } else {
+      fail(`llm-verified: ${error instanceof Error ? error.message : error}`);
     }
   }
 
@@ -744,7 +831,7 @@ async function main() {
     console.log(`    by chunk: ${JSON.stringify(chunkSummary)}`);
     for (const base of COACH_WEAKNESS_KEYS) {
       const row = WEAKNESS_BANDS.map((band) => chunkSummary[`${base}/${band}`] ?? 0);
-      console.log(`    ${base.padEnd(18)} ${row.join(" ")} (bands 800-999..1400-1599)`);
+      console.log(`    ${base.padEnd(18)} ${row.join(" ")} (bands 800-999..1600-1800)`);
     }
   }
   if (packResult) {
