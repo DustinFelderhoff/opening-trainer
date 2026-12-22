@@ -17,6 +17,31 @@
   --color-brick: #8f3528;
   --color-brick-soft: #3b2420;
   --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
+
+  /* Text-role colours (replace the unlayered .text-* hex overrides) */
+  --color-pine-text: #a9d37b;
+  --color-amber-text: #e5b25d;
+  --color-amber-soft-text: #f0d49b;
+  --color-brick-text: #ff9b8a;
+  --color-sage-text: #d6e4cc;
+  --color-sage-deep-text: #c3d9b8;
+  --color-board-light: #ebecd0;
+  --color-board-dark: #739552;
+
+  /* Type scale (4 sizes; text-xs / text-[15px] are retired) */
+  --text-title: 1.875rem;      /* 30px: page title */
+  --text-title--line-height: 1.2;
+  --text-section: 1.25rem;     /* 20px: player h1 / section heading */
+  --text-section--line-height: 1.3;
+  --text-row: 1rem;            /* 16px: row titles, primary button labels */
+  --text-row--line-height: 1.4;
+  --text-body: 0.875rem;       /* 14px: body, meta, eyebrow, pill */
+  --text-body--line-height: 1.45;
+
+  /* Shape */
+  --radius-card: 1.5rem;       /* rounded-card  (top-level Card) */
+  --radius-panel: 1rem;        /* rounded-panel (Panel, Alert, dialog, md Button/inputs) */
+  --radius-control: 0.75rem;   /* rounded-control (sm Button, IconButton, BackButton) */
 }
 
 /* Dark surfaces use lighter text versions of the accent tokens; buttons keep
@@ -27,35 +52,31 @@
 
 .text-pine,
 .hover\:text-pine:hover {
-  color: #a9d37b;
+  color: var(--color-pine-text);
 }
 
 .text-amber {
-  color: #e5b25d;
+  color: var(--color-amber-text);
 }
 
 .text-amber-soft {
-  color: #f0d49b;
+  color: var(--color-amber-soft-text);
 }
 
 .text-brick {
-  color: #ff9b8a;
+  color: var(--color-brick-text);
 }
 
 .text-sage {
-  color: #d6e4cc;
+  color: var(--color-sage-text);
 }
 
 .text-sage-deep {
-  color: #c3d9b8;
+  color: var(--color-sage-deep-text);
 }
 
 .text-paper {
-  color: #f5f3ef;
-}
-
-:focus-visible {
-  outline-color: #e5b25d;
+  color: var(--color-ink);
 }
 
 @layer base {
@@ -84,7 +105,7 @@
   }
 
   :focus-visible {
-    outline: 3px solid var(--color-amber);
+    outline: 3px solid var(--color-amber-text);
     outline-offset: 2px;
   }
 
@@ -202,19 +223,19 @@
 
 /* Chess.com-style board: cream light squares, green dark squares. */
 .board-wrap .cm-chessboard .board .square.white {
-  fill: #ebecd0;
+  fill: var(--color-board-light);
 }
 
 .board-wrap .cm-chessboard .board .square.black {
-  fill: #739552;
+  fill: var(--color-board-dark);
 }
 
 .board-wrap .cm-chessboard .coordinates .coordinate.white {
-  fill: #739552;
+  fill: var(--color-board-dark);
 }
 
 .board-wrap .cm-chessboard .coordinates .coordinate.black {
-  fill: #ebecd0;
+  fill: var(--color-board-light);
 }
 
 @keyframes soft-shake {

@@ -1,0 +1,294 @@
+import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { ChevronLeftIcon } from "./Icons";
+
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "ghost"
+  | "danger"
+  | "danger-outline";
+export type ButtonSize = "md" | "sm";
+
+const BUTTON_BASE =
+  "inline-flex items-center justify-center gap-2 font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+
+const BUTTON_SIZES: Record<ButtonSize, string> = {
+  md: "min-h-12 rounded-panel px-4 text-row",
+  sm: "min-h-11 rounded-control px-3 text-body",
+};
+
+const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
+  primary: "bg-pine text-white hover:bg-pine-light active:scale-[0.99]",
+  secondary: "border border-paper-deep bg-paper text-ink hover:bg-paper-deep",
+  ghost: "text-ink-soft hover:text-ink",
+  danger: "bg-brick text-white hover:bg-brick/90",
+  "danger-outline":
+    "border border-brick/30 bg-brick-soft text-brick-text hover:bg-brick/10",
+};
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  block?: boolean;
+  icon?: ReactNode;
+  iconRight?: ReactNode;
+}
+
+export function Button({
+  variant = "secondary",
+  size = "md",
+  block = false,
+  icon,
+  iconRight,
+  className,
+  children,
+  type = "button",
+  ...rest
+}: ButtonProps) {
+  return (
+    <button
+      type={type}
+      className={`${BUTTON_BASE} ${BUTTON_SIZES[size]} ${BUTTON_VARIANTS[variant]}${block ? " w-full" : ""}${className ? ` ${className}` : ""}`}
+      {...rest}
+    >
+      {icon}
+      {children}
+      {iconRight}
+    </button>
+  );
+}
+
+const ICON_BUTTON_BASE =
+  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-control transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+
+const ICON_BUTTON_VARIANTS = {
+  ghost: "text-ink-soft hover:bg-paper hover:text-ink",
+  secondary: "border border-paper-deep bg-card text-ink hover:bg-paper",
+} as const;
+
+export interface IconButtonProps
+  extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "aria-label"> {
+  "aria-label": string;
+  variant?: "ghost" | "secondary";
+  children: ReactNode;
+}
+
+export function IconButton({
+  variant = "ghost",
+  className,
+  children,
+  type = "button",
+  ...rest
+}: IconButtonProps) {
+  return (
+    <button
+      type={type}
+      className={`${ICON_BUTTON_BASE} ${ICON_BUTTON_VARIANTS[variant]}${className ? ` ${className}` : ""}`}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+export interface BackButtonProps {
+  label: string;
+  onClick: () => void;
+  className?: string;
+}
+
+export function BackButton({ label, onClick, className }: BackButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`-ml-2 inline-flex min-h-11 shrink-0 items-center gap-1 rounded-control px-2 pr-3 text-body font-semibold text-ink-soft transition-colors hover:text-ink${className ? ` ${className}` : ""}`}
+    >
+      <ChevronLeftIcon className="h-5 w-5" aria-hidden="true" />
+      {label}
+    </button>
+  );
+}
+
+export interface ProgressBarProps {
+  value: number;
+  max: number;
+  label: string;
+  tone?: "accent" | "success";
+  size?: "md" | "sm";
+  className?: string;
+}
+
+export function ProgressBar({
+  value,
+  max,
+  label,
+  tone = "accent",
+  size = "md",
+  className,
+}: ProgressBarProps) {
+  if (max <= 0) return null;
+  const clamped = Math.max(0, Math.min(value, max));
+  const percent = Math.round((clamped / max) * 100);
+  return (
+    <div
+      role="progressbar"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={clamped}
+      className={`${size === "sm" ? "h-1.5" : "h-2"} overflow-hidden rounded-full bg-sand${className ? ` ${className}` : ""}`}
+    >
+      <div
+        className={`h-full rounded-full transition-[width] ${tone === "success" ? "bg-pine" : "bg-amber"}`}
+        style={{ width: `${percent}%` }}
+      />
+    </div>
+  );
+}
+
+export interface EyebrowProps {
+  children: ReactNode;
+  as?: "p" | "span" | "div";
+  tone?: "muted" | "accent";
+  id?: string;
+  className?: string;
+}
+
+export function Eyebrow({
+  children,
+  as: Tag = "p",
+  tone = "muted",
+  id,
+  className,
+}: EyebrowProps) {
+  return (
+    <Tag
+      id={id}
+      className={`text-body font-bold uppercase tracking-[0.14em] ${tone === "accent" ? "text-amber-text" : "text-ink-soft"}${className ? ` ${className}` : ""}`}
+    >
+      {children}
+    </Tag>
+  );
+}
+
+export interface ScreenHeaderProps {
+  title: string;
+  eyebrow?: ReactNode;
+  eyebrowRight?: ReactNode;
+  subtitle?: ReactNode;
+  back?: { label: string; onClick: () => void };
+  topRight?: ReactNode;
+  className?: string;
+}
+
+export function ScreenHeader({
+  title,
+  eyebrow,
+  eyebrowRight,
+  subtitle,
+  back,
+  topRight,
+  className,
+}: ScreenHeaderProps) {
+  const hasTopRow = Boolean(back || topRight);
+  return (
+    <header className={className}>
+      {hasTopRow && (
+        <div className="flex items-center justify-between gap-2">
+          {back ? <BackButton {...back} /> : <span />}
+          {topRight}
+        </div>
+      )}
+      {(eyebrow || eyebrowRight) && (
+        <div
+          className={`flex flex-wrap items-baseline justify-between gap-2 ${hasTopRow ? "mt-2" : ""}`}
+        >
+          {eyebrow ? <Eyebrow tone="accent">{eyebrow}</Eyebrow> : <span />}
+          {eyebrowRight}
+        </div>
+      )}
+      <h1
+        className={`${hasTopRow ? "mt-1" : "mt-0.5"} font-display text-title font-semibold leading-tight text-ink`}
+      >
+        {title}
+      </h1>
+      {subtitle ? (
+        <p className="mt-1 text-body leading-relaxed text-ink-soft">{subtitle}</p>
+      ) : null}
+    </header>
+  );
+}
+
+export interface PlayerHeaderProps {
+  title: string;
+  hideTitle?: boolean;
+  eyebrow?: ReactNode;
+  back?: { label: string; onClick: () => void };
+  right?: ReactNode;
+  meta?: ReactNode;
+  belowBack?: ReactNode;
+  layout?: "stacked" | "compact";
+  className?: string;
+}
+
+export function PlayerHeader({
+  title,
+  hideTitle = false,
+  eyebrow,
+  back,
+  right,
+  meta,
+  belowBack,
+  layout = "stacked",
+  className,
+}: PlayerHeaderProps) {
+  if (layout === "compact") {
+    return (
+      <header
+        className={`flex h-12 shrink-0 items-center gap-2${className ? ` ${className}` : ""}`}
+      >
+        {back && <BackButton {...back} />}
+        <div className="min-w-0 flex-1">
+          <h1
+            className={`truncate font-display text-section font-semibold leading-tight text-ink${hideTitle ? " sr-only" : ""}`}
+          >
+            {title}
+          </h1>
+          {meta ? (
+            <p className="truncate text-body leading-tight text-ink-soft">{meta}</p>
+          ) : null}
+        </div>
+        {right}
+      </header>
+    );
+  }
+  return (
+    <header className={className}>
+      {(back || right) && (
+        <div className="flex items-center justify-between gap-2">
+          {back ? <BackButton {...back} /> : <span />}
+          {right}
+        </div>
+      )}
+      {belowBack}
+      {eyebrow && (back || right || belowBack) ? (
+        <div className="mt-3">
+          <Eyebrow tone="accent">{eyebrow}</Eyebrow>
+        </div>
+      ) : eyebrow ? (
+        <Eyebrow tone="accent">{eyebrow}</Eyebrow>
+      ) : null}
+      {hideTitle ? (
+        <h1 className="sr-only font-display text-section font-semibold">
+          {title}
+        </h1>
+      ) : (
+        <h1 className="mt-1 font-display text-section font-semibold leading-tight text-ink">
+          {title}
+        </h1>
+      )}
+      {meta ? <div className="mt-2 text-body text-ink-soft">{meta}</div> : null}
+    </header>
+  );
+}
