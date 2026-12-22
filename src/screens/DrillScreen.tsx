@@ -6,11 +6,8 @@ import {
   type BoardArrow,
   type BoardMarker,
 } from "../components/ChessBoard";
-import {
-  CheckIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-} from "../components/Icons";
+import { CheckIcon, ChevronRightIcon } from "../components/Icons";
+import { Eyebrow, PlayerHeader, ProgressBar } from "../components/ui";
 import { sideToMoveName } from "../lib/chessText";
 import {
   createDrill,
@@ -169,13 +166,6 @@ export function DrillScreen({
     ? [{ from: hint.from, to: hint.to, kind: "warning" }]
     : [];
 
-  const progressPercent = session
-    ? Math.min(
-        100,
-        Math.round(((session.index + (result ? 1 : 0)) / Math.max(1, session.total)) * 100),
-      )
-    : 0;
-
   const playerName = line.color === "white" ? "White" : "Black";
   const sideToMove = sideToMoveName(fen);
   const lastMovePlayed =
@@ -231,52 +221,38 @@ export function DrillScreen({
       >
         {announcement}
       </p>
-      <header>
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onExit}
-            className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
-          >
-            <ChevronLeftIcon className="h-5 w-5" />
-            {session ? "End session" : "Openings"}
-          </button>
-          {session && (
-            <span className="rounded-full bg-sand px-3 py-1 text-sm font-semibold tabular-nums text-ink-soft">
+      <PlayerHeader
+        back={{ label: session ? "End session" : "Openings", onClick: onExit }}
+        right={
+          session ? (
+            <span className="rounded-full bg-sand px-3 py-1 text-body font-semibold tabular-nums text-ink-soft">
               Line {session.index + 1} of {session.total}
             </span>
-          )}
-        </div>
-        {session && (
-          <div
-            className="mt-2 h-1.5 overflow-hidden rounded-full bg-sand"
-            role="progressbar"
-            aria-label="Review session progress"
-            aria-valuemin={0}
-            aria-valuemax={session.total}
-            aria-valuenow={session.index + (result ? 1 : 0)}
-          >
-            <div
-              className="h-full rounded-full bg-amber transition-[width]"
-              style={{ width: `${progressPercent}%` }}
+          ) : undefined
+        }
+        belowBack={
+          session ? (
+            <ProgressBar
+              value={session.index + (result ? 1 : 0)}
+              max={session.total}
+              label="Review session progress"
+              className="mt-2"
             />
+          ) : undefined
+        }
+        eyebrow={`Drill · ${line.color === "white" ? "You play White" : "You play Black"}`}
+        title={line.name}
+        meta={
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
+              {line.eco}
+            </span>
+            <span>
+              Your move {Math.min(progress.played + 1, progress.total)} of {progress.total}
+            </span>
           </div>
-        )}
-        <p className="mt-3 text-sm font-bold uppercase tracking-[0.18em] text-amber">
-          Drill · {line.color === "white" ? "You play White" : "You play Black"}
-        </p>
-        <h1 className="mt-1 font-display text-2xl font-semibold leading-tight text-ink">
-          {line.name}
-        </h1>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
-          <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
-            {line.eco}
-          </span>
-          <span>
-            Your move {Math.min(progress.played + 1, progress.total)} of {progress.total}
-          </span>
-        </div>
-      </header>
+        }
+      />
 
       <div className="-mx-4">
         {!result && (
@@ -319,9 +295,7 @@ export function DrillScreen({
               )}
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-bold uppercase tracking-[0.18em] text-ink-soft">
-                Line complete
-              </p>
+              <Eyebrow tone="muted">Line complete</Eyebrow>
               <h2 className="mt-0.5 font-display text-2xl font-semibold leading-tight text-ink">
                 {result.passed ? "Passed — clean line!" : "Completed with a slip"}
               </h2>

@@ -21,6 +21,7 @@ import {
 import { todayISO } from "../lib/srs";
 import { activeStreak, emptyStreakMeta } from "../lib/streak";
 import type { ProgressData } from "../lib/types";
+import { Eyebrow, ProgressBar, ScreenHeader } from "../components/ui";
 
 export interface CoachRunViewLike {
   running: boolean;
@@ -298,15 +299,11 @@ export function SettingsScreen({
 
   return (
     <div className="space-y-5">
-      <header>
-        <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">App</p>
-        <h1 className="mt-1 font-display text-3xl font-semibold leading-tight text-ink">
-          Settings
-        </h1>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Back up your progress, move it between phone and PC, or start fresh.
-        </p>
-      </header>
+      <ScreenHeader
+        eyebrow="App"
+        title="Settings"
+        subtitle="Back up your progress, move it between phone and PC, or start fresh."
+      />
 
       {notice && (
         <div
@@ -572,19 +569,12 @@ export function SettingsScreen({
               {rewards.xp} XP total
             </p>
           </div>
-          <div
-            role="progressbar"
-            aria-label={`Progress to level ${level.level + 1}`}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(level.fraction * 100)}
-            className="mt-2 h-3 overflow-hidden rounded-full bg-sand"
-          >
-            <div
-              className="h-full rounded-full bg-amber"
-              style={{ width: `${Math.round(level.fraction * 100)}%` }}
-            />
-          </div>
+          <ProgressBar
+            value={Math.round(level.fraction * 100)}
+            max={100}
+            label={`Progress to level ${level.level + 1}`}
+            className="mt-2"
+          />
           <p className="mt-2 text-sm text-ink-soft">
             {nextLevelXp - rewards.xp} XP to level {level.level + 1}
             {bestRetention > 0
@@ -593,9 +583,9 @@ export function SettingsScreen({
           </p>
         </div>
 
-        <h3 className="mt-4 text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
+        <Eyebrow as="p" className="mt-4">
           XP by source
-        </h3>
+        </Eyebrow>
         <dl className="mt-2 grid grid-cols-1 gap-2 min-[300px]:grid-cols-2">
           {sourceRows.map((row) => (
             <div
@@ -608,9 +598,9 @@ export function SettingsScreen({
           ))}
         </dl>
 
-        <h3 className="mt-5 text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
+        <Eyebrow as="p" className="mt-5">
           Badges
-        </h3>
+        </Eyebrow>
         <ul className="mt-2 space-y-2">
           {BADGE_DEFINITIONS.map((badge) => {
             const earnedDate = rewards.badges[badge.id];

@@ -5,6 +5,7 @@ import {
   type AttemptOutcome,
   type BoardArrow,
 } from "../components/ChessBoard";
+import { PlayerHeader } from "../components/ui";
 import type { CoachOpeningCard } from "../lib/coachPack";
 import {
   evaluateOpeningCardMove,
@@ -98,30 +99,25 @@ export function OpeningCardPlayer({
 
   return (
     <div className="space-y-4">
-      <header>
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onExit}
-            className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
-          >
-            ← {exitLabel}
-          </button>
-          {sessionInfo && (
-            <span className="rounded-full bg-sand px-3 py-1 text-sm font-semibold tabular-nums text-ink-soft">
+      <PlayerHeader
+        layout="stacked"
+        back={{ label: exitLabel, onClick: onExit }}
+        right={
+          sessionInfo ? (
+            <span className="rounded-full bg-sand px-3 py-1 text-body font-semibold tabular-nums text-ink-soft">
               Card {sessionInfo.index + 1} of {sessionInfo.total}
             </span>
-          )}
-        </div>
-        <p className="mt-3 text-sm font-bold uppercase tracking-[0.18em] text-amber">
-          Opening card
-        </p>
-        <h1 className="mt-1 font-display text-2xl font-semibold leading-tight text-ink">
-          {card.title}
-        </h1>
-        <p className="mt-2 text-sm font-semibold text-ink">Find the repertoire move</p>
-        <p className="mt-1 text-sm text-ink-soft">{sideName} to move</p>
-      </header>
+          ) : undefined
+        }
+        eyebrow="Opening card"
+        title={card.title}
+        meta={
+          <>
+            <p className="font-semibold text-ink">Find the repertoire move</p>
+            <p className="mt-1">{sideName} to move</p>
+          </>
+        }
+      />
 
       <div className="-mx-4">
         <ChessBoard

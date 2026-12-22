@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { Button } from "./ui";
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -40,11 +41,6 @@ export function ConfirmDialog({
     return null;
   }
 
-  const confirmClasses =
-    tone === "danger"
-      ? "bg-brick text-white hover:bg-brick/90"
-      : "bg-pine text-white hover:bg-pine-light";
-
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-ink/45 p-4 backdrop-blur-[2px] sm:items-center"
@@ -65,31 +61,29 @@ export function ConfirmDialog({
       >
         <h2
           id="confirm-dialog-title"
-          className="font-display text-2xl font-semibold text-ink"
+          className="font-display text-section font-semibold text-ink"
         >
           {title}
         </h2>
-        <p id="confirm-dialog-body" className="mt-2 text-[15px] leading-relaxed text-ink-soft">
+        <p id="confirm-dialog-body" className="mt-2 text-body leading-relaxed text-ink-soft">
           {body}
         </p>
         <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
             autoFocus
             disabled={busy}
             onClick={onCancel}
-            className="min-h-12 rounded-2xl border border-paper-deep bg-paper px-4 text-[15px] font-semibold text-ink transition-colors hover:bg-paper-deep disabled:opacity-50"
           >
             {cancelLabel}
-          </button>
-          <button
-            type="button"
+          </Button>
+          <Button
+            variant={tone === "danger" ? "danger" : "primary"}
             disabled={busy}
             onClick={onConfirm}
-            className={`min-h-12 rounded-2xl px-5 text-[15px] font-semibold transition-colors disabled:opacity-50 ${confirmClasses}`}
           >
             {busy ? "Working…" : confirmLabel}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

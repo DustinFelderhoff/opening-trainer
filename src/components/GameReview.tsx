@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChessBoard, type BoardArrow } from "./ChessBoard";
+import { BackButton, Button, PlayerHeader } from "./ui";
 import type {
   CoachEvalWhite,
   CoachGame,
@@ -117,9 +118,7 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
   if (!review) {
     return (
       <div className="puzzle-player">
-        <button type="button" onClick={onExit} className="-ml-2 inline-flex min-h-11 items-center rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink">
-          ← Back
-        </button>
+        <BackButton label="Back" onClick={onExit} />
         <p className="rounded-2xl border border-paper-deep bg-card p-4 text-sm text-ink-soft">
           No review data is stored for this game. Run Get latest games to enable reviews.
         </p>
@@ -130,18 +129,11 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
   if (moves.length === 0) {
     return (
       <div className="puzzle-player">
-        <header className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={onExit}
-            className="-ml-2 inline-flex min-h-11 shrink-0 items-center rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
-          >
-            ← Back
-          </button>
-          <h1 className="truncate text-sm font-bold uppercase tracking-[0.18em] text-amber">
-            Game review
-          </h1>
-        </header>
+        <PlayerHeader
+          layout="compact"
+          back={{ label: "Back", onClick: onExit }}
+          title="Game review"
+        />
         <p
           role="status"
           className="rounded-2xl border border-paper-deep bg-card p-4 text-sm text-ink-soft"
@@ -182,26 +174,12 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {status}
       </p>
-      <header className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={onExit}
-            className="-ml-2 inline-flex min-h-11 shrink-0 items-center rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
-          >
-            ← Back
-          </button>
-          <div className="min-w-0">
-            <h1 className="truncate text-sm font-bold uppercase tracking-[0.18em] text-amber">
-              Game review
-            </h1>
-            <p className="truncate text-xs text-ink-soft">
-              vs {game.opponent.username}
-              {game.opponent.rating ? ` (${game.opponent.rating})` : ""} · {label(game.result)}
-            </p>
-          </div>
-        </div>
-      </header>
+      <PlayerHeader
+        layout="compact"
+        back={{ label: "Back", onClick: onExit }}
+        title="Game review"
+        meta={`vs ${game.opponent.username}${game.opponent.rating ? ` (${game.opponent.rating})` : ""} · ${label(game.result)}`}
+      />
 
       <div
         className="h-8 shrink-0 overflow-hidden rounded-xl border border-paper-deep bg-card p-0.5"
@@ -243,30 +221,31 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
           >
             <div className="h-full bg-ink" style={{ width: `${winPct}%` }} />
           </div>
-          <span className="w-12 shrink-0 text-right text-xs font-bold tabular-nums text-ink">
+          <span className="w-14 shrink-0 text-right text-body font-bold tabular-nums text-ink">
             {evalText}
           </span>
         </div>
 
         <div className="grid grid-cols-4 gap-2">
           {nav.map(([name, symbol, target, disabled]) => (
-            <button
+            <Button
               key={name}
-              type="button"
+              variant="secondary"
+              size="sm"
               aria-label={name}
               disabled={disabled}
               onClick={() => setIndex(Math.max(-1, Math.min(last, target)))}
-              className="min-h-11 rounded-xl border border-paper-deep bg-paper px-2 text-sm font-semibold text-ink hover:bg-paper-deep disabled:opacity-40"
+              className="px-2!"
             >
               {symbol}
-            </button>
+            </Button>
           ))}
         </div>
 
         <div className="flex h-5 shrink-0 items-center justify-between gap-2 text-sm">
           <span className="truncate font-semibold text-ink">{moveText}</span>
           {move && (
-            <span className={`shrink-0 rounded-lg border px-2 text-xs font-bold ${badgeClass(move.classification)}`}>
+            <span className={`shrink-0 rounded-lg border px-2 text-body font-bold ${badgeClass(move.classification)}`}>
               {classificationLabel(move.classification)}
               {classificationMark(move.classification) ? ` ${classificationMark(move.classification)}` : ""}
             </span>
@@ -312,7 +291,7 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
           </div>
         </div>
 
-        <div className="h-8 shrink-0 overflow-hidden text-xs leading-4 text-ink-soft">
+        <div className="h-9 shrink-0 overflow-hidden text-body leading-tight text-ink-soft">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate font-semibold text-ink">
               You {accuracyText(accuracy.user)} · Opp {accuracyText(accuracy.opponent)}

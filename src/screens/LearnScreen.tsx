@@ -5,6 +5,7 @@ import {
   ChevronRightIcon,
   PlayIcon,
 } from "../components/Icons";
+import { Button, Eyebrow, PlayerHeader } from "../components/ui";
 import { repertoire } from "../data";
 import { sideToMoveName } from "../lib/chessText";
 import { fenAfterMoves, moveColorAt } from "../lib/drill";
@@ -200,25 +201,17 @@ export function LearnScreen({
 
   return (
     <div className="puzzle-player puzzle-player--learn">
-      <header className="flex h-12 shrink-0 items-center gap-2">
-        <button
-          type="button"
-          onClick={onExit}
-          className="-ml-2 inline-flex h-11 shrink-0 items-center gap-1 rounded-xl px-2 pr-2 text-sm font-semibold text-ink-soft hover:text-ink"
-        >
-          <ChevronLeftIcon className="h-5 w-5" />
-          Openings
-        </button>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate font-display text-base font-semibold leading-tight text-ink">
-            {title}
-          </h1>
-          <p className="truncate text-sm leading-tight text-ink-soft">
+      <PlayerHeader
+        layout="compact"
+        back={{ label: "Openings", onClick: onExit }}
+        title={title}
+        meta={
+          <>
             Learn · Step {step} of {total} · {line.eco} ·{" "}
             {line.color === "white" ? "White" : "Black"}
-          </p>
-        </div>
-      </header>
+          </>
+        }
+      />
 
       <div className="puzzle-board-area puzzle-board-area--learn -mx-4">
         <ChessBoard
@@ -280,33 +273,36 @@ export function LearnScreen({
         </div>
 
         <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
+            block
             disabled={step === 0}
             onClick={() => setStep((current) => Math.max(0, current - 1))}
-            className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink transition-colors hover:bg-paper disabled:cursor-not-allowed disabled:opacity-45"
+            icon={<ChevronLeftIcon className="h-5 w-5" />}
           >
-            <ChevronLeftIcon className="h-5 w-5" />
             Back
-          </button>
+          </Button>
           {final ? (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              block
               onClick={() => onDrill(drillLineId)}
-              className="flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-amber px-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-amber/90"
+              icon={<PlayIcon className="h-5 w-5 shrink-0" />}
             >
-              <PlayIcon className="h-5 w-5 shrink-0" />
               Drill this line
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              block
               onClick={() => setStep((current) => Math.min(total, current + 1))}
-              className="flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-pine px-4 text-sm font-semibold text-white transition-colors hover:bg-pine-light"
+              iconRight={<ChevronRightIcon className="h-5 w-5 shrink-0" />}
             >
               {nextMoveLabel ? `Next: ${nextMoveLabel}` : "Next"}
-              <ChevronRightIcon className="h-5 w-5 shrink-0" />
-            </button>
+            </Button>
           )}
         </div>
 
@@ -318,24 +314,21 @@ export function LearnScreen({
         >
           {!final && midAlternatives.length > 0 && (
             <section aria-labelledby="other-moves-heading">
-              <h2
-                id="other-moves-heading"
-                className="text-sm font-bold uppercase tracking-[0.12em] text-ink-soft"
-              >
+              <Eyebrow as="p" id="other-moves-heading">
                 {moveColorAt(step) !== line.color
                   ? "Other opponent replies"
                   : "Other moves in this opening"}
-              </h2>
+              </Eyebrow>
               <div className="mt-1 flex flex-wrap gap-2">
                 {midAlternatives.map((child) => (
-                  <button
+                  <Button
                     key={child.move}
-                    type="button"
+                    variant="secondary"
+                    size="sm"
                     onClick={() => goTo([...path, child.move])}
-                    className="min-h-11 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-ink hover:bg-paper-deep"
                   >
                     {formatMoveLabel(step, child.move)}
-                  </button>
+                  </Button>
                 ))}
               </div>
             </section>
@@ -343,25 +336,22 @@ export function LearnScreen({
 
           {final && (continuationOptions.length > 0 || firstBranchOptions.length > 0) && (
             <section aria-labelledby="variations-heading">
-              <h2
-                id="variations-heading"
-                className="font-display text-base font-semibold leading-tight text-ink"
-              >
+              <Eyebrow as="p" id="variations-heading">
                 Keep learning this opening
-              </h2>
+              </Eyebrow>
               {continuationOptions.length > 0 && (
                 <>
                   <p className="mt-0.5 text-sm text-ink-soft">Continue this variation:</p>
                   <div className="mt-1 flex flex-wrap gap-2">
                     {continuationOptions.map((child) => (
-                      <button
+                      <Button
                         key={child.move}
-                        type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => goTo([...path, child.move])}
-                        className="min-h-11 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-ink hover:bg-paper-deep"
                       >
                         {formatMoveLabel(guide.length, child.move)}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </>
@@ -375,14 +365,14 @@ export function LearnScreen({
                   </p>
                   <div className="mt-1 flex flex-wrap gap-2">
                     {firstBranchOptions.map((option) => (
-                      <button
+                      <Button
                         key={`${option.ply}-${option.move}`}
-                        type="button"
+                        variant="secondary"
+                        size="sm"
                         onClick={() => goTo([...option.prefix, option.move])}
-                        className="min-h-11 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-ink hover:bg-paper-deep"
                       >
                         {formatMoveLabel(option.ply, option.move)}
-                      </button>
+                      </Button>
                     ))}
                   </div>
                 </>
@@ -401,12 +391,9 @@ export function LearnScreen({
             }
           >
             <div className="flex items-baseline justify-between gap-2">
-              <h2
-                id="move-list-heading"
-                className="font-display text-base font-semibold leading-tight text-ink"
-              >
+              <Eyebrow as="p" id="move-list-heading">
                 Move list
-              </h2>
+              </Eyebrow>
               <p className="text-sm text-ink-soft">
                 <span className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-amber align-middle" />
                 your moves

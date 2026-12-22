@@ -32,6 +32,7 @@ import { ChevronDownIcon, ChevronRightIcon, PlayIcon } from "../components/Icons
 import { InstallRow } from "../components/InstallRow";
 import { ChesscomGames } from "../components/ChesscomGames";
 import { MasteryBar } from "../components/MasteryBar";
+import { Eyebrow, ProgressBar, ScreenHeader } from "../components/ui";
 import { summarizeOpeningGroup } from "../components/openingsGroups";
 import {
   focusFlowLabel,
@@ -113,8 +114,6 @@ function formatDateLabel(iso: string): string {
   });
 }
 
-const EYEBROW_CLASS =
-  "text-sm font-bold uppercase tracking-[0.14em] text-ink-soft";
 const OUTLINE_BUTTON_CLASS =
   "min-h-11 rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep";
 const FILLED_PRIMARY_CLASS =
@@ -383,25 +382,21 @@ export function TodayScreen({
 
   return (
     <div className="space-y-4">
-      <header>
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">
-            Opening Trainer
-          </p>
-          <p className="text-sm text-ink-soft">{formatDateLabel(today)}</p>
-        </div>
-        <h1 className="mt-0.5 font-display text-3xl font-semibold leading-tight text-ink">
-          Today
-        </h1>
-      </header>
+      <ScreenHeader
+        eyebrow="Opening Trainer"
+        eyebrowRight={
+          <p className="text-body text-ink-soft">{formatDateLabel(today)}</p>
+        }
+        title="Today"
+      />
 
       <section
         aria-labelledby="up-next-heading"
         className="rounded-2xl bg-sage/60 p-3"
       >
-        <h2 id="up-next-heading" className={EYEBROW_CLASS}>
+        <Eyebrow as="p" id="up-next-heading">
           Up next
-        </h2>
+        </Eyebrow>
 
         {badgeAnnouncements.length > 0 && (
           <div
@@ -464,25 +459,12 @@ export function TodayScreen({
         )}
 
         {focusSummary && onOpenFocusFlow && (
-          <div
-            role="progressbar"
-            aria-label={`${focusSummary.title} focus flow progress`}
-            aria-valuemin={0}
-            aria-valuemax={Math.max(1, focusSummary.total)}
-            aria-valuenow={focusSummary.done}
-            className="mt-1 h-1 overflow-hidden rounded-full bg-sand"
-          >
-            <div
-              className="h-full rounded-full bg-amber transition-[width]"
-              style={{
-                width: `${
-                  focusSummary.total > 0
-                    ? Math.round((focusSummary.done / focusSummary.total) * 100)
-                    : 0
-                }%`,
-              }}
-            />
-          </div>
+          <ProgressBar
+            value={focusSummary.done}
+            max={Math.max(1, focusSummary.total)}
+            label={`${focusSummary.title} focus flow progress`}
+            className="mt-1"
+          />
         )}
 
         {queueLength > 0 ? (
@@ -512,9 +494,9 @@ export function TodayScreen({
         aria-labelledby="practice-heading"
         className="rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
       >
-        <h2 id="practice-heading" className={EYEBROW_CLASS}>
+        <Eyebrow as="p" id="practice-heading">
           Today&apos;s practice
-        </h2>
+        </Eyebrow>
 
         <div className="mt-2">
           <div>
@@ -703,9 +685,9 @@ export function TodayScreen({
         className="rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
       >
         <div className="flex items-center justify-between gap-2">
-          <h2 id="progress-heading" className={EYEBROW_CLASS}>
+          <Eyebrow as="p" id="progress-heading">
             Progress
-          </h2>
+          </Eyebrow>
           {onOpenRewards && (
             <button
               type="button"
@@ -721,19 +703,12 @@ export function TodayScreen({
           {streakDays}-day streak · Level {level.level} · {masteredCount} of{" "}
           {totalLines} lines mastered
         </p>
-        <div
-          role="progressbar"
-          aria-label={`Progress to level ${level.level + 1} (training progress, not a chess rating)`}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(level.fraction * 100)}
-          className="mt-1.5 h-2 overflow-hidden rounded-full bg-sand"
-        >
-          <div
-            className="h-full rounded-full bg-amber transition-[width]"
-            style={{ width: `${Math.round(level.fraction * 100)}%` }}
-          />
-        </div>
+        <ProgressBar
+          value={Math.round(level.fraction * 100)}
+          max={100}
+          label={`Progress to level ${level.level + 1} (training progress, not a chess rating)`}
+          className="mt-1.5"
+        />
         <p className="mt-1 text-sm leading-snug text-ink-soft">{streakHeadline}</p>
         <p className="mt-1 text-sm leading-snug text-ink-soft">
           Longest {progress.streak.longest}{" "}
@@ -747,9 +722,9 @@ export function TodayScreen({
         aria-labelledby="more-heading"
         className="rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
       >
-        <h2 id="more-heading" className={EYEBROW_CLASS}>
+        <Eyebrow as="p" id="more-heading">
           More for today
-        </h2>
+        </Eyebrow>
         <button
           type="button"
           onClick={() => setMoreOpen((value) => !value)}
@@ -773,7 +748,7 @@ export function TodayScreen({
           {plan && (
             <div>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-base font-semibold text-ink">
+                <h3 className="font-display text-section font-semibold leading-snug text-ink">
                   Find the plan checkpoints
                 </h3>
                 {plan.checkpoints.suggestedIds.length > 0 && (
@@ -846,7 +821,7 @@ export function TodayScreen({
 
           {plan && plan.reasons.length > 0 && (
             <div>
-              <h3 className={EYEBROW_CLASS}>Plan notes</h3>
+              <Eyebrow as="p">Plan notes</Eyebrow>
               <ul className="mt-1 space-y-0.5 text-sm leading-snug text-ink-soft">
                 {plan.reasons.map((reason) => (
                   <li key={reason}>{reason}</li>
@@ -856,7 +831,9 @@ export function TodayScreen({
           )}
 
           <div>
-            <h3 className="text-base font-semibold text-ink">Repertoire</h3>
+            <h3 className="font-display text-section font-semibold leading-snug text-ink">
+              Repertoire
+            </h3>
             <p className="mt-0.5 text-sm leading-snug text-ink-soft">
               Mastered = review interval of 21 days or more.
             </p>

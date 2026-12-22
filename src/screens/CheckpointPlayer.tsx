@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChessBoard } from "../components/ChessBoard";
+import { PlayerHeader } from "../components/ui";
 import type { CheckpointRecord } from "../lib/checkpointGate";
 
 interface CheckpointPlayerProps {
@@ -35,36 +36,29 @@ export function CheckpointPlayer({
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </p>
-      <header>
-        <button
-          type="button"
-          onClick={onExit}
-          className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
-        >
-          ← Back to Today
-        </button>
-        <p className="mt-3 text-sm font-bold uppercase tracking-[0.18em] text-amber">
-          Find the plan
-        </p>
-        <h1 className="mt-1 font-display text-2xl font-semibold leading-tight text-ink">
-          {checkpoint.lineName}
-        </h1>
-        <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
-          <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
-            {checkpoint.eco}
-          </span>
-          <span>
-            {checkpoint.color === "white" ? "You play White" : "You play Black"}
-          </span>
-          {firstTryState && (
-            <span>
-              {firstTryState.firstTry
-                ? "First try correct"
-                : `Attempted (${firstTryState.attempts})`}
+      <PlayerHeader
+        layout="stacked"
+        back={{ label: "Back to Today", onClick: onExit }}
+        eyebrow="Find the plan"
+        title={checkpoint.lineName}
+        meta={
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
+              {checkpoint.eco}
             </span>
-          )}
-        </div>
-      </header>
+            <span>
+              {checkpoint.color === "white" ? "You play White" : "You play Black"}
+            </span>
+            {firstTryState && (
+              <span>
+                {firstTryState.firstTry
+                  ? "First try correct"
+                  : `Attempted (${firstTryState.attempts})`}
+              </span>
+            )}
+          </div>
+        }
+      />
 
       <div className="-mx-4">
         <ChessBoard

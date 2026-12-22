@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Eyebrow, ScreenHeader } from "../components/ui";
 import type { CoachPack } from "../lib/coachPack";
 
 const MOTIF_LABELS: Record<string, string> = {
@@ -129,25 +130,11 @@ export function PlanScreen({ pack, onExit }: PlanScreenProps) {
 
   return (
     <div className="space-y-5">
-      <header>
-        <button
-          type="button"
-          onClick={onExit}
-          className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
-        >
-          ← Back
-        </button>
-        <p className="mt-2 text-sm font-bold uppercase tracking-[0.2em] text-amber">
-          Coach
-        </p>
-        <h1 className="mt-1 font-display text-3xl font-semibold leading-tight text-ink">
-          My plan
-        </h1>
-        <p className="mt-2 rounded-2xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
-          These counts describe only these {gamesAnalysed} analysed games — not your
-          overall play.
-        </p>
-      </header>
+      <ScreenHeader back={{ label: "Back", onClick: onExit }} eyebrow="Coach" title="My plan" />
+      <p className="mt-2 rounded-2xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
+        These counts describe only these {gamesAnalysed} analysed games — not your
+        overall play.
+      </p>
 
       <section
         aria-labelledby="plan-summary-heading"
@@ -227,9 +214,9 @@ export function PlanScreen({ pack, onExit }: PlanScreenProps) {
 
         {other.length > 0 && (
           <>
-            <h3 className="mt-5 text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
+            <Eyebrow as="p" className="mt-5">
               Also seen
-            </h3>
+            </Eyebrow>
             <ul className="mt-2 space-y-1.5 text-sm leading-relaxed text-ink-soft">
               {other.map((row) => (
                 <li key={row.motif} className="rounded-xl bg-paper px-3 py-2">

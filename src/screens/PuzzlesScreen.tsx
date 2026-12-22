@@ -27,6 +27,7 @@ import type { BandId, ProgressData } from "../lib/types";
 import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "../lib/puzzle";
 import { OpeningCardPlayer } from "./OpeningCardPlayer";
 import { PuzzlePlayer } from "./PuzzlePlayer";
+import { Eyebrow, ScreenHeader } from "../components/ui";
 
 interface PuzzlesScreenProps {
   progress: ProgressData;
@@ -288,17 +289,11 @@ export function PuzzlesScreen({
 
   return (
     <div className="space-y-5">
-      <header>
-        <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">
-          Practice
-        </p>
-        <h1 className="mt-1 font-display text-3xl font-semibold leading-tight text-ink">
-          Puzzles
-        </h1>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Find the best move from each position.
-        </p>
-      </header>
+      <ScreenHeader
+        eyebrow="Practice"
+        title="Puzzles"
+        subtitle="Find the best move from each position."
+      />
 
       <section>
         <div
@@ -458,12 +453,9 @@ export function PuzzlesScreen({
                 {filtersOpen && (
                   <>
                     <div>
-                      <h3
-                        id="band-heading"
-                        className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft"
-                      >
+                      <Eyebrow as="p" id="band-heading">
                         Band
-                      </h3>
+                      </Eyebrow>
                       <div className="mt-2 grid grid-cols-2 gap-2 min-[360px]:grid-cols-3">
                         {BAND_IDS.map((id) => {
                           const stats = puzzleBandStats(rewards, id);
@@ -490,12 +482,9 @@ export function PuzzlesScreen({
                       </div>
                     </div>
                     <div>
-                      <h3
-                        id="focus-heading"
-                        className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft"
-                      >
+                      <Eyebrow as="p" id="focus-heading">
                         Focus
-                      </h3>
+                      </Eyebrow>
                       <div className="mt-2 flex flex-wrap gap-2">
                         {PUZZLE_FOCUS_CHIPS.map((filter) => {
                           const selected = focus === filter.id;
@@ -618,9 +607,7 @@ export function PuzzlesScreen({
           )}
           {mappedPersonal.length > 0 && (
             <div>
-              <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
-                Personal puzzles
-              </h3>
+              <Eyebrow as="p">Personal puzzles</Eyebrow>
               <ul className="mt-2 space-y-2">
                 {mappedPersonal.map(({ puzzle, record }) => {
                   const card = progress.cards[record.id];
@@ -654,9 +641,7 @@ export function PuzzlesScreen({
           )}
           {openingCards.length > 0 && (
             <div>
-              <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
-                Opening cards
-              </h3>
+              <Eyebrow as="p">Opening cards</Eyebrow>
               <ul className="mt-2 space-y-2">
                 {openingCards.map((cardDef) => {
                   const card = progress.cards[cardDef.id];

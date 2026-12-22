@@ -10,6 +10,7 @@ import {
   SearchIcon,
 } from "../components/Icons";
 import { MasteryBar } from "../components/MasteryBar";
+import { ScreenHeader } from "../components/ui";
 import {
   LONDON_GUIDE_TITLE,
   filterOpeningLines,
@@ -77,17 +78,11 @@ export function OpeningsScreen({
 
   return (
     <div className="space-y-5">
-      <header>
-        <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">
-          Repertoire
-        </p>
-        <h1 className="mt-1 font-display text-3xl font-semibold leading-tight text-ink">
-          Openings
-        </h1>
-        <p className="mt-1 text-sm text-ink-soft">
-          Tap a line to learn it · Drill tests memory
-        </p>
-      </header>
+      <ScreenHeader
+        eyebrow="Repertoire"
+        title="Openings"
+        subtitle="Tap a line to learn it · Drill tests memory"
+      />
 
       <label className="relative block">
         <span className="sr-only">Search lines</span>

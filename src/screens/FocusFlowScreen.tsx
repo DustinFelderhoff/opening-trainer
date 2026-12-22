@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BookIcon, CheckIcon, PlayIcon, PuzzleIcon } from "../components/Icons";
 import {
-  BookIcon,
-  CheckIcon,
-  ChevronLeftIcon,
-  PlayIcon,
-  PuzzleIcon,
-} from "../components/Icons";
+  Button,
+  Eyebrow,
+  ProgressBar,
+  ScreenHeader,
+} from "../components/ui";
 import { FOCUS_PUZZLES_PER_SET } from "../data/focusPaths";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
 import {
@@ -86,13 +86,9 @@ function StepMessage({
       <p role="alert" className="mt-2 text-sm leading-relaxed text-ink-soft">
         {body}
       </p>
-      <button
-        type="button"
-        onClick={onBack}
-        className="mt-4 min-h-12 rounded-2xl bg-pine px-5 text-sm font-semibold text-white hover:bg-pine-light"
-      >
+      <Button variant="primary" className="mt-4" onClick={onBack}>
         Back to path
-      </button>
+      </Button>
     </div>
   );
 }
@@ -276,30 +272,16 @@ export function FocusFlowScreen({
   if (pickerOpen || !currentFocus) {
     return (
       <div className="space-y-5">
-        <header>
-          <button
-            type="button"
-            onClick={onExit}
-            className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
-          >
-            <ChevronLeftIcon className="h-5 w-5" />
-            Back
-          </button>
-          <p className="mt-2 text-sm font-bold uppercase tracking-[0.2em] text-amber">
-            Focus flow
-          </p>
-          <h1 className="mt-1 font-display text-3xl font-semibold leading-tight text-ink">
-            Choose a focus
-          </h1>
-          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-            Pick a guided path. Lessons, drills and puzzles unlock one step at a time.
-          </p>
-        </header>
+        <ScreenHeader
+          back={{ label: "Back", onClick: onExit }}
+          eyebrow="Focus flow"
+          title="Choose a focus"
+          subtitle="Pick a guided path. Lessons, drills and puzzles unlock one step at a time."
+        />
 
         <ul className="space-y-3">
           {paths.map((path) => {
             const { done, total } = focusPathProgress(path, flowState);
-            const percent = total > 0 ? Math.round((done / total) * 100) : 0;
             const isLast = flowState.lastFocus === path.id;
             const actionLabel = done > 0 ? "Continue" : "Start";
             return (
@@ -319,49 +301,39 @@ export function FocusFlowScreen({
                     </p>
                   </div>
                   {isLast && path.available && (
-                    <span className="shrink-0 rounded-full bg-sage px-2.5 py-1 text-xs font-semibold text-pine">
+                    <span className="shrink-0 rounded-full bg-sage px-2.5 py-1 text-body font-semibold text-pine">
                       Current
                     </span>
                   )}
                 </div>
                 {total > 0 && (
                   <div className="mt-3 flex items-center gap-2">
-                    <div
-                      role="progressbar"
-                      aria-label={`${path.title} progress`}
-                      aria-valuemin={0}
-                      aria-valuemax={Math.max(1, total)}
-                      aria-valuenow={done}
-                      className="h-2.5 flex-1 overflow-hidden rounded-full bg-sand"
-                    >
-                      <div
-                        className="h-full rounded-full bg-amber transition-[width]"
-                        style={{ width: `${percent}%` }}
-                      />
-                    </div>
+                    <ProgressBar
+                      value={done}
+                      max={Math.max(1, total)}
+                      label={`${path.title} progress`}
+                      className="flex-1"
+                    />
                     <span className="shrink-0 text-sm font-semibold tabular-nums text-ink-soft">
                       {done}/{total}
                     </span>
                   </div>
                 )}
                 {path.available ? (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectFocus(path.id)}
+                  <Button
+                    variant="primary"
+                    block
+                    className="mt-3"
                     aria-label={`${actionLabel} ${path.title}`}
-                    className="mt-3 flex min-h-12 w-full items-center justify-center rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
+                    onClick={() => handleSelectFocus(path.id)}
                   >
                     {actionLabel}
-                  </button>
+                  </Button>
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      disabled
-                      className="mt-3 flex min-h-12 w-full cursor-not-allowed items-center justify-center rounded-2xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink-soft opacity-60"
-                    >
+                    <Button variant="secondary" block disabled className="mt-3">
                       Unavailable
-                    </button>
+                    </Button>
                     <p
                       role="note"
                       className="mt-2 rounded-2xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft"
@@ -446,13 +418,9 @@ export function FocusFlowScreen({
             <p role="status" className="text-sm text-ink-soft">
               Loading puzzles…
             </p>
-            <button
-              type="button"
-              onClick={backToPath}
-              className="mt-4 min-h-12 rounded-2xl border border-paper-deep bg-paper px-5 text-sm font-semibold text-ink hover:bg-paper-deep"
-            >
+            <Button variant="secondary" className="mt-4" onClick={backToPath}>
               Back to path
-            </button>
+            </Button>
           </div>
         );
       }
@@ -540,60 +508,43 @@ export function FocusFlowScreen({
   const nodes = focusPathNodes(currentFocus);
   const nextNode = nextFocusNode(currentFocus, flowState);
   const { done, total } = focusPathProgress(currentFocus, flowState);
-  const percent = total > 0 ? Math.round((done / total) * 100) : 0;
   const continueNode = nextNode ?? nodes[0] ?? null;
   const nodeIndexById = new Map(nodes.map((node, index) => [node.id, index] as const));
 
   return (
     <div className="space-y-6 pb-28">
-      <header>
-        <div className="flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={onExit}
-            className="-ml-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
-          >
-            <ChevronLeftIcon className="h-5 w-5" />
-            Back
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveNodeId(null);
-              setPuzzleStep(null);
-              setPickerOpen(true);
-            }}
-            className="min-h-11 rounded-xl border border-paper-deep bg-card px-3 text-sm font-semibold text-pine hover:bg-paper"
-          >
-            Change focus
-          </button>
-        </div>
-        <p className="mt-2 text-sm font-bold uppercase tracking-[0.2em] text-amber">
-          Focus flow
-        </p>
-        <h1 className="mt-1 font-display text-3xl font-semibold leading-tight text-ink">
-          {currentFocus.title}
-        </h1>
-        <p className="mt-1 text-sm text-ink-soft">{currentFocus.subtitle}</p>
+      <div>
+        <ScreenHeader
+          back={{ label: "Back", onClick: onExit }}
+          topRight={
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                setActiveNodeId(null);
+                setPuzzleStep(null);
+                setPickerOpen(true);
+              }}
+            >
+              Change focus
+            </Button>
+          }
+          eyebrow="Focus flow"
+          title={currentFocus.title}
+          subtitle={currentFocus.subtitle}
+        />
         <div className="mt-3 flex items-center gap-2">
-          <div
-            role="progressbar"
-            aria-label={`${currentFocus.title} focus flow progress`}
-            aria-valuemin={0}
-            aria-valuemax={Math.max(1, total)}
-            aria-valuenow={done}
-            className="h-2.5 flex-1 overflow-hidden rounded-full bg-sand"
-          >
-            <div
-              className="h-full rounded-full bg-amber transition-[width]"
-              style={{ width: `${percent}%` }}
-            />
-          </div>
+          <ProgressBar
+            value={done}
+            max={Math.max(1, total)}
+            label={`${currentFocus.title} focus flow progress`}
+            className="flex-1"
+          />
           <span className="shrink-0 text-sm font-semibold tabular-nums text-ink-soft">
             {done}/{total}
           </span>
         </div>
-      </header>
+      </div>
 
       {nextNode === null && nodes.length > 0 && (
         <div
@@ -607,12 +558,9 @@ export function FocusFlowScreen({
       <div className="space-y-6">
         {currentFocus.units.map((unit) => (
           <section key={unit.id} aria-labelledby={`${unit.id}-heading`}>
-            <h2
-              id={`${unit.id}-heading`}
-              className="mb-3 text-center text-sm font-bold uppercase tracking-[0.14em] text-ink-soft"
-            >
+            <Eyebrow as="p" id={`${unit.id}-heading`} className="mb-3 text-center">
               {unit.title}
-            </h2>
+            </Eyebrow>
             <ol className="flex flex-col gap-4">
               {unit.nodes.map((node) => {
                 const index = nodeIndexById.get(node.id) ?? 0;
@@ -631,7 +579,7 @@ export function FocusFlowScreen({
                 return (
                   <li key={node.id} className={`flex flex-col ${alignClass}`}>
                     {isCurrent && (
-                      <span className="mb-1 rounded-full bg-amber px-2.5 py-0.5 text-xs font-bold uppercase tracking-[0.12em] text-white">
+                      <span className="mb-1 rounded-full bg-amber px-2.5 py-0.5 text-body font-bold uppercase tracking-[0.12em] text-white">
                         Start
                       </span>
                     )}
@@ -681,17 +629,17 @@ export function FocusFlowScreen({
       >
         <div className="mx-auto max-w-xl rounded-2xl border border-paper-deep bg-card/95 p-2 shadow-[0_-6px_24px_rgba(0,0,0,0.3)] backdrop-blur">
           {continueNode ? (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              block
+              icon={<PlayIcon className="h-5 w-5 shrink-0" />}
               onClick={() => {
                 setPuzzleStep(null);
                 setActiveNodeId(continueNode.id);
               }}
-              className="flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-pine px-5 text-base font-semibold text-white shadow-sm transition-colors hover:bg-pine-light active:scale-[0.99]"
             >
-              <PlayIcon className="h-5 w-5 shrink-0" />
               {nextNode ? `Continue · ${nextNode.title}` : "Replay from start"}
-            </button>
+            </Button>
           ) : (
             <p className="px-3 py-2 text-center text-sm text-ink-soft">
               This focus has no steps yet.

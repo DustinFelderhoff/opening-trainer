@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { Button, Eyebrow, ScreenHeader } from "../components/ui";
 import type { PuzzleRecord } from "../lib/codec";
 import type { CoachPack } from "../lib/coachPack";
 import { mapCoachPackCrushPuzzles, type MappedCoachPuzzle } from "../lib/coachPack";
@@ -136,34 +137,26 @@ export function CrushScreen({
 
   return (
     <div className="space-y-4">
-      <header>
-        <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">Practice</p>
-        <h1 className="mt-1 font-display text-3xl font-semibold text-ink">Crush</h1>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Punish opponent mistakes from your latest Chess.com games: opening, middlegame
-          and endgame.
-        </p>
-      </header>
+      <ScreenHeader
+        eyebrow="Practice"
+        title="Crush"
+        subtitle="Punish opponent mistakes from your latest Chess.com games: opening, middlegame and endgame."
+      />
 
       <div className="flex flex-wrap items-center gap-2">
         {onAnalyseGames && (
-          <button
-            type="button"
+          <Button
+            variant="primary"
             disabled={running || !hasUsername}
             onClick={onAnalyseGames}
-            className="min-h-12 rounded-2xl bg-pine px-4 text-sm font-semibold text-white disabled:opacity-50"
           >
             {running ? "Analysing…" : "Get latest games"}
-          </button>
+          </Button>
         )}
         {running && onCancelAnalysis && (
-          <button
-            type="button"
-            onClick={onCancelAnalysis}
-            className="min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink"
-          >
+          <Button variant="secondary" onClick={onCancelAnalysis}>
             Cancel
-          </button>
+          </Button>
         )}
       </div>
 
@@ -171,13 +164,14 @@ export function CrushScreen({
         <p className="rounded-2xl bg-paper p-3 text-sm text-ink-soft">
           Save your Chess.com username in Settings first.{" "}
           {onOpenSettings && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={onOpenSettings}
-              className="min-h-11 px-1 font-semibold text-pine underline"
+              className="underline"
             >
               Open Settings
-            </button>
+            </Button>
           )}
         </p>
       )}
@@ -199,7 +193,7 @@ export function CrushScreen({
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2
                 id={`crush-${section.phase}-heading`}
-                className="font-display text-xl font-semibold text-ink"
+                className="font-display text-section font-semibold text-ink"
               >
                 {section.title}
               </h2>
@@ -222,9 +216,7 @@ export function CrushScreen({
             ) : (
               <>
                 <div>
-                  <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
-                    Opponent mistake patterns
-                  </h3>
+                  <Eyebrow as="p">Opponent mistake patterns</Eyebrow>
                   <ul className="mt-1 flex flex-wrap gap-x-3 text-sm text-ink-soft">
                     {section.patterns.map((p) => (
                       <li key={p.key}>
@@ -234,13 +226,9 @@ export function CrushScreen({
                     ))}
                   </ul>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => start(section)}
-                  className="min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white"
-                >
+                <Button variant="primary" block onClick={() => start(section)}>
                   Practise
-                </button>
+                </Button>
                 <ul className="space-y-2">
                   {visiblePuzzles.map((puzzle) => {
                     const entry = byId.get(puzzle.id);
@@ -249,13 +237,13 @@ export function CrushScreen({
                     const due = !card || card.due <= today;
                     return (
                       <li key={entry.record.id}>
-                        <button
-                          type="button"
+                        <Button
+                          variant="secondary"
+                          block
                           onClick={() => startOne(entry)}
                           aria-label={`Practise ${puzzle.title}`}
-                          className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border border-paper-deep bg-paper px-3 py-2 text-left text-sm"
                         >
-                          <span className="min-w-0">
+                          <span className="min-w-0 flex-1 text-left">
                             <span className="block font-semibold text-ink">
                               {puzzle.title}
                             </span>
@@ -267,19 +255,20 @@ export function CrushScreen({
                             </span>
                           </span>
                           <span className="shrink-0 font-semibold text-pine">Practise</span>
-                        </button>
+                        </Button>
                       </li>
                     );
                   })}
                 </ul>
                 {section.puzzles.length > visibleCount && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    block
                     onClick={() => setVisibleCount((n) => n + PAGE_STEP_ROWS)}
-                    className="min-h-11 w-full rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink"
                   >
                     Show more puzzles
-                  </button>
+                  </Button>
                 )}
               </>
             )}

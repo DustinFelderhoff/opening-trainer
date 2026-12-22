@@ -7,6 +7,7 @@ import {
   type ErrorInfo,
   type ReactNode,
 } from "react";
+import { Button } from "./ui";
 
 function isChunkLoadError(error: unknown): boolean {
   const text =
@@ -54,20 +55,12 @@ class ChunkBoundary extends Component<
             : "Reload the app to try again."}
         </p>
         <div className="mt-4 grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={this.props.onBack}
-            className="min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper"
-          >
+          <Button variant="secondary" onClick={this.props.onBack}>
             Back
-          </button>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="min-h-12 rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
-          >
+          </Button>
+          <Button variant="primary" onClick={() => window.location.reload()}>
             {chunkError ? "Retry" : "Reload"}
-          </button>
+          </Button>
         </div>
       </div>
     );

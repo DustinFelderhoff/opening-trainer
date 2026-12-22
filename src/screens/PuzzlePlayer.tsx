@@ -5,6 +5,7 @@ import {
   type BoardArrow,
   type BoardMarker,
 } from "../components/ChessBoard";
+import { PlayerHeader } from "../components/ui";
 import type { PuzzleRecord } from "../lib/codec";
 import type { CoachPuzzle } from "../lib/coachPack";
 import {
@@ -242,36 +243,30 @@ export function PuzzlePlayer({
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </p>
-      <header className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={onExit}
-            className="-ml-2 inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-2 pr-3 text-sm font-semibold text-ink-soft hover:text-ink"
-          >
-            ← {exitLabel}
-          </button>
-          <p className="truncate text-sm font-bold uppercase tracking-[0.18em] text-amber">
-            {isPotd ? "Puzzle of the day" : isCrush ? "Crush" : "Puzzle"}
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-2 text-sm text-ink-soft">
-          {sessionInfo && (
-            <span className="rounded-full bg-sand px-2.5 py-1 text-sm font-semibold tabular-nums text-ink-soft">
-              {sessionInfo.index + 1}/{sessionInfo.total}
-            </span>
-          )}
-          {typeof puzzle.rating === "number" && (
-            <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
-              {puzzle.rating}
-            </span>
-          )}
-          <span>{sideName} to move</span>
-        </div>
-        <h1 className="sr-only">
-          {isPotd ? "Daily tactic" : isCrush ? "Punish the mistake" : "Find the best move"}
-        </h1>
-      </header>
+      <PlayerHeader
+        layout="stacked"
+        hideTitle
+        back={{ label: exitLabel, onClick: onExit }}
+        right={
+          <div className="flex shrink-0 items-center gap-2 text-body text-ink-soft">
+            {sessionInfo && (
+              <span className="rounded-full bg-sand px-2.5 py-1 text-sm font-semibold tabular-nums text-ink-soft">
+                {sessionInfo.index + 1}/{sessionInfo.total}
+              </span>
+            )}
+            {typeof puzzle.rating === "number" && (
+              <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
+                {puzzle.rating}
+              </span>
+            )}
+            <span>{sideName} to move</span>
+          </div>
+        }
+        eyebrow={isPotd ? "Puzzle of the day" : isCrush ? "Crush" : "Puzzle"}
+        title={
+          isPotd ? "Daily tactic" : isCrush ? "Punish the mistake" : "Find the best move"
+        }
+      />
 
       <div className="puzzle-board-area -mx-4">
         <ChessBoard
