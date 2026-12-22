@@ -198,6 +198,14 @@
   min-height: 15rem;
 }
 
+.puzzle-player--learn--final {
+  height: calc(100svh - 5.75rem);
+}
+
+.learn-block--final {
+  height: 17rem;
+}
+
 @media (max-height: 42rem) {
   .puzzle-player--learn {
     height: auto;
@@ -228,6 +236,33 @@
   gap: 0.5rem;
   height: calc(100svh - 5.75rem);
   min-height: 0;
+}
+
+/* Fixed bottom slot for one-screen training players: content scrolls inside, never resizes. */
+.player-slot {
+  flex: 0 0 auto;
+  height: 12.5rem;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.player-slot--cards {
+  height: 13.5rem;
+}
+
+.player-slot--plan {
+  height: 14.5rem;
+}
+
+.learn-fade {
+  position: sticky;
+  bottom: 0;
+  height: 1.5rem;
+  margin-top: -1.5rem;
+  pointer-events: none;
+  background: linear-gradient(to top, var(--color-card), transparent);
 }
 
 .review-moves {

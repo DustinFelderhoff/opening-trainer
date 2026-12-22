@@ -43,6 +43,7 @@ import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "../lib/puzzle";
 import { loadPuzzlesForFilter } from "../lib/puzzleContent";
 import { emptyRewards, pickPuzzleSet } from "../lib/rewards";
 import type { BandId, ProgressData, Repertoire } from "../lib/types";
+import type { BoardPlayerMode } from "../components/todayModel";
 import { DrillScreen, type GradeOutcome } from "./DrillScreen";
 import { LearnScreen } from "./LearnScreen";
 import { PuzzlePlayer } from "./PuzzlePlayer";
@@ -66,7 +67,7 @@ export interface FocusFlowScreenProps {
   onExit: () => void;
   onStateChange?: (state: FocusFlowState) => void;
   initialState?: FocusFlowState | null;
-  onSolverActiveChange?: (active: boolean) => void;
+  onBoardPlayerChange?: (mode: BoardPlayerMode) => void;
 }
 
 type PuzzleStepState =
@@ -115,7 +116,7 @@ export function FocusFlowScreen({
   onExit,
   onStateChange,
   initialState,
-  onSolverActiveChange,
+  onBoardPlayerChange,
 }: FocusFlowScreenProps) {
   const initialStateRef = useRef<FocusFlowState | null | undefined>(initialState);
   const [flowState, setFlowState] = useState<FocusFlowState | null>(
@@ -190,12 +191,13 @@ export function FocusFlowScreen({
     activeNode &&
       (activeNode.kind !== "puzzles" || puzzleStep?.status === "ready"),
   );
+  const playerMode: BoardPlayerMode = solverVisible ? "oneScreen" : "none";
   useEffect(() => {
-    onSolverActiveChange?.(solverVisible);
+    onBoardPlayerChange?.(playerMode);
     return () => {
-      if (solverVisible) onSolverActiveChange?.(false);
+      if (playerMode !== "none") onBoardPlayerChange?.("none");
     };
-  }, [solverVisible, onSolverActiveChange]);
+  }, [playerMode, onBoardPlayerChange]);
 
   useLayoutEffect(() => {
     if (!flowState || pickerOpen || !currentFocus || activeNode) return;

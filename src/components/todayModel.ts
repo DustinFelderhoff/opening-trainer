@@ -5,6 +5,9 @@ import type { Tab } from "./BottomTabs";
 import type { PuzzleFocusFilter } from "../lib/puzzleContent";
 import type { BandId } from "../lib/types";
 
+/** Training-player layout signal reported to App: solver keeps `.puzzle-player`, one-screen drops pb-6. */
+export type BoardPlayerMode = "none" | "solver" | "oneScreen";
+
 export interface PendingScroll {
   tab: Tab;
   sourceLineId?: string;

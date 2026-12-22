@@ -53,11 +53,13 @@ import {
   pickPrimaryAction,
   sessionDoneLine,
   upNextStatusLine,
+  type BoardPlayerMode,
   type LastSetSummary,
   type PendingScroll,
   type SessionSummary,
   type ShowLineContext,
 } from "../components/todayModel";
+import type { CoachOutcome } from "../lib/coachErrors";
 import { CheckpointPlayer } from "./CheckpointPlayer";
 import { PuzzlePlayer } from "./PuzzlePlayer";
 
@@ -119,7 +121,7 @@ interface TodayScreenProps {
   ) => void;
   onShowLine: (lineId: string, context?: ShowLineContext) => void;
   onReviewGame: (gameId: string) => void;
-  onSolverActiveChange?: (active: boolean) => void;
+  onBoardPlayerChange?: (mode: BoardPlayerMode) => void;
   onOpenPlan?: () => void;
   onOpenFocusFlow?: () => void;
   focusSummary?: { title: string; done: number; total: number } | null;
@@ -129,6 +131,7 @@ interface TodayScreenProps {
   onCheckpointAttempt: (checkpointId: string, correct: boolean) => void;
   onStartReview: () => void;
   coachRun?: {
+    kind?: CoachOutcome | null;
     running: boolean;
     text: string;
     percent: number;
@@ -175,7 +178,7 @@ export function TodayScreen({
   onOpeningCardAttempt,
   onShowLine,
   onReviewGame,
-  onSolverActiveChange,
+  onBoardPlayerChange,
   onOpenPlan,
   onOpenFocusFlow,
   focusSummary = null,
@@ -198,18 +201,23 @@ export function TodayScreen({
   const moreOpen = todayUi.moreOpen;
   const personalSession = todayUi.personalSession;
   const openingSession = todayUi.openingSession;
-  const todayPlayerOpen =
-    Boolean(personalSession) ||
-    Boolean(openingSession) ||
-    Boolean(showCheckpointId) ||
-    showPotd;
+  const playerMode: BoardPlayerMode = personalSession
+    ? "solver"
+    : openingSession
+      ? "oneScreen"
+      : showCheckpointId
+        ? "oneScreen"
+        : showPotd
+          ? "solver"
+          : "none";
+  const todayPlayerOpen = playerMode !== "none";
 
   useEffect(() => {
-    onSolverActiveChange?.(todayPlayerOpen);
+    onBoardPlayerChange?.(playerMode);
     return () => {
-      if (todayPlayerOpen) onSolverActiveChange?.(false);
+      if (playerMode !== "none") onBoardPlayerChange?.("none");
     };
-  }, [todayPlayerOpen, onSolverActiveChange]);
+  }, [playerMode, onBoardPlayerChange]);
   const rewards = progress.rewards ?? emptyRewards();
   const rewardsXp = rewards.xp;
   const level = levelProgress(rewardsXp);
@@ -403,6 +411,7 @@ export function TodayScreen({
           exitLabel="Back to Today"
           onNext={() => updateSession("openingSession", hasNext ? "next" : "close")}
           nextLabel={hasNext ? "Next due card" : "Finish — back to Today"}
+          isLast={!hasNext}
           sessionDone={
             hasNext
               ? undefined
@@ -569,7 +578,7 @@ export function TodayScreen({
           </Button>
         )}
 
-        {queueLength > 0 && onOpenFocusFlow && (
+        {primary.kind === "review" && queueLength > 0 && onOpenFocusFlow && (
           <button
             type="button"
             onClick={onOpenFocusFlow}
@@ -600,6 +609,9 @@ export function TodayScreen({
 
         {queueLength > 0 ? (
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            {primary.kind === "focus"
+              ? "Guided lessons, drills and puzzles. "
+              : ""}
             Clean drill = longer interval; slip = due today.
           </p>
         ) : (

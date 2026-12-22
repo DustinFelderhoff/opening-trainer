@@ -1,13 +1,15 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { coachPackStatusLine, type CoachPack } from "../lib/coachPack";
+import { coachOutcomeTone, type CoachOutcome } from "../lib/coachErrors";
 import { normalizeChesscomUsername } from "../lib/profile";
-import { Button } from "./ui";
+import { Alert, Button } from "./ui";
 import { ChevronDownIcon } from "./Icons";
 import { gamesSummaryLine } from "./todayModel";
 
 interface ChesscomGamesProps {
   coachPack: CoachPack | null;
   coachRun?: {
+    kind?: CoachOutcome | null;
     running: boolean;
     text: string;
     percent: number;
@@ -68,12 +70,28 @@ export function ChesscomGames({
     percent: coachRun?.percent ?? 0,
     hasUsername: Boolean(effectiveUsername),
   });
-  // Surface an analysis that starts while the list is collapsed.
+  const outcomeText = coachRun ? (coachRun.error ?? coachRun.result) : null;
+  const showOutcome = Boolean(outcomeText) && !running;
+  // Surface an analysis that starts or finishes while the list is collapsed.
   useEffect(() => {
-    if (running && !expanded) {
+    if ((running || showOutcome) && !expanded) {
       onExpandedChange(true);
     }
-  }, [running, expanded, onExpandedChange]);
+  }, [running, showOutcome, expanded, onExpandedChange]);
+  const outcomeRef = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    if (!showOutcome) return;
+    const element = outcomeRef.current;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    const nav = document.querySelector('nav[aria-label="Primary"]');
+    const navTop = nav
+      ? nav.getBoundingClientRect().top
+      : window.innerHeight;
+    if (rect.top < 0 || rect.bottom > navTop) {
+      element.scrollIntoView({ block: "nearest" });
+    }
+  }, [showOutcome, outcomeText]);
   const bodyId = "chesscom-games-body";
 
   return (
@@ -109,6 +127,13 @@ export function ChesscomGames({
               Cancel
             </Button>
           )}
+        </div>
+      )}
+      {showOutcome && coachRun && outcomeText && (
+        <div ref={outcomeRef}>
+          <Alert tone={coachOutcomeTone(coachRun.kind ?? null, coachRun.error)}>
+            {outcomeText}
+          </Alert>
         </div>
       )}
       <div id={bodyId} hidden={!expanded} className="space-y-2">

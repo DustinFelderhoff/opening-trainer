@@ -7,7 +7,11 @@ import {
   type BoardMarker,
 } from "../components/ChessBoard";
 import { Button, PlayerHeader, ProgressBar } from "../components/ui";
-import { drillLabels } from "../components/todayModel";
+import {
+  drillLabels,
+  drillResultLabels,
+  type DrillResultAction,
+} from "../components/todayModel";
 import { sideToMoveName } from "../lib/chessText";
 import {
   createDrill,
@@ -216,12 +220,38 @@ export function DrillScreen({
   const boardInstruction = hint
     ? `Not in the line — play ${hint.san} (${hint.from} → ${hint.to}). Try again.`
     : message;
+  const isSession = Boolean(session);
   const labels = drillLabels({
-    session: Boolean(session),
+    session: isSession,
     backLabel,
     doneLabel,
     exitLabel,
   });
+  const hasNext = session
+    ? session.index + 1 < session.total
+    : exitLabel !== undefined &&
+      doneLabel !== undefined &&
+      doneLabel !== exitLabel;
+  const resultActions = result
+    ? drillResultLabels({
+        session: isSession,
+        passed: result.passed,
+        hasNext,
+        doneLabel,
+        exitLabel,
+      })
+    : null;
+  const runAction = (action: DrillResultAction) => {
+    if (action.role === "retry") {
+      resetDrill();
+    } else if (action.role === "exit") {
+      onExit();
+    } else if (isSession) {
+      onContinue();
+    } else {
+      onDone();
+    }
+  };
 
   return (
     <div className="player-screen">
@@ -282,10 +312,10 @@ export function DrillScreen({
         />
       </div>
 
-      <div className="flex min-h-44 shrink-0 flex-col">
-        {result ? (
+      <div className="player-slot">
+        {result && resultActions ? (
           <section
-            className={`flex flex-1 flex-col rounded-panel border p-3 shadow-sm ${
+            className={`flex min-h-0 flex-1 flex-col rounded-panel border p-3 shadow-sm ${
               result.passed
                 ? "border-sage-deep bg-sage/70"
                 : "border-amber/25 bg-amber-soft/75"
@@ -319,38 +349,23 @@ export function DrillScreen({
                 </p>
               )}
             <div className="mt-auto grid grid-cols-2 gap-2 pt-2">
-              {session ? (
-                <>
-                  <Button
-                    variant="primary"
-                    className="px-2!"
-                    onClick={onContinue}
-                  >
-                    {session.index + 1 < session.total
-                      ? "Next line"
-                      : "Finish review"}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    className="px-2!"
-                    onClick={onExit}
-                  >
-                    {labels.secondary}
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <Button variant="primary" className="px-2!" onClick={onDone}>
-                    {labels.donePrimary}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    className="px-2!"
-                    onClick={labels.secondaryExits ? onExit : resetDrill}
-                  >
-                    {labels.secondary}
-                  </Button>
-                </>
+              <Button
+                variant="primary"
+                className={
+                  resultActions.secondary ? "px-2!" : "col-span-2"
+                }
+                onClick={() => runAction(resultActions.primary)}
+              >
+                {resultActions.primary.label}
+              </Button>
+              {resultActions.secondary && (
+                <Button
+                  variant="secondary"
+                  className="px-2!"
+                  onClick={() => runAction(resultActions.secondary!)}
+                >
+                  {resultActions.secondary.label}
+                </Button>
               )}
             </div>
           </section>

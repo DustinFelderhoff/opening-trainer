@@ -45,6 +45,7 @@ import {
 import { CloseIcon } from "../components/Icons";
 import {
   INITIAL_PUZZLES_VISIBLE,
+  type BoardPlayerMode,
   type LastSetSummary,
   type PuzzlesUiState,
   type ShowLineContext,
@@ -80,7 +81,7 @@ interface PuzzlesScreenProps {
   onAutoStartHandled?: () => void;
   revealCardId?: string | null;
   onRevealHandled?: () => void;
-  onSolverActiveChange?: (active: boolean) => void;
+  onBoardPlayerChange?: (mode: BoardPlayerMode) => void;
 }
 
 interface SequenceState {
@@ -120,7 +121,7 @@ export function PuzzlesScreen({
   onAutoStartHandled,
   revealCardId = null,
   onRevealHandled,
-  onSolverActiveChange,
+  onBoardPlayerChange,
 }: PuzzlesScreenProps) {
   const rewards = progress.rewards ?? emptyRewards();
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -354,13 +355,19 @@ export function PuzzlesScreen({
     ? openingCards.find((card) => card.id === openingCardId)
     : undefined;
 
+  const playerMode: BoardPlayerMode = activePersonal
+    ? "solver"
+    : activeOpeningCard
+      ? "oneScreen"
+      : sequence
+        ? "solver"
+        : "none";
   useEffect(() => {
-    const active = Boolean(sequence) || Boolean(activePersonal);
-    onSolverActiveChange?.(active);
+    onBoardPlayerChange?.(playerMode);
     return () => {
-      if (active) onSolverActiveChange?.(false);
+      if (playerMode !== "none") onBoardPlayerChange?.("none");
     };
-  }, [sequence, activePersonal, onSolverActiveChange]);
+  }, [playerMode, onBoardPlayerChange]);
 
   useLayoutEffect(() => {
     if (sequence || activePersonal || activeOpeningCard) return;

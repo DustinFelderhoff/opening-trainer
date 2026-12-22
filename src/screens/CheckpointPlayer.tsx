@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChessBoard } from "../components/ChessBoard";
-import { PlayerHeader } from "../components/ui";
+import { Button, PlayerHeader, type ButtonVariant } from "../components/ui";
 import type { CheckpointRecord } from "../lib/checkpointGate";
 
 interface CheckpointPlayerProps {
@@ -27,40 +27,33 @@ export function CheckpointPlayer({
 
   const answered = selected !== null;
   const correct = selected === checkpoint.answer;
+  const sideName = checkpoint.color === "white" ? "White" : "Black";
   const announcement = answered
     ? `${correct ? "Correct." : `Not quite. The answer is ${checkpoint.answer}.`} ${checkpoint.explanation}`
     : checkpoint.prompt;
 
   return (
-    <div className="space-y-4">
+    <div className="player-screen">
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
         {announcement}
       </p>
       <PlayerHeader
-        layout="stacked"
+        layout="compact"
         back={{ label: "Back to Today", onClick: onExit }}
-        eyebrow="Find the plan"
         title={checkpoint.lineName}
-        meta={
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
-              {checkpoint.eco}
+        meta={`Find the plan · ${checkpoint.eco} · You play ${sideName}`}
+        right={
+          firstTryState ? (
+            <span className="shrink-0 rounded-full bg-sand px-2.5 py-1 text-sm font-semibold tabular-nums text-ink-soft">
+              {firstTryState.firstTry
+                ? "First try correct"
+                : `Attempted (${firstTryState.attempts})`}
             </span>
-            <span>
-              {checkpoint.color === "white" ? "You play White" : "You play Black"}
-            </span>
-            {firstTryState && (
-              <span>
-                {firstTryState.firstTry
-                  ? "First try correct"
-                  : `Attempted (${firstTryState.attempts})`}
-              </span>
-            )}
-          </div>
+          ) : undefined
         }
       />
 
-      <div className="-mx-4">
+      <div className="puzzle-board-area -mx-4">
         <ChessBoard
           fen={checkpoint.fen}
           orientation={checkpoint.color}
@@ -71,54 +64,56 @@ export function CheckpointPlayer({
         />
       </div>
 
-      <section className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm">
-        <p className="text-base leading-relaxed text-ink">{checkpoint.prompt}</p>
-        <div className="mt-4 grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
-          {checkpoint.options.map((option) => {
-            const isAnswer = option === checkpoint.answer;
-            const isSelected = option === selected;
-            let tone =
-              "border-paper-deep bg-paper text-ink hover:bg-paper-deep";
-            if (answered && isAnswer) {
-              tone = "border-sage-deep bg-sage text-pine";
-            } else if (answered && isSelected && !isAnswer) {
-              tone = "border-brick/40 bg-brick-soft text-brick";
-            }
-            return (
-              <button
-                key={option}
-                type="button"
-                onClick={() => handleSelect(option)}
-                aria-pressed={isSelected}
-                className={`min-h-12 rounded-2xl border px-4 text-base font-semibold transition-colors ${tone}`}
-              >
-                {option}
-              </button>
-            );
-          })}
-        </div>
-
-        {answered && (
-          <div
-            className={`mt-4 rounded-2xl border p-4 text-sm leading-relaxed ${
-              correct
-                ? "border-sage-deep bg-sage/70 text-pine"
-                : "border-brick/20 bg-brick-soft text-brick"
-            }`}
-          >
-            <p className="font-semibold">{correct ? "Correct." : "Not quite."}</p>
-            <p className="mt-1 text-ink">
-              The answer is <strong className="font-bold">{checkpoint.answer}</strong>.
-            </p>
-            <p className="mt-2 text-ink">{checkpoint.explanation}</p>
-            {submissions > 1 && (
-              <p className="mt-2 text-ink-soft">
-                First-try status is kept from the first submission.
-              </p>
-            )}
+      <div className="player-slot player-slot--plan">
+        <section className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border border-paper-deep bg-card p-3 shadow-sm">
+          <p className="text-base leading-relaxed text-ink">{checkpoint.prompt}</p>
+          <div className="mt-3 grid grid-cols-1 gap-2 min-[360px]:grid-cols-2">
+            {checkpoint.options.map((option) => {
+              const isAnswer = option === checkpoint.answer;
+              const isSelected = option === selected;
+              const variant: ButtonVariant = !answered
+                ? "secondary"
+                : isAnswer
+                  ? "primary"
+                  : isSelected
+                    ? "danger-outline"
+                    : "secondary";
+              return (
+                <Button
+                  key={option}
+                  variant={variant}
+                  size="md"
+                  aria-pressed={isSelected}
+                  onClick={() => handleSelect(option)}
+                >
+                  {option}
+                </Button>
+              );
+            })}
           </div>
-        )}
-      </section>
+
+          {answered && (
+            <div
+              className={`mt-3 rounded-2xl border p-3 text-sm leading-relaxed ${
+                correct
+                  ? "border-sage-deep bg-sage/70 text-pine"
+                  : "border-brick/20 bg-brick-soft text-brick"
+              }`}
+            >
+              <p className="font-semibold">{correct ? "Correct." : "Not quite."}</p>
+              <p className="mt-1 text-ink">
+                The answer is <strong className="font-bold">{checkpoint.answer}</strong>.
+              </p>
+              <p className="mt-2 text-ink">{checkpoint.explanation}</p>
+              {submissions > 1 && (
+                <p className="mt-2 text-ink-soft">
+                  First-try status is kept from the first submission.
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
     </div>
   );
 }

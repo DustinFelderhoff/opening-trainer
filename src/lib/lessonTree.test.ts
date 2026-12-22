@@ -5,6 +5,7 @@ import {
   buildLessonTree,
   extendToLeaf,
   guideIdentity,
+  hasMoreBelow,
   nodeAtPath,
   plyMoveHeading,
   preferredChild,
@@ -291,6 +292,16 @@ describe("plyMoveHeading", () => {
   });
 });
 
+describe("hasMoreBelow", () => {
+  it("reports content below the visible area with a one-pixel tolerance", () => {
+    expect(hasMoreBelow(0, 574, 116)).toBe(true);
+    expect(hasMoreBelow(456, 574, 116)).toBe(true);
+    expect(hasMoreBelow(457, 574, 116)).toBe(false);
+    expect(hasMoreBelow(458, 574, 116)).toBe(false);
+    expect(hasMoreBelow(0, 100, 116)).toBe(false);
+  });
+});
+
 describe("resolveGuideLine and guideIdentity", () => {
   const whiteLines = repertoire.openings.filter((line) => line.color === "white");
   const blackLines = repertoire.openings.filter((line) => line.color === "black");
@@ -418,6 +429,18 @@ describe("resolveGuideLine and guideIdentity", () => {
         }
       }
     }
+  });
+
+  it("omits a caption when the resolved line shares the tapped row name", () => {
+    const a48 = whiteLines.find((line) => line.id === "a48-london-system")!;
+    const identity = guideIdentity({
+      line: a48,
+      guide: resolveLessonLine(a48, whiteTree).moves,
+      lines: whiteLines,
+    });
+    expect(identity.title).toBe("London System");
+    expect(identity.learnedId).toBe("a48-london-system-3");
+    expect(identity.caption).toBeUndefined();
   });
 
   it("keeps the study-guide branch: title, all walked ids and longest drill", () => {

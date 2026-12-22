@@ -6,6 +6,7 @@ import {
   type BoardArrow,
 } from "../components/ChessBoard";
 import { Button, PlayerHeader } from "../components/ui";
+import { openingCardActions, type OpeningCardAction } from "../components/todayModel";
 import type { CoachOpeningCard } from "../lib/coachPack";
 import {
   evaluateOpeningCardMove,
@@ -23,6 +24,7 @@ export interface OpeningCardPlayerProps {
   exitLabel?: string;
   onNext?: () => void;
   nextLabel?: string;
+  isLast?: boolean;
   sessionDone?: ReactNode;
   sessionInfo?: { index: number; total: number } | null;
 }
@@ -43,6 +45,7 @@ export function OpeningCardPlayer({
   exitLabel = "Back",
   onNext,
   nextLabel = "Next card",
+  isLast = false,
   sessionDone,
   sessionInfo = null,
 }: OpeningCardPlayerProps) {
@@ -98,30 +101,43 @@ export function OpeningCardPlayer({
 
   const lineId = firstExistingLineId(card);
   const lineName = repertoireLineNameForCard(card);
+  const actions: OpeningCardAction[] = result
+    ? openingCardActions({
+        passed: result.passed,
+        isLast,
+        hasLine: Boolean(lineId),
+        hasNext: Boolean(onNext),
+        exitLabel,
+        nextLabel,
+      })
+    : [];
+  const runAction = (action: OpeningCardAction) => {
+    if (action.action === "onNext") {
+      onNext?.();
+    } else if (action.action === "onExit") {
+      onExit();
+    } else if (lineId) {
+      onShowLine(lineId);
+    }
+  };
 
   return (
-    <div className="space-y-4">
+    <div className="player-screen">
       <PlayerHeader
-        layout="stacked"
+        layout="compact"
         back={{ label: exitLabel, onClick: onExit }}
+        title={card.title}
+        meta={`Find the repertoire move · ${sideName} to move`}
         right={
           sessionInfo ? (
-            <span className="rounded-full bg-sand px-3 py-1 text-body font-semibold tabular-nums text-ink-soft">
+            <span className="shrink-0 rounded-full bg-sand px-2.5 py-1 text-sm font-semibold tabular-nums text-ink-soft">
               Card {sessionInfo.index + 1} of {sessionInfo.total}
             </span>
           ) : undefined
         }
-        eyebrow="Opening card"
-        title={card.title}
-        meta={
-          <>
-            <p className="font-semibold text-ink">Find the repertoire move</p>
-            <p className="mt-1">{sideName} to move</p>
-          </>
-        }
       />
 
-      <div className="-mx-4">
+      <div className="puzzle-board-area -mx-4">
         <ChessBoard
           fen={resultFen}
           orientation={side}
@@ -134,84 +150,72 @@ export function OpeningCardPlayer({
         />
       </div>
 
-      {result ? (
-        <section
-          className={`rounded-3xl border p-5 shadow-sm ${
-            result.passed
-              ? "border-sage-deep bg-sage/70"
-              : "border-amber/25 bg-amber-soft/75"
-          }`}
-        >
-          <h2 className="font-display text-2xl font-semibold leading-tight text-ink">
-            {result.passed ? "Correct" : "Not the repertoire move"}
-          </h2>
-          <div className="mt-2 space-y-1 text-sm leading-relaxed text-ink-soft">
-            {result.passed ? (
-              <>
-                {result.alternative && (
+      <div className="player-slot player-slot--cards">
+        {result ? (
+          <section
+            className={`flex min-h-0 flex-1 flex-col overflow-y-auto rounded-2xl border p-3 shadow-sm ${
+              result.passed
+                ? "border-sage-deep bg-sage/70"
+                : "border-amber/25 bg-amber-soft/75"
+            }`}
+          >
+            <h2 className="font-display text-section font-semibold leading-tight text-ink">
+              {result.passed ? "Correct" : "Not the repertoire move"}
+            </h2>
+            <div className="mt-1.5 space-y-0.5 text-sm leading-snug text-ink-soft">
+              {result.passed ? (
+                <>
+                  {result.alternative && (
+                    <p>
+                      <strong className="text-ink">{result.playedSan}</strong> is an
+                      alternative repertoire continuation.
+                    </p>
+                  )}
                   <p>
-                    <strong className="text-ink">{result.playedSan}</strong> is an
-                    alternative repertoire continuation.
+                    Book move: <strong className="text-ink">{result.bookMoveSan}</strong>
+                    {lineName ? ` · ${lineName}` : ""}
                   </p>
-                )}
-                <p>
-                  Book move: <strong className="text-ink">{result.bookMoveSan}</strong>
-                  {lineName ? ` · ${lineName}` : ""}
-                </p>
-              </>
-            ) : (
-              <>
-                <p>
-                  The repertoire move here is{" "}
-                  <strong className="text-ink">{result.bookMoveSan}</strong> (shown by
-                  the arrow).
-                </p>
-                {result.playedSan && (
+                </>
+              ) : (
+                <>
                   <p>
-                    You played <strong className="text-ink">{result.playedSan}</strong>.
+                    The repertoire move here is{" "}
+                    <strong className="text-ink">{result.bookMoveSan}</strong> (shown by
+                    the arrow).
                   </p>
-                )}
-              </>
+                  {result.playedSan && (
+                    <p>
+                      You played <strong className="text-ink">{result.playedSan}</strong>.
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+            {sessionDone && (
+              <p className="mt-2 text-sm font-semibold leading-snug text-ink-soft">
+                {sessionDone}
+              </p>
             )}
+            <div className="mt-2 grid grid-cols-2 gap-2">
+              {actions.map((action) => (
+                <Button
+                  key={`${action.action}-${action.label}`}
+                  variant={action.variant}
+                  size="md"
+                  className={actions.length === 1 ? "col-span-2" : undefined}
+                  onClick={() => runAction(action)}
+                >
+                  {action.label}
+                </Button>
+              ))}
+            </div>
+          </section>
+        ) : (
+          <div className="rounded-2xl border border-paper-deep bg-card p-3 text-sm leading-relaxed text-ink-soft shadow-sm">
+            <p>{feedback}</p>
           </div>
-          {sessionDone && (
-            <p className="mt-3 text-sm font-semibold leading-snug text-ink-soft">
-              {sessionDone}
-            </p>
-          )}
-          <div className="mt-4 grid gap-2 sm:grid-cols-2">
-            {!result.passed && (
-              <Button variant="primary" onClick={onExit}>
-                {exitLabel}
-              </Button>
-            )}
-            {!result.passed && lineId && (
-              <Button variant="secondary" onClick={() => onShowLine(lineId)}>
-                Show me this line
-              </Button>
-            )}
-            {result.passed && onNext && (
-              <Button variant="primary" onClick={onNext}>
-                {nextLabel}
-              </Button>
-            )}
-            {!result.passed && onNext && (
-              <Button variant="secondary" onClick={onNext}>
-                {nextLabel}
-              </Button>
-            )}
-            {result.passed && (
-              <Button variant="secondary" onClick={onExit}>
-                {exitLabel}
-              </Button>
-            )}
-          </div>
-        </section>
-      ) : (
-        <div className="rounded-2xl border border-paper-deep bg-card p-4 text-sm leading-relaxed text-ink-soft">
-          <p>{feedback}</p>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChessBoard } from "../components/ChessBoard";
 import {
   ChevronLeftIcon,
@@ -14,6 +14,7 @@ import {
   buildLessonTree,
   extendToLeaf,
   guideIdentity,
+  hasMoreBelow,
   nodeAtPath,
   plyMoveHeading,
   resolveLessonLine,
@@ -150,6 +151,25 @@ export function LearnScreen({
     if (last && last.ply === option.ply) last.options.push(option);
     else finalGroups.push({ ply: option.ply, options: [option] });
   }
+  const hasFinalOptions =
+    final && (continuationOptions.length > 0 || finalGroups.length > 0);
+  const regionRef = useRef<HTMLDivElement | null>(null);
+  const [moreBelow, setMoreBelow] = useState(false);
+  const syncMoreBelow = () => {
+    const element = regionRef.current;
+    if (!element) return;
+    setMoreBelow(
+      hasMoreBelow(
+        element.scrollTop,
+        element.scrollHeight,
+        element.clientHeight,
+      ),
+    );
+  };
+  useLayoutEffect(() => {
+    syncMoreBelow();
+  }, [guide, step, hasFinalOptions]);
+
   const goTo = (moves: string[], atEnd = false) => {
     const nextGuide = extendToLeaf(tree, moves);
     setGuide(nextGuide);
@@ -193,7 +213,11 @@ export function LearnScreen({
   }. Side to move: ${sideToMove}. Step ${step} of ${total}. Moves played: ${playedMoves}.`;
 
   return (
-    <div className="puzzle-player puzzle-player--learn">
+    <div
+      className={`puzzle-player puzzle-player--learn${
+        hasFinalOptions ? " puzzle-player--learn--final" : ""
+      }`}
+    >
       <PlayerHeader
         layout="compact"
         back={{ label: backLabel, onClick: onExit }}
@@ -217,7 +241,11 @@ export function LearnScreen({
         />
       </div>
 
-      <div className="flex h-[15.25rem] min-h-0 shrink-0 flex-col gap-2">
+      <div
+        className={`flex ${
+          hasFinalOptions ? "learn-block--final" : "h-[15.25rem]"
+        } min-h-0 shrink-0 flex-col gap-2`}
+      >
         <p role="status" aria-live="polite" className="sr-only">
           {statusMessage}
         </p>
@@ -301,10 +329,18 @@ export function LearnScreen({
         </div>
 
         <div
+          ref={regionRef}
           role="region"
-          aria-label="Other moves and move list"
+          aria-label={
+            hasFinalOptions
+              ? "Continuations and other variations"
+              : "Other moves and move list"
+          }
           tabIndex={0}
-          className="h-[5.5rem] min-h-0 shrink-0 overflow-y-auto rounded-2xl border border-paper-deep bg-card p-2 shadow-sm"
+          onScroll={syncMoreBelow}
+          className={`${
+            hasFinalOptions ? "h-[7.25rem]" : "h-[5.5rem]"
+          } min-h-0 shrink-0 overflow-y-auto rounded-2xl border border-paper-deep bg-card p-2 shadow-sm`}
         >
           {!final && midAlternatives.length > 0 && (
             <section aria-labelledby="other-moves-heading">
@@ -328,30 +364,27 @@ export function LearnScreen({
             </section>
           )}
 
-          {final && (continuationOptions.length > 0 || finalGroups.length > 0) && (
-            <section aria-labelledby="variations-heading">
-              <Eyebrow as="p" id="variations-heading">
-                Keep learning this opening
-              </Eyebrow>
+          {hasFinalOptions && (
+            <section>
               {continuationOptions.length > 0 && (
-                <>
-                  <p className="mt-0.5 text-sm text-ink-soft">Continue this variation:</p>
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    {continuationOptions.map((child) => (
-                      <Button
-                        key={child.move}
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => goTo([...path, child.move], true)}
-                      >
-                        {formatMoveLabel(guide.length, child.move)}
-                      </Button>
-                    ))}
-                  </div>
-                </>
+                <div className="flex flex-wrap gap-2">
+                  {continuationOptions.map((child) => (
+                    <Button
+                      key={child.move}
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => goTo([...path, child.move], true)}
+                    >
+                      {formatMoveLabel(guide.length, child.move)}
+                    </Button>
+                  ))}
+                </div>
               )}
               {finalGroups.map((group) => (
-                <div key={group.ply} className="mt-1">
+                <div
+                  key={group.ply}
+                  className={continuationOptions.length > 0 ? "mt-2" : undefined}
+                >
                   <p className="text-sm text-ink-soft">
                     {plyMoveHeading(group.ply, line.color)}
                   </p>
@@ -375,8 +408,7 @@ export function LearnScreen({
           <section
             aria-labelledby="move-list-heading"
             className={
-              (final && (continuationOptions.length > 0 || finalGroups.length > 0)) ||
-              (!final && midAlternatives.length > 0)
+              hasFinalOptions || (!final && midAlternatives.length > 0)
                 ? "mt-2"
                 : undefined
             }
@@ -437,6 +469,17 @@ export function LearnScreen({
               </ol>
             </div>
           </section>
+          {hasFinalOptions && moreBelow && (
+            <>
+              <div aria-hidden="true" className="learn-fade" />
+              <p
+                aria-hidden="true"
+                className="pointer-events-none sticky bottom-0 ml-auto w-fit rounded-full bg-card/95 px-2 text-sm font-semibold text-ink-soft"
+              >
+                More below
+              </p>
+            </>
+          )}
         </div>
       </div>
     </div>

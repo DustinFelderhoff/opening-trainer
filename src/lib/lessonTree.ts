@@ -108,12 +108,24 @@ export function resolveGuideLine<T extends LessonLine>(
     if (
       line.moves.length <= guide.length &&
       line.moves.every((move, index) => move === guide[index]) &&
-      (!best || line.moves.length > best.moves.length)
+      (!best ||
+        line.moves.length > best.moves.length ||
+        (line.moves.length === guide.length &&
+          best.moves.length !== guide.length))
     ) {
       best = line;
     }
   }
   return best;
+}
+
+/** True while a scrollable region still has content below the visible area. */
+export function hasMoreBelow(
+  scrollTop: number,
+  scrollHeight: number,
+  clientHeight: number,
+): boolean {
+  return scrollHeight - scrollTop - clientHeight > 1;
 }
 
 export interface GuideIdentity {
@@ -156,7 +168,7 @@ export function guideIdentity<T extends NamedLessonLine>({
   const id = resolved?.id ?? line.id;
   return {
     title: resolved?.name ?? line.name,
-    ...(resolved && resolved.id !== line.id
+    ...(resolved && resolved.id !== line.id && resolved.name !== line.name
       ? { caption: `Includes: ${line.name}` }
       : {}),
     learnedId: id,

@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { BottomTabs, type Tab } from "./components/BottomTabs";
 import { LazyScreen } from "./components/LazyScreen";
 import { Alert, Button } from "./components/ui";
@@ -8,6 +15,7 @@ import {
   initialPuzzlesUi,
   learnBackLabel,
   tabForView,
+  type BoardPlayerMode,
   type LastSetSummary,
   type LearnReturnTo,
   type OpeningsUiState,
@@ -179,7 +187,10 @@ export default function App() {
   const [pendingCardReturn, setPendingCardReturn] =
     useState<PendingCardReturn | null>(null);
   const [revealCardId, setRevealCardId] = useState<string | null>(null);
-  const [solverActive, setSolverActive] = useState(false);
+  const [boardPlayer, setBoardPlayer] = useState<BoardPlayerMode>("none");
+  const handleCrushPlayerChange = useCallback((active: boolean) => {
+    setBoardPlayer(active ? "solver" : "none");
+  }, []);
   const pendingScrollRef = useRef<PendingScroll | null>(null);
   const skipScrollResetRef = useRef(false);
   const [updateAvailable, setUpdateAvailable] = useState(() =>
@@ -691,7 +702,7 @@ export default function App() {
     setAutoStartPuzzleSet(false);
     setPendingCardReturn(null);
     setRevealCardId(null);
-    setSolverActive(false);
+    setBoardPlayer("none");
     pendingScrollRef.current = null;
     skipScrollResetRef.current = false;
   };
@@ -853,7 +864,7 @@ export default function App() {
 
   const handleReviewGame = (gameId: string) => {
     setNotice(null);
-    setSolverActive(false);
+    setBoardPlayer("none");
     pendingScrollRef.current = { tab: "today", scrollY: window.scrollY };
     setView({ kind: "review", gameId });
   };
@@ -1122,7 +1133,7 @@ export default function App() {
           onOpeningCardAttempt={handleOpeningCardAttempt}
           onShowLine={handleShowLine}
           onReviewGame={handleReviewGame}
-          onSolverActiveChange={setSolverActive}
+          onBoardPlayerChange={setBoardPlayer}
           onOpenPlan={() => {
             setNotice(null);
             setView({ kind: "plan", returnTab: "today" });
@@ -1216,7 +1227,7 @@ export default function App() {
               onRevealHandled={() => setRevealCardId(null)}
               autoStartSet={autoStartPuzzleSet}
               onAutoStartHandled={() => setAutoStartPuzzleSet(false)}
-              onSolverActiveChange={setSolverActive}
+              onBoardPlayerChange={setBoardPlayer}
             />
           )}
         />
@@ -1245,7 +1256,7 @@ export default function App() {
               onCancelAnalysis={handleCancelAnalysis}
               onOpenSettings={() => setView({ kind: "tabs", tab: "settings" })}
               onPuzzleAttempt={handlePuzzleAttempt}
-              onSolverActiveChange={setSolverActive}
+              onSolverActiveChange={handleCrushPlayerChange}
             />
           )}
         />
@@ -1349,7 +1360,7 @@ export default function App() {
             onExit={() => setView({ kind: "tabs", tab: view.returnTab })}
             onStateChange={setFocusFlowState}
             initialState={focusFlowState}
-            onSolverActiveChange={setSolverActive}
+            onBoardPlayerChange={setBoardPlayer}
           />
         )}
       />
@@ -1466,11 +1477,21 @@ export default function App() {
   };
 
   const showTabs = !(view.kind === "drill" && session !== null);
+  const focusPlayerActive = view.kind === "focus" && boardPlayer !== "none";
   const isOneScreenView =
     view.kind === "drill" ||
     view.kind === "review" ||
-    (view.kind === "focus" && solverActive);
-  const playerActive = isOneScreenView || solverActive;
+    view.kind === "learn" ||
+    focusPlayerActive ||
+    (view.kind === "tabs" && boardPlayer === "oneScreen");
+  const playerActive =
+    isOneScreenView ||
+    focusPlayerActive ||
+    (view.kind === "tabs" && boardPlayer !== "none");
+  const hideCoachBanners =
+    playerActive ||
+    (view.kind === "tabs" &&
+      (view.tab === "settings" || view.tab === "today"));
 
   return (
     <div className="flex min-h-dvh flex-col bg-paper">
@@ -1489,18 +1510,14 @@ export default function App() {
             {storageError}
           </p>
         )}
-        {!playerActive &&
-          coachRun.running &&
-          !(view.kind === "tabs" && view.tab === "settings") && (
-            <Alert tone="info" title="Analysis running" className="mb-4">
-              <span className="text-ink-soft">
-                {coachRun.text} ({Math.round(coachRun.percent)}%)
-              </span>
-            </Alert>
-          )}
-        {!playerActive &&
-          !(view.kind === "tabs" && view.tab === "settings") &&
-          (coachRun.error || coachRun.result) && (
+        {!hideCoachBanners && coachRun.running && (
+          <Alert tone="info" title="Analysis running" className="mb-4">
+            <span className="text-ink-soft">
+              {coachRun.text} ({Math.round(coachRun.percent)}%)
+            </span>
+          </Alert>
+        )}
+        {!hideCoachBanners && (coachRun.error || coachRun.result) && (
             <Alert
               tone={coachOutcomeTone(coachRun.kind, coachRun.error)}
               className="mb-4"
