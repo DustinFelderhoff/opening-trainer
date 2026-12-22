@@ -75,18 +75,20 @@ export function pickStudyGuideRoot(lines: OpeningLine[]): OpeningLine | null {
 }
 
 /**
- * Next line to drill inside a group: the earliest due card, else the first new
- * line, else the first unmastered line, else the first line.
+ * Next learned line to drill inside a group: only lines with a saved card are
+ * drillable; prefers the earliest due card, then an unmastered card, else the
+ * first learned line. Returns null when no line has been learned yet.
  */
 export function pickGroupDrillLineId(
   lines: OpeningLine[],
   progress: ProgressData,
   today: string,
 ): string | null {
-  if (lines.length === 0) {
+  const learned = lines.filter((line) => Boolean(progress.cards[line.id]));
+  if (learned.length === 0) {
     return null;
   }
-  const ids = new Set(lines.map((line) => line.id));
+  const ids = new Set(learned.map((line) => line.id));
   const due = Object.values(progress.cards)
     .filter((card) => ids.has(card.lineId) && isDue(card, today))
     .sort(
@@ -98,12 +100,8 @@ export function pickGroupDrillLineId(
   if (due) {
     return due.lineId;
   }
-  const fresh = lines.find((line) => !progress.cards[line.id]);
-  if (fresh) {
-    return fresh.id;
-  }
-  const unmastered = lines.find(
+  const unmastered = learned.find(
     (line) => lineStatus(progress, line.id) !== "mastered",
   );
-  return (unmastered ?? lines[0]).id;
+  return (unmastered ?? learned[0]).id;
 }

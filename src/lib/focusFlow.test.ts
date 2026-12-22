@@ -7,6 +7,7 @@ import {
   TACTICS_AVAILABLE_BANDS,
 } from "../data/focusPaths";
 import type { CoachPack, CoachPuzzle } from "./coachPack";
+import type { DecodedPuzzlePack } from "./codec";
 import {
   buildFocusPaths,
   completeFocusNode,
@@ -366,18 +367,59 @@ describe("readFocusFlowState", () => {
 
 describe("focusSubtitle", () => {
   const paths = buildFocusPaths({ repertoire, band: "800-999", coachPack: null });
+  const entry = (base: string, band: string, count: number) => ({
+    key: `${base}:${band}`,
+    base,
+    band,
+    count,
+    rawBytes: 0,
+    ratings: [800, 1800] as [number, number],
+    motifs: {},
+  });
+  const corePack = {
+    puzzles: [],
+    manifest: [
+      entry("london", "800-999", 9),
+      entry("caro-kann", "800-999", 9),
+      entry("middlegame-tactics", "800-999", 480),
+      entry("london", "1600-1800", 9),
+      entry("caro-kann", "1600-1800", 9),
+    ],
+  } as unknown as DecodedPuzzlePack;
 
   it("uses honest puzzle set sizes for each focus and band", () => {
-    expect(focusSubtitle(paths[0], "800-999")).toBe(
-      "White repertoire · lessons, drills and 2-puzzle sets",
+    expect(focusSubtitle(paths[0], "800-999", corePack)).toBe(
+      "White repertoire · lessons, drills and 2-3-puzzle sets",
     );
-    expect(focusSubtitle(paths[1], "800-999")).toBe(
-      "Black repertoire · lessons, drills and 2-puzzle sets",
+    expect(focusSubtitle(paths[1], "800-999", corePack)).toBe(
+      "Black repertoire · lessons, drills and 2-3-puzzle sets",
     );
-    expect(focusSubtitle(paths[2], "800-999")).toBe(
+    expect(focusSubtitle(paths[2], "800-999", corePack)).toBe(
       "5-puzzle sets at your planned band",
     );
-    expect(focusSubtitle(paths[2], "1600-1800")).toBe(
+    expect(focusSubtitle(paths[2], "1600-1800", corePack)).toBe(
+      "Puzzle sets at your planned band",
+    );
+    expect(focusSubtitle(paths[0], "1600-1800", corePack)).toBe(
+      "White repertoire · lessons, drills and 2-3-puzzle sets",
+    );
+    expect(focusSubtitle(paths[1], "1600-1800", corePack)).toBe(
+      "Black repertoire · lessons, drills and 2-3-puzzle sets",
+    );
+  });
+
+  it("uses a single size when the pool divides evenly, and generic copy without a pack", () => {
+    const packed = {
+      puzzles: [],
+      manifest: [entry("london", "800-999", 8)],
+    } as unknown as DecodedPuzzlePack;
+    expect(focusSubtitle(paths[0], "800-999", packed)).toBe(
+      "White repertoire · lessons, drills and 2-puzzle sets",
+    );
+    expect(focusSubtitle(paths[0], "800-999", null)).toBe(
+      "White repertoire · lessons, drills and puzzle sets",
+    );
+    expect(focusSubtitle(paths[2], "800-999", null)).toBe(
       "Puzzle sets at your planned band",
     );
   });

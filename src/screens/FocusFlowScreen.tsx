@@ -435,7 +435,7 @@ export function FocusFlowScreen({
                       {path.title}
                     </h2>
                     <p className="mt-1 text-sm leading-snug text-ink-soft">
-                      {focusSubtitle(path, band)}
+                      {focusSubtitle(path, band, corePack)}
                     </p>
                   </div>
                   {isLast && path.available && (

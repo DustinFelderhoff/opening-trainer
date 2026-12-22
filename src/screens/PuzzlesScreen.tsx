@@ -135,7 +135,7 @@ export function PuzzlesScreen({
   const [startingSet, setStartingSet] = useState(false);
   const [setError, setSetError] = useState<string | null>(null);
   const autoStartedRef = useRef(false);
-  const listScrollRef = useRef<number | null>(null);
+  const listScrollRef = useRef<{ y: number; key?: string } | null>(null);
   const plannedBand = plannedPuzzleBand(progress.profile, rewards);
   const plannedFocusValue = plannedFocus(rewards);
   const band = puzzlesUi.band ?? plannedBand;
@@ -208,7 +208,7 @@ export function PuzzlesScreen({
   }, [corePack, band, focus, retryNonce]);
 
   const startPuzzle = (puzzle: PuzzleRecord, isPotd = false) => {
-    listScrollRef.current = window.scrollY;
+    listScrollRef.current = { y: window.scrollY, key: `puzzle-${puzzle.id}` };
     setSummary(null);
     setSequence({
       puzzles: [puzzle],
@@ -365,9 +365,23 @@ export function PuzzlesScreen({
   useLayoutEffect(() => {
     if (sequence || activePersonal || activeOpeningCard) return;
     const saved = listScrollRef.current;
-    if (saved === null) return;
+    if (!saved) return;
     listScrollRef.current = null;
-    window.scrollTo({ top: saved, left: 0, behavior: "auto" });
+    const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    if (saved.y <= max) {
+      window.scrollTo({ top: saved.y, left: 0, behavior: "auto" });
+      return;
+    }
+    const row = saved.key
+      ? Array.from(document.querySelectorAll<HTMLElement>("[data-row-key]")).find(
+          (element) => element.dataset.rowKey === saved.key,
+        )
+      : null;
+    if (row) {
+      row.scrollIntoView({ block: "center" });
+    } else {
+      window.scrollTo({ top: max, left: 0, behavior: "auto" });
+    }
   }, [sequence, activePersonal, activeOpeningCard, puzzles, loading, mode]);
 
   if (activePersonal) {
@@ -711,6 +725,7 @@ export function PuzzlesScreen({
                             type="button"
                             onClick={() => startPuzzle(puzzle)}
                             aria-label={labels.accessible}
+                            data-row-key={`puzzle-${puzzle.id}`}
                             className={ROW_BUTTON_CLASS}
                           >
                             <span className="min-w-0 flex-1 font-semibold leading-snug text-ink">
@@ -768,10 +783,14 @@ export function PuzzlesScreen({
                       <button
                         type="button"
                         onClick={() => {
-                          listScrollRef.current = window.scrollY;
+                          listScrollRef.current = {
+                            y: window.scrollY,
+                            key: `personal-${record.id}`,
+                          };
                           setPersonalCardId(record.id);
                         }}
                         aria-label={`Start ${puzzle.title}`}
+                        data-row-key={`personal-${record.id}`}
                         className={ROW_BUTTON_CLASS}
                       >
                         <span className="min-w-0 flex-1">
@@ -805,10 +824,14 @@ export function PuzzlesScreen({
                       <button
                         type="button"
                         onClick={() => {
-                          listScrollRef.current = window.scrollY;
+                          listScrollRef.current = {
+                            y: window.scrollY,
+                            key: `card-${cardDef.id}`,
+                          };
                           setOpeningCardId(cardDef.id);
                         }}
                         data-opening-card-id={cardDef.id}
+                        data-row-key={`card-${cardDef.id}`}
                         aria-label={`Start ${cardDef.title}`}
                         className={ROW_BUTTON_CLASS}
                       >

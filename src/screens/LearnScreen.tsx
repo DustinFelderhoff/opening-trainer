@@ -14,6 +14,7 @@ import {
   buildLessonTree,
   extendToLeaf,
   nodeAtPath,
+  resolveLessonLine,
   walkedLines,
   type LessonNode,
 } from "../lib/lessonTree";
@@ -22,7 +23,6 @@ import { formatMoveLabel, formatMoveSequence } from "../lib/moveText";
 import { getMetaValue, setMetaValue } from "../lib/storage";
 import type { Color, OpeningLine } from "../lib/types";
 
-const INITIAL_LESSON_PLIES = 8;
 const LEARN_EXPLAIN_KEY = "learnExplain";
 
 const LINES_BY_COLOR: Record<Color, OpeningLine[]> = {
@@ -88,15 +88,18 @@ export function LearnScreen({
 }: LearnScreenProps) {
   const tree = LESSON_TREES[line.color];
   const colorLines = LINES_BY_COLOR[line.color];
-  const title = guideTitle ?? line.name;
+  const resolved = guideTitle ? null : resolveLessonLine(line, tree);
+  const resolvedLine = resolved
+    ? colorLines.find((opening) => opening.id === resolved.id)
+    : undefined;
+  const resolvedName = resolvedLine?.name ?? line.name;
+  const title = guideTitle ?? resolvedName;
+  const caption =
+    resolved?.extends && resolvedName !== line.name
+      ? `Includes: ${line.name}`
+      : undefined;
   const [guide, setGuide] = useState<string[]>(() =>
-    guideTitle
-      ? extendToLeaf(tree, [])
-      : extendToLeaf(
-          tree,
-          line.moves,
-          Math.max(line.moves.length, INITIAL_LESSON_PLIES),
-        ),
+    guideTitle ? extendToLeaf(tree, []) : resolved!.moves,
   );
   const [step, setStep] = useState(0);
   const [explain, setExplain] = useState(false);
@@ -136,13 +139,13 @@ export function LearnScreen({
       ? walkedKey
         ? walkedKey.split("|")
         : []
-      : [line.id];
+      : [resolved?.id ?? line.id];
     const fresh = targetIds.filter((id) => !notifiedRef.current.has(id));
     for (const id of fresh) {
       notifiedRef.current.add(id);
       onLearned(id);
     }
-  }, [final, guideTitle, line.id, walkedKey, onLearned]);
+  }, [final, guideTitle, resolved?.id, line.id, walkedKey, onLearned]);
 
   const path = guide.slice(0, step);
   const node = nodeAtPath(tree, path);
@@ -152,17 +155,22 @@ export function LearnScreen({
     : (node?.children ?? []).filter((child) => child.move !== nextInGuide);
   const continuationOptions = final ? (node?.children ?? []) : [];
   const finalAlternatives = final ? branchAlternatives(tree, guide) : [];
-  const firstBranchPly =
-    finalAlternatives.length > 0 ? finalAlternatives[0].ply : -1;
-  const firstBranchOptions = finalAlternatives.filter(
-    (option) => option.ply === firstBranchPly,
-  );
-  const drillLineId =
-    [...walked].sort((a, b) => b.moves.length - a.moves.length)[0]?.id ?? line.id;
+  const finalGroups: Array<{ ply: number; options: typeof finalAlternatives }> =
+    [];
+  for (const option of finalAlternatives) {
+    const last = finalGroups[finalGroups.length - 1];
+    if (last && last.ply === option.ply) last.options.push(option);
+    else finalGroups.push({ ply: option.ply, options: [option] });
+  }
+  const drillLineId = guideTitle
+    ? ([...walked].sort((a, b) => b.moves.length - a.moves.length)[0]?.id ??
+      line.id)
+    : (resolved?.id ?? line.id);
 
-  const goTo = (moves: string[]) => {
-    setGuide(extendToLeaf(tree, moves));
-    setStep(moves.length);
+  const goTo = (moves: string[], atEnd = false) => {
+    const nextGuide = extendToLeaf(tree, moves);
+    setGuide(nextGuide);
+    setStep(atEnd ? nextGuide.length : moves.length);
   };
 
   const rows = buildRows(guide, line.color);
@@ -207,6 +215,7 @@ export function LearnScreen({
         layout="compact"
         back={{ label: backLabel, onClick: onExit }}
         title={title}
+        caption={caption}
         meta={
           <>
             Learn · Step {step} of {total} · {line.eco} ·{" "}
@@ -336,7 +345,7 @@ export function LearnScreen({
             </section>
           )}
 
-          {final && (continuationOptions.length > 0 || firstBranchOptions.length > 0) && (
+          {final && (continuationOptions.length > 0 || finalGroups.length > 0) && (
             <section aria-labelledby="variations-heading">
               <Eyebrow as="p" id="variations-heading">
                 Keep learning this opening
@@ -350,7 +359,7 @@ export function LearnScreen({
                         key={child.move}
                         variant="secondary"
                         size="sm"
-                        onClick={() => goTo([...path, child.move])}
+                        onClick={() => goTo([...path, child.move], true)}
                       >
                         {formatMoveLabel(guide.length, child.move)}
                       </Button>
@@ -358,35 +367,36 @@ export function LearnScreen({
                   </div>
                 </>
               )}
-              {firstBranchOptions.length > 0 && (
-                <>
-                  <p className="mt-1 text-sm text-ink-soft">
-                    {moveColorAt(firstBranchOptions[0].ply) !== line.color
-                      ? "Try another opponent reply:"
-                      : "Try another move:"}
+              {finalGroups.map((group) => (
+                <div key={group.ply} className="mt-1">
+                  <p className="text-sm text-ink-soft">
+                    Move {group.ply + 1}
+                    {group.options[0] &&
+                    moveColorAt(group.options[0].ply) !== line.color
+                      ? " · opponent reply"
+                      : ""}
                   </p>
                   <div className="mt-1 flex flex-wrap gap-2">
-                    {firstBranchOptions.map((option) => (
+                    {group.options.map((option) => (
                       <Button
                         key={`${option.ply}-${option.move}`}
                         variant="secondary"
                         size="sm"
-                        onClick={() => goTo([...option.prefix, option.move])}
+                        onClick={() => goTo([...option.prefix, option.move], true)}
                       >
                         {formatMoveLabel(option.ply, option.move)}
                       </Button>
                     ))}
                   </div>
-                </>
-              )}
+                </div>
+              ))}
             </section>
           )}
 
           <section
             aria-labelledby="move-list-heading"
             className={
-              (final &&
-                (continuationOptions.length > 0 || firstBranchOptions.length > 0)) ||
+              (final && (continuationOptions.length > 0 || finalGroups.length > 0)) ||
               (!final && midAlternatives.length > 0)
                 ? "mt-2"
                 : undefined

@@ -1,4 +1,4 @@
-import { useLayoutEffect, type MutableRefObject } from "react";
+import { useLayoutEffect, useRef, type MutableRefObject } from "react";
 import { OPENING_GROUPS, linesForGroup } from "../data";
 import type { PendingScroll } from "../components/todayModel";
 import { distinguishingMovesByLine, lineButtonLabel } from "../lib/moveText";
@@ -11,7 +11,12 @@ import {
   SearchIcon,
 } from "../components/Icons";
 import { MasteryBar } from "../components/MasteryBar";
-import { ScreenHeader } from "../components/ui";
+import {
+  Button,
+  IconButton,
+  ScreenHeader,
+  SegmentedControl,
+} from "../components/ui";
 import {
   LONDON_GUIDE_TITLE,
   filterOpeningLines,
@@ -30,6 +35,8 @@ interface OpeningsScreenProps {
   onDrill: (lineId: string) => void;
   query: string;
   onQueryChange: (query: string) => void;
+  selectedColor: Color;
+  onSelectedColorChange: (color: Color) => void;
   pendingScrollRef?: MutableRefObject<PendingScroll | null>;
 }
 
@@ -76,11 +83,33 @@ export function OpeningsScreen({
   onDrill,
   query,
   onQueryChange,
+  selectedColor,
+  onSelectedColorChange,
   pendingScrollRef,
 }: OpeningsScreenProps) {
   const trimmedQuery = query.trim();
   const isSearching = trimmedQuery.length > 0;
   const today = todayISO();
+  const preSearchScrollRef = useRef(0);
+  const wasSearchingRef = useRef(isSearching);
+  const whiteCount = linesForGroup("white").length;
+  const blackCount = linesForGroup("black").length;
+  const groups = OPENING_GROUPS.map((group) => {
+    const allLines = linesForGroup(group.color);
+    return {
+      group,
+      allLines,
+      visibleLines: filterOpeningLines(allLines, query),
+    };
+  });
+  const noMatches = isSearching && groups.every((g) => g.visibleLines.length === 0);
+
+  useLayoutEffect(() => {
+    if (!isSearching && wasSearchingRef.current) {
+      window.scrollTo({ top: preSearchScrollRef.current, left: 0, behavior: "auto" });
+    }
+    wasSearchingRef.current = isSearching;
+  }, [isSearching]);
 
   useLayoutEffect(() => {
     const pending = pendingScrollRef?.current;
@@ -101,11 +130,21 @@ export function OpeningsScreen({
   }, [pendingScrollRef, query, expanded]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       <ScreenHeader
         eyebrow="Repertoire"
         title="Openings"
         subtitle="Tap a line to learn it · Drill tests memory"
+      />
+
+      <SegmentedControl
+        label="Opening colour"
+        value={selectedColor}
+        onChange={(value) => onSelectedColorChange(value as Color)}
+        options={[
+          { id: "white", label: `White · ${whiteCount}` },
+          { id: "black", label: `Black · ${blackCount}` },
+        ]}
       />
 
       <label className="relative block">
@@ -114,27 +153,46 @@ export function OpeningsScreen({
         <input
           type="search"
           value={query}
-          onChange={(event) => onQueryChange(event.target.value)}
+          onChange={(event) => {
+            if (!isSearching) preSearchScrollRef.current = window.scrollY;
+            onQueryChange(event.target.value);
+          }}
           placeholder="Search by name or ECO code…"
           className="min-h-12 w-full rounded-2xl border border-paper-deep bg-card py-2.5 pl-11 pr-12 text-base text-ink shadow-sm placeholder:text-ink-soft focus:border-amber"
         />
-        {query.length > 0 && (
-          <button
-            type="button"
+        {query.length > 0 && !noMatches && (
+          <IconButton
             aria-label="Clear search"
             onClick={() => onQueryChange("")}
-            className="absolute right-1 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-xl text-ink-soft hover:bg-paper hover:text-ink"
+            className="absolute right-1 top-1/2 -translate-y-1/2"
           >
             <CloseIcon className="h-5 w-5" />
-          </button>
+          </IconButton>
         )}
       </label>
 
-      <div className="space-y-4">
-        {OPENING_GROUPS.map((group) => {
-          const allLines = linesForGroup(group.color);
+      {noMatches ? (
+        <div className="rounded-panel border border-paper-deep bg-card p-4 text-center">
+          <p className="text-sm leading-relaxed text-ink-soft">
+            No lines match “{trimmedQuery}”. Try another variation name or ECO code.
+          </p>
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-3"
+            onClick={() => onQueryChange("")}
+          >
+            Clear search
+          </Button>
+        </div>
+      ) : (
+      <div className="space-y-3">
+        {groups
+          .filter(({ group, visibleLines }) =>
+            isSearching ? visibleLines.length > 0 : group.color === selectedColor,
+          )
+          .map(({ group, allLines, visibleLines }) => {
           const distinguishingMoves = distinguishingMovesByLine(allLines);
-          const visibleLines = filterOpeningLines(allLines, query);
           const open = expanded[group.color] || isSearching;
           const summary = summarizeOpeningGroup(allLines, progress);
           const guideRoot = showsStudyGuide(group.color, query)
@@ -255,11 +313,6 @@ export function OpeningsScreen({
                         )}
                       </li>
                     </ul>
-                  ) : visibleLines.length === 0 ? (
-                    <p className="px-4 py-6 text-center text-sm leading-relaxed text-ink-soft">
-                      No lines match “{trimmedQuery}”. Try another variation name or ECO
-                      code.
-                    </p>
                   ) : (
                     <ul className="divide-y divide-paper-deep">
                       {visibleLines.map((line) => {
@@ -294,13 +347,15 @@ export function OpeningsScreen({
                                 </span>
                               </span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => onDrill(line.id)}
-                              className="min-h-11 min-w-11 shrink-0 self-center rounded-xl border border-paper-deep bg-card px-3 text-sm font-semibold text-pine transition-colors hover:bg-paper"
-                            >
-                              Drill
-                            </button>
+                            {progress.cards[line.id] && (
+                              <button
+                                type="button"
+                                onClick={() => onDrill(line.id)}
+                                className="min-h-11 min-w-11 shrink-0 self-center rounded-xl border border-paper-deep bg-card px-3 text-sm font-semibold text-pine transition-colors hover:bg-paper"
+                              >
+                                Drill
+                              </button>
+                            )}
                           </li>
                         );
                       })}
@@ -312,6 +367,7 @@ export function OpeningsScreen({
           );
         })}
       </div>
+      )}
     </div>
   );
 }

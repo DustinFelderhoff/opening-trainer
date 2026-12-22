@@ -6,6 +6,7 @@ import {
   extendToLeaf,
   nodeAtPath,
   preferredChild,
+  resolveLessonLine,
   walkedLines,
 } from "./lessonTree";
 
@@ -145,5 +146,53 @@ describe("London study guide tree", () => {
     const walked = walkedLines(whiteLines, defaultPath);
     expect(walked.length).toBeGreaterThan(0);
     expect(walked.length).toBeLessThan(whiteLines.length);
+    const drill = [...walked].sort((a, b) => b.moves.length - a.moves.length)[0]?.id;
+    expect(walked.map((line) => line.id)).toContain(drill);
+  });
+});
+
+describe("resolveLessonLine", () => {
+  it("resolves every repertoire line to the same identity as its drill target", () => {
+    let mismatches = 0;
+    for (const color of ["white", "black"] as const) {
+      const colorLines = repertoire.openings.filter((line) => line.color === color);
+      const tree = buildLessonTree(colorLines);
+      for (const line of colorLines) {
+        const resolution = resolveLessonLine(line, tree);
+        const walked = walkedLines(colorLines, resolution.moves);
+        const drillId =
+          [...walked].sort((a, b) => b.moves.length - a.moves.length)[0]?.id ??
+          resolution.id;
+        if (resolution.id !== drillId) mismatches += 1;
+      }
+    }
+    expect(mismatches).toBe(0);
+    expect(repertoire.openings).toHaveLength(132);
+  });
+
+  it("resolves the Hillbilly Attack row to the extended Schaeffer Gambit line", () => {
+    const blackLines = repertoire.openings.filter((line) => line.color === "black");
+    const tree = buildLessonTree(blackLines);
+    const hillbilly = blackLines.find(
+      (line) => line.id === "b10-caro-kann-defense-hillbilly-attack",
+    )!;
+    const resolution = resolveLessonLine(hillbilly, tree);
+    expect(resolution.extends).toBe(true);
+    expect(resolution.id).toBe(
+      "b10-caro-kann-defense-hillbilly-attack-schaeffer-gambit",
+    );
+    expect(resolution.moves.length).toBeGreaterThan(hillbilly.moves.length);
+  });
+
+  it("does not flag extends for a line that already reaches its leaf", () => {
+    const blackLines = repertoire.openings.filter((line) => line.color === "black");
+    const tree = buildLessonTree(blackLines);
+    const schaeffer = blackLines.find(
+      (line) =>
+        line.id === "b10-caro-kann-defense-hillbilly-attack-schaeffer-gambit",
+    )!;
+    const resolution = resolveLessonLine(schaeffer, tree);
+    expect(resolution.id).toBe(schaeffer.id);
+    expect(resolution.extends).toBe(false);
   });
 });

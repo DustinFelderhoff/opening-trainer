@@ -129,8 +129,9 @@ describe("pickGroupDrillLineId", () => {
     return { ...emptyProgress(), cards };
   }
 
-  it("returns null for an empty group", () => {
+  it("returns null for an empty group and when no line has a card", () => {
     expect(pickGroupDrillLineId([], emptyProgress(), "2026-12-21")).toBeNull();
+    expect(pickGroupDrillLineId(lines, emptyProgress(), "2026-12-21")).toBeNull();
   });
 
   it("prefers the earliest due card over new lines", () => {
@@ -141,10 +142,10 @@ describe("pickGroupDrillLineId", () => {
     expect(pickGroupDrillLineId(lines, progress, "2026-12-21")).toBe("b");
   });
 
-  it("picks the first new line when nothing is due", () => {
+  it("only considers lines with cards when nothing is due", () => {
     const progress = withCards({
-      a: {
-        ...newCard("a", "2026-12-01"),
+      b: {
+        ...newCard("b", "2026-12-01"),
         reps: 3,
         intervalDays: 30,
         due: "2026-12-31",

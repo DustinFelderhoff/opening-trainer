@@ -14,9 +14,13 @@ export interface PendingScroll {
 
 export interface OpeningsUiState {
   query: string;
+  selectedColor: "white" | "black";
 }
 
-export const initialOpeningsUi: OpeningsUiState = { query: "" };
+export const initialOpeningsUi: OpeningsUiState = {
+  query: "",
+  selectedColor: "white",
+};
 
 export interface PuzzlesUiState {
   mode: "puzzles" | "my-games";

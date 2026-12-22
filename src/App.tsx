@@ -1173,6 +1173,17 @@ export default function App() {
               current.query === query ? current : { ...current, query },
             )
           }
+          selectedColor={openingsUi.selectedColor}
+          onSelectedColorChange={(color) => {
+            setOpeningsUi((current) =>
+              current.selectedColor === color
+                ? current
+                : { ...current, selectedColor: color },
+            );
+            setExpandedGroups((previous) =>
+              previous[color] ? previous : { ...previous, [color]: true },
+            );
+          }}
           pendingScrollRef={pendingScrollRef}
         />
       );

@@ -198,24 +198,18 @@ export function TodayScreen({
   const moreOpen = todayUi.moreOpen;
   const personalSession = todayUi.personalSession;
   const openingSession = todayUi.openingSession;
+  const todayPlayerOpen =
+    Boolean(personalSession) ||
+    Boolean(openingSession) ||
+    Boolean(showCheckpointId) ||
+    showPotd;
 
   useEffect(() => {
-    const active =
-      Boolean(personalSession) ||
-      Boolean(openingSession) ||
-      Boolean(showCheckpointId) ||
-      showPotd;
-    onSolverActiveChange?.(active);
+    onSolverActiveChange?.(todayPlayerOpen);
     return () => {
-      if (active) onSolverActiveChange?.(false);
+      if (todayPlayerOpen) onSolverActiveChange?.(false);
     };
-  }, [
-    personalSession,
-    openingSession,
-    showCheckpointId,
-    showPotd,
-    onSolverActiveChange,
-  ]);
+  }, [todayPlayerOpen, onSolverActiveChange]);
   const rewards = progress.rewards ?? emptyRewards();
   const rewardsXp = rewards.xp;
   const level = levelProgress(rewardsXp);
@@ -258,7 +252,7 @@ export function TodayScreen({
     scrollRef.current = { tab: "today", scrollY: window.scrollY, rowId };
   };
   useLayoutEffect(() => {
-    if (personalSession || openingSession || activeCheckpoint || showPotd) return;
+    if (todayPlayerOpen) return;
     const pending = scrollRef.current;
     if (!pending || pending.tab !== "today") return;
     scrollRef.current = null;
@@ -278,7 +272,7 @@ export function TodayScreen({
     } else {
       window.scrollTo({ top: max, left: 0, behavior: "auto" });
     }
-  }, [personalSession, openingSession, activeCheckpoint, showPotd, scrollRef]);
+  }, [todayPlayerOpen, scrollRef]);
   const mappedPersonal = coachPack ? mapCoachPackPuzzles(coachPack) : [];
   const validOpeningCards = coachPack
     ? mapOpeningCards(coachPack)

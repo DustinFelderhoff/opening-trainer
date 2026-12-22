@@ -7,6 +7,7 @@ import {
   TACTICS_AVAILABLE_BANDS,
   TACTICS_UNIT_COUNT,
 } from "../data/focusPaths";
+import type { DecodedPuzzlePack } from "./codec";
 import type { CoachPack } from "./coachPack";
 import type { BandId, OpeningLine, Repertoire } from "./types";
 
@@ -310,15 +311,60 @@ export function saveFocusSetProgress(
   };
 }
 
+/** Real puzzle count for a focus in a band from the packed manifest. */
+function focusPoolCount(
+  corePack: DecodedPuzzlePack | null | undefined,
+  band: BandId,
+  focusId: FocusId,
+): number | undefined {
+  if (!corePack?.manifest || focusId === "games") return undefined;
+  return corePack.manifest
+    .filter(
+      (entry) =>
+        entry.band === band &&
+        (focusId === "london"
+          ? entry.base === "london"
+          : focusId === "caro-kann"
+            ? entry.base === "caro-kann"
+            : entry.base !== "london" && entry.base !== "caro-kann"),
+    )
+    .reduce((sum, entry) => sum + entry.count, 0);
+}
+
+/** Set size label for the slices produced by `slicePuzzlesForUnit` + `pickPuzzleSet`. */
+function focusSetLabel(pool: number | undefined, units: number): string {
+  if (!pool || pool <= 0) return "puzzle sets";
+  const count = Math.max(1, units);
+  let min = Infinity;
+  let max = 0;
+  for (let unit = 1; unit <= count; unit += 1) {
+    const start = Math.floor(((unit - 1) * pool) / count);
+    const end = Math.floor((unit * pool) / count);
+    const sliceLength = end - start > 0 ? end - start : pool;
+    const setSize = Math.min(FOCUS_PUZZLES_PER_SET, sliceLength);
+    min = Math.min(min, setSize);
+    max = Math.max(max, setSize);
+  }
+  return min === max ? `${min}-puzzle sets` : `${min}-${max}-puzzle sets`;
+}
+
 /** Honest picker card subtitle based on the band's usable puzzle pool. */
-export function focusSubtitle(path: FocusPath, band: BandId): string {
+export function focusSubtitle(
+  path: FocusPath,
+  band: BandId,
+  corePack: DecodedPuzzlePack | null | undefined,
+): string {
+  const label = focusSetLabel(
+    focusPoolCount(corePack, band, path.id),
+    path.units.length,
+  );
   if (path.id === "tactics") {
-    return TACTICS_AVAILABLE_BANDS.includes(band)
-      ? `${FOCUS_PUZZLES_PER_SET}-puzzle sets at your planned band`
-      : "Puzzle sets at your planned band";
+    return label === "puzzle sets"
+      ? "Puzzle sets at your planned band"
+      : `${label} at your planned band`;
   }
   if (path.id === "london" || path.id === "caro-kann") {
-    return `${path.id === "london" ? "White" : "Black"} repertoire · lessons, drills and 2-puzzle sets`;
+    return `${path.id === "london" ? "White" : "Black"} repertoire · lessons, drills and ${label}`;
   }
   return path.subtitle;
 }

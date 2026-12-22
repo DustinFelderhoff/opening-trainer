@@ -308,7 +308,9 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
             <span className="shrink-0 font-semibold text-ink">
               You {accuracyText(accuracy.user)} · Opp {accuracyText(accuracy.opponent)}
             </span>
-            <span className="min-w-0 flex-1 truncate">{opening}</span>
+            <span className="min-w-0 flex-1 truncate" title={opening}>
+              {opening}
+            </span>
           </div>
           <span>
             {counts.inaccuracy} inacc · {counts.mistake} mis · {counts.blunder} blunder

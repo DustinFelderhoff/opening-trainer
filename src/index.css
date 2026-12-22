@@ -256,6 +256,12 @@
   fill: var(--color-board-light);
 }
 
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
+}
+
 @keyframes soft-shake {
   0%,
   100% {

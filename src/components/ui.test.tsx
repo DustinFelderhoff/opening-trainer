@@ -11,6 +11,7 @@ import {
   PlayerHeader,
   ProgressBar,
   ScreenHeader,
+  SegmentedControl,
 } from "./ui";
 
 const html = (node: ReactNode) => renderToStaticMarkup(node);
@@ -278,5 +279,36 @@ describe("Alert", () => {
     );
     expect(out).toContain("Imported");
     expect(out).toContain(">Open</button>");
+  });
+});
+
+describe("SegmentedControl", () => {
+  it("renders a labelled radiogroup with roving tabIndex and selected styling", () => {
+    const out = html(
+      <SegmentedControl
+        label="Opening colour"
+        value="black"
+        onChange={() => {}}
+        options={[
+          { id: "white", label: "White · 22" },
+          { id: "black", label: "Black · 110" },
+          { id: "disabled", label: "Disabled", disabled: true },
+        ]}
+      />,
+    );
+    expect(out).toContain('role="radiogroup"');
+    expect(out).toContain('aria-label="Opening colour"');
+    expect(out).toContain('role="radio"');
+    expect(out).toContain('aria-checked="false"');
+    expect(out).toContain('aria-checked="true"');
+    expect(out).toContain('tabindex="-1"');
+    expect(out).toContain('tabindex="0"');
+    expect(out).toContain("bg-sage");
+    expect(out).toContain("text-pine");
+    expect(out).toContain("rounded-xl");
+    expect(out).toContain("min-h-11");
+    expect(out).toContain("White · 22");
+    expect(out).toContain("Black · 110");
+    expect(out).toContain("disabled");
   });
 });

@@ -267,6 +267,7 @@ export interface PlayerHeaderProps {
   back?: { label: string; onClick: () => void };
   right?: ReactNode;
   meta?: ReactNode;
+  caption?: ReactNode;
   belowBack?: ReactNode;
   layout?: "stacked" | "compact";
   className?: string;
@@ -279,6 +280,7 @@ export function PlayerHeader({
   back,
   right,
   meta,
+  caption,
   belowBack,
   layout = "stacked",
   className,
@@ -286,7 +288,7 @@ export function PlayerHeader({
   if (layout === "compact") {
     return (
       <header
-        className={`flex h-12 shrink-0 items-center gap-2${className ? ` ${className}` : ""}`}
+        className={`flex min-h-12 shrink-0 items-center gap-2${className ? ` ${className}` : ""}`}
       >
         {back && <BackButton {...back} />}
         <div className="min-w-0 flex-1">
@@ -295,6 +297,11 @@ export function PlayerHeader({
           >
             {title}
           </h1>
+          {caption ? (
+            <p className="truncate text-body leading-tight text-ink-soft">
+              {caption}
+            </p>
+          ) : null}
           {meta ? (
             <p className="truncate text-body leading-tight text-ink-soft">{meta}</p>
           ) : null}
@@ -328,7 +335,91 @@ export function PlayerHeader({
           {title}
         </h1>
       )}
+      {caption ? (
+        <p className="mt-1 text-body leading-tight text-ink-soft">{caption}</p>
+      ) : null}
       {meta ? <div className="mt-2 text-body text-ink-soft">{meta}</div> : null}
     </header>
+  );
+}
+
+export interface SegmentedControlOption {
+  id: string;
+  label: ReactNode;
+  meta?: ReactNode;
+  disabled?: boolean;
+}
+
+export interface SegmentedControlProps {
+  label: string;
+  value: string;
+  onChange: (id: string) => void;
+  options: SegmentedControlOption[];
+}
+
+export function SegmentedControl({
+  label,
+  value,
+  onChange,
+  options,
+}: SegmentedControlProps) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="flex gap-1 rounded-panel border border-paper-deep bg-card p-1"
+    >
+      {options.map((option, index) => {
+        const selected = option.id === value;
+        return (
+          <button
+            key={option.id}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            disabled={option.disabled}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => {
+              if (!option.disabled) onChange(option.id);
+            }}
+            onKeyDown={(event) => {
+              const step =
+                event.key === "ArrowRight" || event.key === "ArrowDown"
+                  ? 1
+                  : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                    ? -1
+                    : 0;
+              if (step === 0) return;
+              event.preventDefault();
+              let nextIndex = index;
+              for (let i = 0; i < options.length; i += 1) {
+                nextIndex = (nextIndex + step + options.length) % options.length;
+                if (!options[nextIndex]?.disabled) break;
+              }
+              const next = options[nextIndex];
+              if (!next || next.disabled) return;
+              onChange(next.id);
+              const group = event.currentTarget.parentElement;
+              const radios = group
+                ? Array.from(
+                    group.querySelectorAll<HTMLButtonElement>('[role="radio"]'),
+                  )
+                : [];
+              radios[nextIndex]?.focus();
+            }}
+            className={`flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center rounded-xl px-3 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+              selected ? "bg-sage text-pine" : "text-ink-soft hover:bg-paper"
+            }`}
+          >
+            <span className="truncate">{option.label}</span>
+            {option.meta ? (
+              <span className="block text-sm font-normal text-ink-soft">
+                {option.meta}
+              </span>
+            ) : null}
+          </button>
+        );
+      })}
+    </div>
   );
 }

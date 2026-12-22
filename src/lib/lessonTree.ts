@@ -1,11 +1,15 @@
+export const INITIAL_LESSON_PLIES = 8;
+
 export interface LessonNode {
   move: string;
   ply: number;
   count: number;
   children: LessonNode[];
+  endIds?: string[];
 }
 
 export interface LessonLine {
+  id?: string;
   moves: string[];
 }
 
@@ -31,8 +35,50 @@ export function buildLessonTree(lines: LessonLine[]): LessonNode {
       child.count += 1;
       node = child;
     }
+    if (line.id) {
+      node.endIds = [...(node.endIds ?? []), line.id];
+    }
   }
   return root;
+}
+
+export interface LessonResolution {
+  id: string;
+  moves: string[];
+  extends: boolean;
+}
+
+/**
+ * Resolves a single-line lesson to the line whose moves are shown and explained.
+ * The guide extends the tapped row to its leaf (capped at INITIAL_LESSON_PLIES);
+ * if that lands on a longer named line, the resolved id is that extended line.
+ */
+export function resolveLessonLine<T extends LessonLine & { id: string }>(
+  line: T,
+  tree: LessonNode,
+  initialPlies = INITIAL_LESSON_PLIES,
+): LessonResolution {
+  const moves = extendToLeaf(
+    tree,
+    line.moves,
+    Math.max(line.moves.length, initialPlies),
+  );
+  let node: LessonNode | null = tree;
+  let resolvedId = line.id;
+  let bestLength = -1;
+  for (let index = 0; index < moves.length; index += 1) {
+    node = node?.children.find((child) => child.move === moves[index]) ?? null;
+    if (!node) break;
+    if (node.endIds && node.endIds.length > 0 && index + 1 > bestLength) {
+      bestLength = index + 1;
+      resolvedId = node.endIds[0];
+    }
+  }
+  return {
+    id: resolvedId,
+    moves,
+    extends: moves.length > line.moves.length || resolvedId !== line.id,
+  };
 }
 
 /** Repertoire lines whose full move sequence was walked by `moves`. */
