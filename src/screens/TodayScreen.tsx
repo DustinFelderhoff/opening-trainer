@@ -28,9 +28,15 @@ import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "../lib/puzzle";
 import { OpeningCardPlayer } from "./OpeningCardPlayer";
 import { activeStreak, emptyStreakMeta, streakStatus } from "../lib/streak";
 import type { ProgressData, Repertoire } from "../lib/types";
-import { PlayIcon } from "../components/Icons";
-import { InstallAppButton } from "../components/InstallAppButton";
+import { ChevronDownIcon, ChevronRightIcon, PlayIcon } from "../components/Icons";
+import { InstallRow } from "../components/InstallRow";
 import { ChesscomGames } from "../components/ChesscomGames";
+import {
+  fromGamesSummary,
+  moreSummary,
+  pickPrimaryAction,
+  upNextStatusLine,
+} from "../components/todayModel";
 import { CheckpointPlayer } from "./CheckpointPlayer";
 import { PuzzlePlayer } from "./PuzzlePlayer";
 
@@ -104,6 +110,13 @@ function formatDateLabel(iso: string): string {
   });
 }
 
+const EYEBROW_CLASS =
+  "text-sm font-bold uppercase tracking-[0.14em] text-ink-soft";
+const OUTLINE_BUTTON_CLASS =
+  "min-h-11 rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep";
+const FILLED_PRIMARY_CLASS =
+  "mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl bg-pine px-5 text-base font-semibold text-white shadow-sm transition-colors hover:bg-pine-light active:scale-[0.99]";
+
 export function TodayScreen({
   progress,
   repertoire,
@@ -135,6 +148,8 @@ export function TodayScreen({
   const [showPotd, setShowPotd] = useState(false);
   const [reviewGameId, setReviewGameId] = useState<string | null>(null);
   const [showCheckpointId, setShowCheckpointId] = useState<string | null>(null);
+  const [fromGamesOpen, setFromGamesOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [personalSession, setPersonalSession] = useState<{
     ids: string[];
     index: number;
@@ -327,7 +342,7 @@ export function TodayScreen({
 
   const statuses = repertoire.openings.map((opening) => lineStatus(progress, opening.id));
   const totalLines = repertoire.openings.length;
-  const masteredCount = statuses.filter((status) => status === "mastered").length;
+  const masteredCount = statuses.filter((lineState) => lineState === "mastered").length;
 
   const streakHeadline = isRestToday
     ? "Nothing is due today — rest day, your streak is safe."
@@ -341,546 +356,560 @@ export function TodayScreen({
           ? "One day in. One due item from Today keeps it going."
           : "Keep the habit alive with one due item from Today.";
 
+  const primary = pickPrimaryAction({
+    queueLength,
+    hasFocusFlow: Boolean(onOpenFocusFlow),
+    hasFocusSummary: Boolean(focusSummary),
+  });
+  const upNextLine = upNextStatusLine({
+    queueLength,
+    dueCount,
+    newPlanned,
+    remainingNew,
+    newLinesPerDay: NEW_LINES_PER_DAY,
+  });
+  const showFromGames = Boolean(
+    coachPack && (mappedPersonal.length > 0 || validOpeningCards.length > 0),
+  );
+  const moreSummaryText = moreSummary({
+    hasPlan: Boolean(plan),
+    checkpointCount: visibleCheckpoints.length,
+    hasMyPlan: Boolean(coachPack && onOpenPlan),
+    hasPlanNotes: Boolean(plan && plan.reasons.length > 0),
+  });
+
   return (
-    <div className="space-y-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+    <div className="space-y-4">
+      <header>
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">
             Opening Trainer
           </p>
-          <h1 className="mt-1 font-display text-3xl font-semibold leading-tight text-ink">
-            Today
-          </h1>
-          <p className="mt-1 text-sm text-ink-soft">{formatDateLabel(today)}</p>
+          <p className="text-sm text-ink-soft">{formatDateLabel(today)}</p>
         </div>
-        <div className="rounded-full bg-sage px-3.5 py-1.5 text-sm font-semibold text-pine">
-          {introducedToday} new today
-        </div>
+        <h1 className="mt-0.5 font-display text-3xl font-semibold leading-tight text-ink">
+          Today
+        </h1>
       </header>
 
-      {badgeAnnouncements.length > 0 && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="rounded-2xl border border-sage-deep bg-sage/70 px-4 py-3 text-sm font-semibold text-pine"
-        >
-          {badgeAnnouncements
-            .map(
-              (id) =>
-                `Badge unlocked: ${
-                  BADGE_DEFINITIONS.find((badge) => badge.id === id)?.name ?? id
-                }`,
-            )
-            .join(" · ")}
-        </div>
-      )}
+      <section
+        aria-labelledby="up-next-heading"
+        className="rounded-2xl bg-sage/60 p-3"
+      >
+        <h2 id="up-next-heading" className={EYEBROW_CLASS}>
+          Up next
+        </h2>
 
-      {onOpenFocusFlow && (
-        <section
-          aria-labelledby="focus-flow-heading"
-          className="relative overflow-hidden rounded-3xl border border-sage-deep bg-card p-5 shadow-sm"
-        >
+        {badgeAnnouncements.length > 0 && (
           <div
-            className="pointer-events-none absolute -right-8 -top-10 h-32 w-32 rounded-full bg-sage/60"
-            aria-hidden="true"
-          />
-          <div className="relative">
-            <p className="text-sm font-bold uppercase tracking-[0.2em] text-amber">
-              Guided path
-            </p>
-            <h2
-              id="focus-flow-heading"
-              className="mt-1 font-display text-2xl font-semibold leading-tight text-ink"
-            >
-              Focus flow
-            </h2>
-            <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-              Guided lessons, drills and puzzles — keep going like a path.
-            </p>
-            {focusSummary && (
-              <div className="mt-3">
-                <p className="text-sm font-semibold text-ink">
-                  {focusSummary.title} · {focusSummary.done} of {focusSummary.total}{" "}
-                  steps
-                </p>
-                <div
-                  role="progressbar"
-                  aria-label={`${focusSummary.title} focus flow progress`}
-                  aria-valuemin={0}
-                  aria-valuemax={Math.max(1, focusSummary.total)}
-                  aria-valuenow={focusSummary.done}
-                  className="mt-1.5 h-2.5 overflow-hidden rounded-full bg-sand"
-                >
-                  <div
-                    className="h-full rounded-full bg-amber transition-[width]"
-                    style={{
-                      width: `${
-                        focusSummary.total > 0
-                          ? Math.round((focusSummary.done / focusSummary.total) * 100)
-                          : 0
-                      }%`,
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={onOpenFocusFlow}
-              className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-pine px-5 text-base font-semibold text-white shadow-sm transition-colors hover:bg-pine-light active:scale-[0.99]"
-            >
-              <PlayIcon className="h-5 w-5" />
-              {focusSummary ? "Continue learning" : "Start focus flow"}
-            </button>
+            role="status"
+            aria-live="polite"
+            className="mt-2 rounded-xl bg-sage/70 px-3 py-2 text-sm font-semibold text-pine"
+          >
+            {badgeAnnouncements
+              .map(
+                (id) =>
+                  `Badge unlocked: ${
+                    BADGE_DEFINITIONS.find((badge) => badge.id === id)?.name ?? id
+                  }`,
+              )
+              .join(" · ")}
           </div>
-        </section>
-      )}
+        )}
 
-      <ChesscomGames
-        coachPack={coachPack}
-        coachRun={coachRun}
-        username={progress.profile?.username ?? null}
-        onAnalyseGames={onAnalyseGames}
-        onCancelAnalysis={onCancelAnalysis}
-        onOpenSettings={onOpenSettings}
-        onOpenCrush={onOpenCrush}
-        crushCount={crushCount}
-        onReviewGame={setReviewGameId}
-      />
+        <p className="mt-1 text-base font-semibold text-ink">{upNextLine}</p>
 
-      <section className="rounded-2xl border border-paper-deep bg-card p-4 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
-            Training progress
+        {primary.kind === "review" && (
+          <button
+            type="button"
+            onClick={onStartReview}
+            className={FILLED_PRIMARY_CLASS}
+          >
+            <PlayIcon className="h-5 w-5" />
+            Start review
+          </button>
+        )}
+        {primary.kind === "focus" && onOpenFocusFlow && (
+          <button
+            type="button"
+            onClick={onOpenFocusFlow}
+            className={FILLED_PRIMARY_CLASS}
+          >
+            <PlayIcon className="h-5 w-5" />
+            {primary.label}
+          </button>
+        )}
+
+        {queueLength > 0 && onOpenFocusFlow && (
+          <button
+            type="button"
+            onClick={onOpenFocusFlow}
+            className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-1 text-left text-sm font-semibold text-pine hover:underline"
+          >
+            <span className="min-w-0">
+              {focusSummary ? "Continue learning" : "Start focus flow"}
+              <span className="font-normal text-ink-soft">
+                {" "}
+                ·{" "}
+                {focusSummary
+                  ? `${focusSummary.title} · ${focusSummary.done} of ${focusSummary.total} steps`
+                  : "guided lessons, drills and puzzles"}
+              </span>
+            </span>
+            <ChevronRightIcon className="h-5 w-5 shrink-0" />
+          </button>
+        )}
+
+        {focusSummary && onOpenFocusFlow && (
+          <div
+            role="progressbar"
+            aria-label={`${focusSummary.title} focus flow progress`}
+            aria-valuemin={0}
+            aria-valuemax={Math.max(1, focusSummary.total)}
+            aria-valuenow={focusSummary.done}
+            className="mt-1 h-1 overflow-hidden rounded-full bg-sand"
+          >
+            <div
+              className="h-full rounded-full bg-amber transition-[width]"
+              style={{
+                width: `${
+                  focusSummary.total > 0
+                    ? Math.round((focusSummary.done / focusSummary.total) * 100)
+                    : 0
+                }%`,
+              }}
+            />
+          </div>
+        )}
+
+        {queueLength > 0 ? (
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            Clean drill = longer interval; slip = due today.
           </p>
+        ) : (
+          <p className="mt-1 rounded-xl bg-sage/70 px-3 py-2 text-sm leading-relaxed text-pine">
+            All caught up. Pick any line in <strong>Openings</strong> to practise
+            freely.
+          </p>
+        )}
+
+        {lastSummary && (
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            Last session: {lastSummary.passed} passed, {lastSummary.failed} to
+            revisit
+            {lastSummary.total === 1
+              ? " (1 line)"
+              : ` (${lastSummary.total} lines)`}
+            .
+          </p>
+        )}
+      </section>
+
+      <section
+        aria-labelledby="practice-heading"
+        className="rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
+      >
+        <h2 id="practice-heading" className={EYEBROW_CLASS}>
+          Today&apos;s practice
+        </h2>
+
+        <div className="mt-2">
+          <div>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+              <p className="text-base font-semibold text-ink">Puzzle of the day</p>
+              {potdPuzzle && (
+                <p className="text-sm text-ink-soft">{potdState}</p>
+              )}
+            </div>
+            {coreError ? (
+              <div role="alert" className="mt-1 text-sm text-brick">
+                <p>{coreError}</p>
+                <button
+                  type="button"
+                  onClick={onRetryCore}
+                  className="mt-2 min-h-11 rounded-xl border border-brick/30 bg-card px-4 text-sm font-semibold text-ink"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : potdPuzzle ? (
+              <>
+                <p className="mt-0.5 text-sm leading-snug text-ink-soft">
+                  Rating {potdPuzzle.rating} · {potdPuzzle.band} ·{" "}
+                  {potdPuzzle.focus.replace(/_/g, " ")}
+                </p>
+                <span id="potd-help" className="sr-only text-sm">
+                  First-try solve earns +5 XP once today. Works offline. Same
+                  puzzle for everyone all day.
+                  {potdPuzzle.themes.length > 0
+                    ? ` Themes: ${potdPuzzle.themes.join(", ")}.`
+                    : ""}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowPotd(true)}
+                  aria-describedby="potd-help"
+                  className={`mt-2 w-full ${OUTLINE_BUTTON_CLASS}`}
+                >
+                  {potdState === "Not started"
+                    ? "Solve puzzle of the day"
+                    : "Try puzzle of the day again"}
+                </button>
+              </>
+            ) : (
+              <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+                Loading puzzle of the day…
+              </p>
+            )}
+          </div>
+
+          <div className="border-t border-paper-deep pt-2">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-base font-semibold text-ink">Today&apos;s set</p>
+                <p className="mt-0.5 text-sm leading-snug text-ink-soft">
+                  {plannedBand} · {focusLabel} ·{" "}
+                  {plannedStats.firstTrySolved}/{plannedStats.attempted} first try
+                </p>
+              </div>
+              {onStartPuzzleSet && (
+                <button
+                  type="button"
+                  onClick={onStartPuzzleSet}
+                  className="min-h-11 shrink-0 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-ink hover:bg-paper-deep"
+                >
+                  Start puzzle set
+                </button>
+              )}
+            </div>
+          </div>
+
+          {showFromGames && (
+            <div className="border-t border-paper-deep pt-2">
+              <button
+                type="button"
+                onClick={() => setFromGamesOpen((value) => !value)}
+                aria-expanded={fromGamesOpen}
+                aria-controls="from-games-body"
+                className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-1 py-0.5 text-left hover:bg-paper"
+              >
+                <span className="min-w-0">
+                  <span className="block text-base font-semibold text-ink">
+                    From your games
+                  </span>
+                  <span className="block text-sm text-ink-soft">
+                    {fromGamesSummary(
+                      duePersonalIds.length,
+                      dueOpeningIds.length,
+                    )}
+                  </span>
+                </span>
+                <ChevronDownIcon
+                  className={`h-5 w-5 shrink-0 text-ink-soft transition-transform ${
+                    fromGamesOpen ? "rotate-180" : "-rotate-90"
+                  }`}
+                />
+              </button>
+              <div
+                id="from-games-body"
+                hidden={!fromGamesOpen}
+                className="mt-2 space-y-2"
+              >
+                {mappedPersonal.length > 0 && (
+                  <div className="rounded-xl bg-paper p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-base font-semibold text-ink">
+                        Personal puzzles
+                      </p>
+                      <p className="text-sm font-semibold text-ink-soft">
+                        {duePersonalIds.length} due today
+                      </p>
+                    </div>
+                    {duePersonalIds.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPersonalSession({
+                            ids: [...duePersonalIds],
+                            index: 0,
+                          })
+                        }
+                        className={`mt-2 w-full ${OUTLINE_BUTTON_CLASS}`}
+                      >
+                        Practise due personal puzzles ({duePersonalIds.length})
+                      </button>
+                    ) : (
+                      <p className="mt-1 text-sm text-ink-soft">
+                        No personal puzzles due today.
+                      </p>
+                    )}
+                  </div>
+                )}
+                {validOpeningCards.length > 0 && (
+                  <div className="rounded-xl bg-paper p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-base font-semibold text-ink">
+                        Opening cards due
+                      </p>
+                      <p className="text-sm font-semibold text-ink-soft">
+                        {dueOpeningIds.length} due today
+                      </p>
+                    </div>
+                    {dueOpeningIds.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setOpeningSession({
+                            ids: [...dueOpeningIds],
+                            index: 0,
+                          })
+                        }
+                        className={`mt-2 w-full ${OUTLINE_BUTTON_CLASS}`}
+                      >
+                        Practise due opening cards ({dueOpeningIds.length})
+                      </button>
+                    ) : (
+                      <p className="mt-1 text-sm text-ink-soft">
+                        No opening cards due today.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="border-t border-paper-deep pt-2">
+            <ChesscomGames
+              coachPack={coachPack}
+              coachRun={coachRun}
+              username={progress.profile?.username ?? null}
+              onAnalyseGames={onAnalyseGames}
+              onCancelAnalysis={onCancelAnalysis}
+              onOpenSettings={onOpenSettings}
+              onOpenCrush={onOpenCrush}
+              crushCount={crushCount}
+              onReviewGame={setReviewGameId}
+            />
+          </div>
+        </div>
+      </section>
+
+      <section
+        aria-labelledby="progress-heading"
+        className="rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="progress-heading" className={EYEBROW_CLASS}>
+            Progress
+          </h2>
           {onOpenRewards && (
             <button
               type="button"
               onClick={onOpenRewards}
-              className="min-h-11 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-pine hover:bg-paper-deep"
+              className="inline-flex min-h-11 items-center gap-1 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-pine hover:bg-paper-deep"
             >
-              Rewards
+              Details
+              <ChevronRightIcon className="h-4 w-4" />
             </button>
           )}
         </div>
-        <p className="mt-1 flex flex-wrap items-baseline gap-x-2">
-          <span className="font-display text-2xl font-semibold text-ink">
-            Level {level.level}
-          </span>
-          <span className="text-sm text-ink-soft">{level.xp} XP total</span>
+        <p className="text-base font-semibold text-ink">
+          {streakDays}-day streak · Level {level.level} · {masteredCount} of{" "}
+          {totalLines} lines mastered
         </p>
         <div
           role="progressbar"
-          aria-label={`Progress to level ${level.level + 1}`}
+          aria-label={`Progress to level ${level.level + 1} (training progress, not a chess rating)`}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(level.fraction * 100)}
-          className="mt-2 h-3 overflow-hidden rounded-full bg-sand"
+          className="mt-1.5 h-2 overflow-hidden rounded-full bg-sand"
         >
           <div
             className="h-full rounded-full bg-amber transition-[width]"
             style={{ width: `${Math.round(level.fraction * 100)}%` }}
           />
         </div>
-        <p className="mt-1 text-sm text-ink-soft">
-          {nextLevelXp - level.xp} XP to level {level.level + 1} · training
-          progress, not a chess rating
+        <p className="mt-1 text-sm leading-snug text-ink-soft">{streakHeadline}</p>
+        <p className="mt-1 text-sm leading-snug text-ink-soft">
+          Longest {progress.streak.longest}{" "}
+          {progress.streak.longest === 1 ? "day" : "days"} · {level.xp} XP ·{" "}
+          {nextLevelXp - level.xp} XP to level {level.level + 1} ·{" "}
+          {introducedToday} new today
         </p>
       </section>
 
       <section
-        aria-labelledby="potd-heading"
-        className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm"
+        aria-labelledby="more-heading"
+        className="rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
       >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id="potd-heading"
-              className="font-display text-xl font-semibold text-ink"
-            >
-              Puzzle of the day
-            </h2>
-            <span className="rounded-full bg-sand px-3 py-1 text-sm font-semibold text-ink-soft">
-              {potdState}
-            </span>
-          </div>
-          {coreError ? (
-            <div role="alert" className="mt-2 text-sm text-brick">
-              <p>{coreError}</p>
-              <button
-                type="button"
-                onClick={onRetryCore}
-                className="mt-2 min-h-11 rounded-xl border border-brick/30 bg-card px-4 text-sm font-semibold text-ink"
-              >
-                Retry
-              </button>
-            </div>
-          ) : potdPuzzle ? (
-            <>
-              <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-                Rating {potdPuzzle.rating} · {potdPuzzle.band} ·{" "}
-                {potdPuzzle.focus.replace(/_/g, " ")}
-                {potdPuzzle.themes.length > 0
-                  ? ` · ${potdPuzzle.themes.join(", ")}`
-                  : ""}
-              </p>
-              <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-                First-try solve earns +5 XP once today. Works offline. Same puzzle
-                for everyone all day.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowPotd(true)}
-                className="mt-3 min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
-              >
-                {potdState === "Not started"
-                  ? "Start puzzle of the day"
-                  : "Try puzzle of the day again"}
-              </button>
-            </>
-          ) : (
-            <p className="mt-2 text-sm text-ink-soft">
-              Loading puzzle of the day…
-            </p>
-          )}
-      </section>
-
-      <section
-        aria-labelledby="puzzle-plan-heading"
-        className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm"
-      >
-        <h2
-          id="puzzle-plan-heading"
-          className="font-display text-xl font-semibold text-ink"
-        >
-          Today&apos;s puzzles
+        <h2 id="more-heading" className={EYEBROW_CLASS}>
+          More for today
         </h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Planned band <strong className="text-ink">{plannedBand}</strong> · focus{" "}
-          <strong className="text-ink">{focusLabel}</strong> ·{" "}
-          {plannedStats.firstTrySolved}/{plannedStats.attempted} first try
-        </p>
-        {onStartPuzzleSet && (
-          <button
-            type="button"
-            onClick={onStartPuzzleSet}
-            className="mt-3 min-h-12 w-full rounded-2xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink hover:bg-paper-deep"
-          >
-            Start puzzle set
-          </button>
-        )}
-      </section>
-
-      {coachPack && mappedPersonal.length > 0 && (
-        <section className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-semibold text-ink">
-              Personal puzzles
-            </h2>
-            <span className="text-sm font-semibold text-ink-soft">
-              {duePersonalIds.length} due today
-            </span>
-          </div>
-          {duePersonalIds.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => setPersonalSession({ ids: [...duePersonalIds], index: 0 })}
-              className="mt-3 min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white"
-            >
-              Practise due personal puzzles ({duePersonalIds.length})
-            </button>
-          ) : (
-            <p className="mt-2 text-sm text-ink-soft">No personal puzzles due today.</p>
-          )}
-        </section>
-      )}
-
-      {coachPack && validOpeningCards.length > 0 && (
-        <section className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-display text-xl font-semibold text-ink">
-              Opening cards due
-            </h2>
-            <span className="text-sm font-semibold text-ink-soft">
-              {dueOpeningIds.length} due today
-            </span>
-          </div>
-          {dueOpeningIds.length > 0 ? (
-            <button
-              type="button"
-              onClick={() => setOpeningSession({ ids: [...dueOpeningIds], index: 0 })}
-              className="mt-3 min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white"
-            >
-              Practise due opening cards ({dueOpeningIds.length})
-            </button>
-          ) : (
-            <p className="mt-2 text-sm text-ink-soft">No opening cards due today.</p>
-          )}
-        </section>
-      )}
-
-      <section className="relative overflow-hidden rounded-3xl bg-pine p-5 text-paper shadow-[0_12px_32px_rgba(31,58,46,0.22)]">
-        <div
-          className="pointer-events-none absolute -right-10 -top-14 h-44 w-44 rounded-full bg-pine-light/80"
-          aria-hidden="true"
-        />
-        <div className="relative flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-sm font-bold uppercase tracking-[0.2em] text-sage-deep">
-              Current streak
-            </p>
-            <p className="mt-2 flex items-baseline gap-2">
-              <span className="font-display text-5xl font-semibold leading-none tabular-nums">
-                {streakDays}
-              </span>
-              <span className="text-lg text-sage">
-                {streakDays === 1 ? "day" : "days"}
-              </span>
-            </p>
-            <p className="mt-2 max-w-[16rem] text-sm leading-relaxed text-sage">
-              {streakHeadline}
-            </p>
-          </div>
-          <div
-            className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-paper/10 text-amber-soft"
-            aria-hidden="true"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              className="h-8 w-8"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.8}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12.2 3c1 3-2 4.4-2 7.7a2.1 2.1 0 0 0 4.2.1c0-1 .4-1.9.9-2.5 1.6 1.8 2.7 3.8 2.7 6.1A5.9 5.9 0 0 1 6.2 14c0-4 3.1-6.2 6-11Z" />
-            </svg>
-          </div>
-        </div>
-        <div className="relative mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-sage">
-          <span>
-            Longest {progress.streak.longest}{" "}
-            {progress.streak.longest === 1 ? "day" : "days"}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>
-            {masteredCount} of {totalLines} lines mastered
-          </span>
-        </div>
-      </section>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl border border-paper-deep bg-card p-4 shadow-sm">
-          <p className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
-            Due today
-          </p>
-          <p className="mt-1.5 font-display text-4xl font-semibold leading-none tabular-nums text-ink">
-            {dueCount}
-          </p>
-          <p className="mt-2 text-sm leading-snug text-ink-soft">
-            {dueCount === 1 ? "line ready for review" : "lines ready for review"}
-          </p>
-        </div>
-        <div className="rounded-2xl border border-paper-deep bg-card p-4 shadow-sm">
-          <p className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
-            New in plan
-          </p>
-          <p className="mt-1.5 font-display text-4xl font-semibold leading-none tabular-nums text-ink">
-            {newPlanned}
-          </p>
-          <p className="mt-2 text-sm leading-snug text-ink-soft">
-            {remainingNew === 0
-              ? "Daily new-line limit reached"
-              : `${remainingNew} of ${NEW_LINES_PER_DAY} ${
-                  remainingNew === 1 ? "slot" : "slots"
-                } left today`}
-          </p>
-        </div>
-      </div>
-
-      <section className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm">
-        <h2 className="font-display text-xl font-semibold text-ink">Today&apos;s session</h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          {queueLength > 0
-            ? `${dueCount} due${
-                newPlanned > 0 ? ` + ${newPlanned} new` : ""
-              } · ${queueLength} ${queueLength === 1 ? "line" : "lines"} in sequence`
-            : "Nothing scheduled right now."}
-        </p>
-
-        {queueLength > 0 ? (
-          <button
-            type="button"
-            onClick={onStartReview}
-            className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-pine px-5 text-base font-semibold text-white shadow-sm transition-colors hover:bg-pine-light active:scale-[0.99]"
-          >
-            <PlayIcon className="h-5 w-5" />
-            Start review
-          </button>
-        ) : (
-          <div className="mt-4 rounded-2xl bg-sage/70 p-4 text-sm leading-relaxed text-pine">
-            All caught up. Pick any line in <strong>Openings</strong> to practise freely.
-          </div>
-        )}
-
-        <p className="mt-3 text-sm leading-relaxed text-ink-soft">
-          {remainingNew > 0
-            ? `Your daily plan adds up to ${NEW_LINES_PER_DAY} new lines a day. `
-            : "Today's new-line allowance is used up; due reviews still run as scheduled. "}
-          A clean drill moves a line further into the future. A slip brings it back today.
-        </p>
-
-        {lastSummary && (
-          <p className="mt-3 rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
-            Last session: {lastSummary.passed} passed, {lastSummary.failed} to revisit
-            {lastSummary.total === 1 ? " (1 line)" : ` (${lastSummary.total} lines)`}.
-          </p>
-        )}
-      </section>
-
-      {coachPack && onOpenPlan && (
         <button
           type="button"
-          onClick={onOpenPlan}
-          className="min-h-11 w-full rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-pine hover:bg-paper"
+          onClick={() => setMoreOpen((value) => !value)}
+          aria-expanded={moreOpen}
+          aria-controls="today-more-body"
+          className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-1 py-0.5 text-left text-sm font-semibold text-ink hover:bg-paper"
         >
-          My plan
+          <span className="min-w-0">{moreSummaryText}</span>
+          <ChevronDownIcon
+            className={`h-5 w-5 shrink-0 text-ink-soft transition-transform ${
+              moreOpen ? "rotate-180" : "-rotate-90"
+            }`}
+          />
         </button>
-      )}
 
-      {plan && (
-        <section
-          aria-labelledby="checkpoints-heading"
-          className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm"
+        <div
+          id="today-more-body"
+          hidden={!moreOpen}
+          className="mt-2 space-y-2 border-t border-paper-deep pt-2"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2
-              id="checkpoints-heading"
-              className="font-display text-xl font-semibold text-ink"
+          {plan && (
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-semibold text-ink">
+                  Find the plan checkpoints
+                </h3>
+                {plan.checkpoints.suggestedIds.length > 0 && (
+                  <span className="rounded-full bg-sage px-3 py-1 text-sm font-semibold text-pine">
+                    {plan.checkpoints.suggestedIds.length} suggested
+                  </span>
+                )}
+              </div>
+              {visibleCheckpoints.length > 0 ? (
+                <ul className="mt-1.5 space-y-0.5">
+                  {visibleCheckpoints.map((checkpoint) => {
+                    const log = rewards.checkpointLog[checkpoint.id];
+                    const checkpointStatus = log
+                      ? log.firstTry
+                        ? "First try correct"
+                        : `Attempted ${log.attempts}×`
+                      : plan.checkpoints.suggestedIds.includes(checkpoint.id)
+                        ? "Suggested after your recent line"
+                        : "Not tried yet";
+                    return (
+                      <li
+                        key={checkpoint.id}
+                        className="flex items-center justify-between gap-2 rounded-xl bg-paper py-1 pl-3 pr-1 text-sm"
+                      >
+                        <div className="min-w-0">
+                          <p
+                            className="truncate font-semibold text-ink"
+                            title={checkpoint.lineName}
+                          >
+                            {checkpoint.lineName}{" "}
+                            <span className="font-normal text-ink-soft">
+                              · {checkpoint.eco}
+                            </span>
+                          </p>
+                          <p className="truncate text-ink-soft">
+                            {checkpointStatus}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setShowCheckpointId(checkpoint.id)}
+                          className="min-h-11 shrink-0 rounded-xl border border-paper-deep bg-card px-3 text-sm font-semibold text-ink hover:bg-paper-deep"
+                        >
+                          {log ? "Review" : "Start"}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+                  {gateRunning
+                    ? "Verifying checkpoints with the on-device engine…"
+                    : "Verified checkpoints will appear here once the on-device engine has checked them."}
+                </p>
+              )}
+            </div>
+          )}
+
+          {coachPack && onOpenPlan && (
+            <button
+              type="button"
+              onClick={onOpenPlan}
+              className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-pine hover:bg-paper-deep"
             >
-              Find the plan checkpoints
-            </h2>
-            {plan.checkpoints.suggestedIds.length > 0 && (
-              <span className="rounded-full bg-sage px-3 py-1 text-sm font-semibold text-pine">
-                {plan.checkpoints.suggestedIds.length} suggested
-              </span>
-            )}
-          </div>
-          {visibleCheckpoints.length > 0 ? (
-            <ul className="mt-3 space-y-2">
-              {visibleCheckpoints.map((checkpoint) => {
-                const log = rewards.checkpointLog[checkpoint.id];
+              My plan
+              <ChevronRightIcon className="h-4 w-4" />
+            </button>
+          )}
+
+          {plan && plan.reasons.length > 0 && (
+            <div>
+              <h3 className={EYEBROW_CLASS}>Plan notes</h3>
+              <ul className="mt-1 space-y-0.5 text-sm leading-snug text-ink-soft">
+                {plan.reasons.map((reason) => (
+                  <li key={reason}>{reason}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div>
+            <h3 className="text-base font-semibold text-ink">Repertoire</h3>
+            <p className="mt-0.5 text-sm leading-snug text-ink-soft">
+              Mastered = review interval of 21 days or more.
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-3">
+              {OPENING_GROUPS.map((group) => {
+                const lines = repertoire.openings.filter(
+                  (opening) => opening.color === group.color,
+                );
+                const mastered = lines.filter(
+                  (opening) => lineStatus(progress, opening.id) === "mastered",
+                ).length;
+                const learning = lines.filter(
+                  (opening) => lineStatus(progress, opening.id) === "learning",
+                ).length;
+                const fresh = lines.length - mastered - learning;
+                const percent =
+                  lines.length === 0
+                    ? 0
+                    : Math.round((mastered / lines.length) * 100);
+
                 return (
-                  <li
-                    key={checkpoint.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-paper p-3"
-                  >
-                    <div className="min-w-0 text-sm">
-                      <p className="font-semibold text-ink">
-                        {checkpoint.lineName}{" "}
-                        <span className="font-normal text-ink-soft">
-                          · {checkpoint.eco}
-                        </span>
-                      </p>
-                      <p className="mt-0.5 text-ink-soft">
-                        {log
-                          ? log.firstTry
-                            ? "First try correct"
-                            : `Attempted ${log.attempts}×`
-                          : plan.checkpoints.suggestedIds.includes(checkpoint.id)
-                            ? "Suggested after your recent line"
-                            : "Not tried yet"}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowCheckpointId(checkpoint.id)}
-                      className="min-h-11 shrink-0 rounded-xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
+                  <div key={group.color}>
+                    <p className="text-sm font-semibold leading-snug text-ink">
+                      {group.title}{" "}
+                      <span className="font-normal text-ink-soft">
+                        · {group.sideLabel}
+                      </span>
+                    </p>
+                    <p className="shrink-0 text-sm font-medium leading-snug tabular-nums text-ink-soft">
+                      {mastered}/{lines.length} mastered
+                    </p>
+                    <div
+                      className="mt-1 h-2 overflow-hidden rounded-full bg-sand"
+                      role="progressbar"
+                      aria-label={`${group.title} mastery`}
+                      aria-valuemin={0}
+                      aria-valuemax={lines.length}
+                      aria-valuenow={mastered}
                     >
-                      {log ? "Review" : "Start"}
-                    </button>
-                  </li>
+                      <div
+                        className="h-full rounded-full bg-pine transition-[width]"
+                        style={{ width: `${percent}%` }}
+                      />
+                    </div>
+                    <p className="mt-1 text-sm leading-snug text-ink-soft">
+                      {mastered} mastered · {learning} learning · {fresh} new
+                    </p>
+                  </div>
                 );
               })}
-            </ul>
-          ) : (
-            <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-              {gateRunning
-                ? "Verifying checkpoints with the on-device engine…"
-                : "Verified checkpoints will appear here once the on-device engine has checked them."}
-            </p>
-          )}
-        </section>
-      )}
-
-      {plan && plan.reasons.length > 0 && (
-        <section className="rounded-2xl border border-paper-deep bg-card p-4 text-sm leading-relaxed text-ink-soft">
-          <h2 className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
-            Plan notes
-          </h2>
-          <ul className="mt-1 space-y-1">
-            {plan.reasons.map((reason) => (
-              <li key={reason}>{reason}</li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <section className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm">
-        <h2 className="font-display text-xl font-semibold text-ink">Repertoire</h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Two openings, one line at a time. Mastered means a review interval of 21 days
-          or more.
-        </p>
-
-        <div className="mt-4 space-y-5">
-          {OPENING_GROUPS.map((group) => {
-            const lines = repertoire.openings.filter(
-              (opening) => opening.color === group.color,
-            );
-            const mastered = lines.filter(
-              (opening) => lineStatus(progress, opening.id) === "mastered",
-            ).length;
-            const learning = lines.filter(
-              (opening) => lineStatus(progress, opening.id) === "learning",
-            ).length;
-            const fresh = lines.length - mastered - learning;
-            const percent = lines.length === 0 ? 0 : Math.round((mastered / lines.length) * 100);
-
-            return (
-              <div key={group.color}>
-                <div className="flex items-baseline justify-between gap-2">
-                  <p className="text-sm font-semibold text-ink">
-                    {group.title}{" "}
-                    <span className="font-normal text-ink-soft">· {group.sideLabel}</span>
-                  </p>
-                  <p className="shrink-0 text-sm font-medium tabular-nums text-ink-soft">
-                    {mastered}/{lines.length} mastered
-                  </p>
-                </div>
-                <div
-                  className="mt-2 h-2.5 overflow-hidden rounded-full bg-sand"
-                  role="progressbar"
-                  aria-label={`${group.title} mastery`}
-                  aria-valuemin={0}
-                  aria-valuemax={lines.length}
-                  aria-valuenow={mastered}
-                >
-                  <div
-                    className="h-full rounded-full bg-pine transition-[width]"
-                    style={{ width: `${percent}%` }}
-                  />
-                </div>
-                <p className="mt-1.5 text-sm text-ink-soft">
-                  {mastered} mastered · {learning} learning · {fresh} new
-                </p>
-              </div>
-            );
-          })}
+            </div>
+          </div>
         </div>
       </section>
 
-      <InstallAppButton />
+      <InstallRow />
     </div>
   );
 }

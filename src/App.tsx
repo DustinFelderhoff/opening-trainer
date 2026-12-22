@@ -954,6 +954,7 @@ export default function App() {
       content = (
         <PuzzlesScreen
           progress={progress}
+          onOpenSettings={() => setView({ kind: "tabs", tab: "settings" })}
           corePack={corePack}
           coreError={coreError}
           onRetryCore={() => setCoreRetryNonce((n) => n + 1)}

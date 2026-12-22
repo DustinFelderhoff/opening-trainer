@@ -174,6 +174,50 @@ export const PUZZLE_FOCUS_FILTERS: ReadonlyArray<{
   { id: "crush", label: "Crush" },
 ];
 
+/** Focus filters shown in the Puzzles tab Filters disclosure. Crush and My games are
+ * separate modes of the Puzzles tab, not focus chips. */
+export const PUZZLE_FOCUS_CHIPS: ReadonlyArray<{
+  id: PuzzleFocusFilter;
+  label: string;
+}> = PUZZLE_FOCUS_FILTERS.filter(
+  (filter) => filter.id !== "own-game" && filter.id !== "crush",
+).map(({ id, label }) => ({ id, label }));
+
+const FOCUS_LABELS: Record<string, string> = {
+  all: "All",
+  london: "London",
+  "caro-kann": "Caro-Kann",
+  "middlegame-tactics": "Middlegame tactics",
+  "own-game": "My games",
+  crush: "Crush",
+};
+
+export function puzzleFocusLabel(value: string): string {
+  return FOCUS_LABELS[value] ?? value.replace(/_/g, " ");
+}
+
+/** Active filter criteria shown on the Filters disclosure: the band is always chosen,
+ * and a non-"All" focus adds a second criterion. */
+export function activePuzzleFilterCount(focus: PuzzleFocusFilter): number {
+  return focus === "all" ? 1 : 2;
+}
+
+/** Visible row text and accessible button name for a puzzle list row. */
+export function puzzleRowLabels(
+  puzzle: Pick<PuzzleRecord, "rating" | "focus" | "themes">,
+): { visible: string; accessible: string } {
+  const focus = puzzleFocusLabel(puzzle.focus);
+  const themes = puzzle.themes.join(", ");
+  return {
+    visible: themes
+      ? `Rating ${puzzle.rating} · ${focus} · ${themes}`
+      : `Rating ${puzzle.rating} · ${focus}`,
+    accessible: themes
+      ? `Solve puzzle ${puzzle.rating}, ${focus}, ${themes}`
+      : `Solve puzzle ${puzzle.rating}, ${focus}`,
+  };
+}
+
 export function manifestEntriesForFilter(
   corePack: DecodedPuzzlePack,
   band: string,

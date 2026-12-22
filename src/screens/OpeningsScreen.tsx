@@ -9,6 +9,8 @@ import {
   CloseIcon,
   SearchIcon,
 } from "../components/Icons";
+import { MasteryBar } from "../components/MasteryBar";
+import { filterOpeningLines, summarizeOpeningGroup } from "../components/openingsGroups";
 
 interface OpeningsScreenProps {
   progress: ProgressData;
@@ -21,7 +23,7 @@ interface OpeningsScreenProps {
 function StatusBadge({ status }: { status: LineStatus }) {
   if (status === "mastered") {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-pine px-2.5 py-1 text-sm font-semibold text-white">
+      <span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold text-pine">
         <CheckIcon className="h-4 w-4" />
         Mastered
       </span>
@@ -29,13 +31,15 @@ function StatusBadge({ status }: { status: LineStatus }) {
   }
   if (status === "learning") {
     return (
-      <span className="inline-flex shrink-0 items-center rounded-full bg-amber-soft px-2.5 py-1 text-sm font-semibold text-amber">
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-amber">
+        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber" />
         Learning
       </span>
     );
   }
   return (
-    <span className="inline-flex shrink-0 items-center rounded-full bg-sand px-2.5 py-1 text-sm font-semibold text-ink-soft">
+    <span className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-ink-soft">
+      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-ink-soft" />
       New
     </span>
   );
@@ -50,8 +54,7 @@ export function OpeningsScreen({
 }: OpeningsScreenProps) {
   const [query, setQuery] = useState("");
   const trimmedQuery = query.trim();
-  const normalizedQuery = trimmedQuery.toLowerCase();
-  const isSearching = normalizedQuery.length > 0;
+  const isSearching = trimmedQuery.length > 0;
 
   return (
     <div className="space-y-5">
@@ -62,9 +65,8 @@ export function OpeningsScreen({
         <h1 className="mt-1 font-display text-3xl font-semibold leading-tight text-ink">
           Openings
         </h1>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Tap a line name or <strong>Learn</strong> to step through it. Choose{" "}
-          <strong>Drill</strong> to play your side from memory.
+        <p className="mt-1 text-sm text-ink-soft">
+          Tap a line to learn it · Drill tests memory
         </p>
       </header>
 
@@ -76,7 +78,7 @@ export function OpeningsScreen({
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search by name or ECO code…"
-          className="min-h-12 w-full rounded-2xl border border-paper-deep bg-card py-2.5 pl-11 pr-12 text-[15px] text-ink shadow-sm placeholder:text-ink-soft focus:border-amber"
+          className="min-h-12 w-full rounded-2xl border border-paper-deep bg-card py-2.5 pl-11 pr-12 text-base text-ink shadow-sm placeholder:text-ink-soft focus:border-amber"
         />
         {query.length > 0 && (
           <button
@@ -94,66 +96,66 @@ export function OpeningsScreen({
         {OPENING_GROUPS.map((group) => {
           const allLines = linesForGroup(group.color);
           const distinguishingMoves = distinguishingMovesByLine(allLines);
-          const visibleLines = isSearching
-            ? allLines.filter(
-                (line) =>
-                  line.name.toLowerCase().includes(normalizedQuery) ||
-                  line.eco.toLowerCase().includes(normalizedQuery),
-              )
-            : allLines;
+          const visibleLines = filterOpeningLines(allLines, query);
           const open = expanded[group.color] || isSearching;
-          const mastered = allLines.filter(
-            (line) => lineStatus(progress, line.id) === "mastered",
-          ).length;
-          const learning = allLines.filter(
-            (line) => lineStatus(progress, line.id) === "learning",
-          ).length;
-          const fresh = allLines.length - mastered - learning;
+          const summary = summarizeOpeningGroup(allLines, progress);
 
           return (
             <section
               key={group.color}
               className="overflow-hidden rounded-3xl border border-paper-deep bg-card shadow-sm"
             >
-              <button
-                type="button"
-                aria-expanded={open}
-                aria-controls={`opening-group-${group.color}`}
-                onClick={() => onToggleGroup(group.color)}
-                className="flex w-full items-center gap-3 p-4 text-left transition-colors hover:bg-paper/60"
-              >
-                <span
-                  aria-hidden="true"
-                  className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
-                    group.color === "white" ? "bg-pine" : "bg-amber"
-                  }`}
+              <div>
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls={`opening-group-${group.color}`}
+                  onClick={() => onToggleGroup(group.color)}
+                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-paper/60"
                 >
                   <span
-                    className={`block h-5 w-5 rounded-full border-2 ${
-                      group.color === "white"
-                        ? "border-paper bg-paper"
-                        : "border-paper bg-pine"
+                    aria-hidden="true"
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
+                      group.color === "white" ? "bg-pine" : "bg-amber"
+                    }`}
+                  >
+                    <span
+                      className={`block h-5 w-5 rounded-full border-2 ${
+                        group.color === "white"
+                          ? "border-paper bg-paper"
+                          : "border-paper bg-pine"
+                      }`}
+                    />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold uppercase tracking-[0.16em] text-amber">
+                      {group.sideLabel} repertoire
+                    </span>
+                    <span className="mt-0.5 block font-display text-xl font-semibold leading-tight text-ink">
+                      {group.title}
+                    </span>
+                    <span className="mt-1 block text-sm leading-snug text-ink-soft">
+                      {summary.total} lines · {summary.mastered} mastered ·{" "}
+                      {summary.learning} learning · {summary.fresh} new
+                    </span>
+                  </span>
+                  <ChevronDownIcon
+                    className={`h-5 w-5 shrink-0 text-ink-soft transition-transform ${
+                      open ? "rotate-180" : ""
                     }`}
                   />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-sm font-bold uppercase tracking-[0.16em] text-amber">
-                    {group.sideLabel} repertoire
-                  </span>
-                  <span className="mt-0.5 block font-display text-xl font-semibold leading-tight text-ink">
-                    {group.title}
-                  </span>
-                  <span className="mt-1 block text-sm leading-snug text-ink-soft">
-                    {allLines.length} lines · {mastered} mastered · {learning} learning ·{" "}
-                    {fresh} new
-                  </span>
-                </span>
-                <ChevronDownIcon
-                  className={`h-5 w-5 shrink-0 text-ink-soft transition-transform ${
-                    open ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
+                </button>
+                <div className="px-4 pb-3">
+                  <MasteryBar
+                    label={group.title}
+                    mastered={summary.mastered}
+                    total={summary.total}
+                  />
+                  <p className="mt-1 text-sm text-ink-soft">
+                    {summary.mastered}/{summary.total} mastered
+                  </p>
+                </div>
+              </div>
 
               {open && (
                 <div id={`opening-group-${group.color}`} className="border-t border-paper-deep">
@@ -174,45 +176,38 @@ export function OpeningsScreen({
                         const status = lineStatus(progress, line.id);
                         const movesHint = distinguishingMoves[line.id];
                         return (
-                          <li key={line.id} className="p-4">
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="shrink-0 rounded-lg bg-sand px-2 py-1 text-sm font-bold tracking-wide text-ink-soft">
-                                {line.eco}
-                              </span>
-                              <StatusBadge status={status} />
-                            </div>
+                          <li
+                            key={line.id}
+                            className="flex items-stretch gap-2 px-3 py-1"
+                          >
                             <button
                               type="button"
                               onClick={() => onLearn(line.id)}
                               aria-label={lineButtonLabel(line.name, movesHint)}
-                              className="mt-1 flex min-h-11 w-full flex-wrap items-baseline gap-x-2 py-1 text-left text-[15px] font-semibold leading-snug text-ink hover:text-pine"
+                              className="flex min-h-11 min-w-0 flex-1 items-start gap-2 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-paper/60"
                             >
-                              <span>{line.name}</span>
-                              {movesHint && (
-                                <span
-                                  aria-hidden="true"
-                                  className="text-sm font-normal text-ink-soft"
-                                >
-                                  — {movesHint}
+                              <span className="mt-0.5 shrink-0 rounded bg-sand px-1.5 py-0.5 text-sm font-bold leading-tight tracking-wide text-ink-soft">
+                                {line.eco}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="line-clamp-2 text-base font-semibold leading-snug text-ink">
+                                  {line.name}
                                 </span>
-                              )}
+                                <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm leading-snug text-ink-soft">
+                                  <StatusBadge status={status} />
+                                  {movesHint && (
+                                    <span className="min-w-0 truncate">{movesHint}</span>
+                                  )}
+                                </span>
+                              </span>
                             </button>
-                            <div className="mt-3 grid grid-cols-2 gap-2">
-                              <button
-                                type="button"
-                                onClick={() => onLearn(line.id)}
-                                className="min-h-11 rounded-xl border border-paper-deep bg-paper px-3 text-sm font-semibold text-ink transition-colors hover:bg-paper-deep"
-                              >
-                                Learn
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onDrill(line.id)}
-                                className="min-h-11 rounded-xl bg-pine px-3 text-sm font-semibold text-white transition-colors hover:bg-pine-light"
-                              >
-                                Drill
-                              </button>
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => onDrill(line.id)}
+                              className="min-h-11 min-w-11 shrink-0 self-center rounded-xl border border-paper-deep bg-card px-3 text-sm font-semibold text-pine transition-colors hover:bg-paper"
+                            >
+                              Drill
+                            </button>
                           </li>
                         );
                       })}

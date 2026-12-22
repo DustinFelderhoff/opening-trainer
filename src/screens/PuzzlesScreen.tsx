@@ -8,8 +8,11 @@ import {
 } from "../lib/coachPack";
 import { todayISO } from "../lib/srs";
 import {
+  activePuzzleFilterCount,
   loadPuzzlesForFilter,
-  PUZZLE_FOCUS_FILTERS,
+  PUZZLE_FOCUS_CHIPS,
+  puzzleFocusLabel,
+  puzzleRowLabels,
   selectPuzzleOfDayRecord,
   type PuzzleFocusFilter,
 } from "../lib/puzzleContent";
@@ -28,6 +31,7 @@ import { PuzzlePlayer } from "./PuzzlePlayer";
 
 interface PuzzlesScreenProps {
   progress: ProgressData;
+  onOpenSettings?: () => void;
   corePack: DecodedPuzzlePack | null;
   coreError: string | null;
   onRetryCore: () => void;
@@ -72,19 +76,19 @@ interface SetSummary {
   solvedFirstTry: number;
 }
 
-const FOCUS_LABELS: Record<string, string> = {
-  london: "London",
-  "caro-kann": "Caro-Kann",
-  "middlegame-tactics": "Middlegame tactics",
-  "own-game": "My games",
-  crush: "Crush",
-};
+type PuzzleMode = "puzzles" | "crush" | "my-games";
 
-function focusLabel(value: string): string {
-  return FOCUS_LABELS[value] ?? value.replace(/_/g, " ");
-}
+const PUZZLE_MODES: ReadonlyArray<{ id: PuzzleMode; label: string }> = [
+  { id: "puzzles", label: "Puzzles" },
+  { id: "crush", label: "Crush" },
+  { id: "my-games", label: "My games" },
+];
+
+const FIRST_PAGE_ROWS = 10;
+const PAGE_STEP_ROWS = 20;
 
 export function PuzzlesScreen({
+  onOpenSettings,
   progress,
   corePack,
   coreError,
@@ -101,6 +105,8 @@ export function PuzzlesScreen({
   onAutoStartHandled,
 }: PuzzlesScreenProps) {
   const rewards = progress.rewards ?? emptyRewards();
+  const [mode, setMode] = useState<PuzzleMode>("puzzles");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [personalCardId, setPersonalCardId] = useState<string | null>(null);
   const [openingCardId, setOpeningCardId] = useState<string | null>(null);
   const [band, setBand] = useState<BandId>(() =>
@@ -114,7 +120,7 @@ export function PuzzlesScreen({
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
-  const [visibleCount, setVisibleCount] = useState(20);
+  const [visibleCount, setVisibleCount] = useState(FIRST_PAGE_ROWS);
   const [sequence, setSequence] = useState<SequenceState | null>(null);
   const [summary, setSummary] = useState<SetSummary | null>(null);
   const [startingSet, setStartingSet] = useState(false);
@@ -122,9 +128,10 @@ export function PuzzlesScreen({
   const autoStartedRef = useRef(false);
   const plannedBand = plannedPuzzleBand(progress.profile, rewards);
   const plannedFocusValue = plannedFocus(rewards);
+  const plannedStats = puzzleBandStats(rewards, plannedBand);
 
   useEffect(() => {
-    if (crushRequest > 0) setFocus("crush");
+    if (crushRequest > 0) setMode("crush");
   }, [crushRequest]);
 
   useEffect(() => {
@@ -132,7 +139,7 @@ export function PuzzlesScreen({
     let cancelled = false;
     setLoading(true);
     setLoadError(null);
-    setVisibleCount(20);
+    setVisibleCount(FIRST_PAGE_ROWS);
     loadPuzzlesForFilter(corePack, band, focus)
       .then((loaded) => {
         if (cancelled) return;
@@ -188,6 +195,7 @@ export function PuzzlesScreen({
         setSetError("No puzzles are available in this band and focus yet.");
         return;
       }
+      setMode("puzzles");
       setBand(plannedBand);
       setFocus(planned);
       setSequence({ puzzles: picked, index: 0, solvedFirstTry: 0 });
@@ -246,6 +254,8 @@ export function PuzzlesScreen({
     ? openingCards.find((card) => card.id === openingCardId)
     : undefined;
   const today = todayISO();
+  const plannedFocusLabel =
+    plannedFocusValue === "all" ? "All" : puzzleFocusLabel(plannedFocusValue);
 
   if (activePersonal) {
     return (
@@ -308,10 +318,30 @@ export function PuzzlesScreen({
           Puzzles
         </h1>
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Find the best move from each position. Works offline once loaded from the
-          core pack.
+          Find the best move from each position.
         </p>
       </header>
+
+      <section aria-label="Puzzle mode">
+        <div className="grid grid-cols-3 gap-1 rounded-2xl border border-paper-deep bg-card p-1">
+          {PUZZLE_MODES.map((item) => {
+            const selected = mode === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setMode(item.id)}
+                className={`min-h-11 rounded-xl px-2 text-sm font-semibold transition-colors ${
+                  selected ? "bg-sage text-pine" : "text-ink-soft hover:bg-paper"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+      </section>
 
       {summary && (
         <section
@@ -331,28 +361,6 @@ export function PuzzlesScreen({
           {setError}
         </p>
       )}
-
-      <section className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm">
-        <h2 className="font-display text-xl font-semibold text-ink">
-          Today&apos;s puzzle plan
-        </h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Planned band: <strong className="text-ink">{plannedBand}</strong> · focus:{" "}
-          <strong className="text-ink">
-            {plannedFocusValue === "all" ? "All" : focusLabel(plannedFocusValue)}
-          </strong>
-          . Suggested set: up to 5 unattempted puzzles in your planned band, excluding
-          today&apos;s puzzle of the day.
-        </p>
-        <button
-          type="button"
-          disabled={!corePack || startingSet}
-          onClick={() => void startPlannedSet()}
-          className="mt-3 min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white transition-colors hover:bg-pine-light disabled:opacity-50"
-        >
-          {startingSet ? "Loading puzzle set…" : "Start puzzle set"}
-        </button>
-      </section>
 
       {coreError && (
         <section
@@ -376,334 +384,400 @@ export function PuzzlesScreen({
         </p>
       )}
 
-      {corePack && (
+      {mode === "puzzles" && (
         <>
-          {focus !== "crush" && (
-          <section aria-labelledby="band-heading">
+          <section
+            aria-labelledby="today-set-heading"
+            className="rounded-3xl border border-paper-deep bg-card p-4 shadow-sm"
+          >
             <h2
-              id="band-heading"
-              className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft"
+              id="today-set-heading"
+              className="font-display text-xl font-semibold text-ink"
             >
-              Band
+              Today&apos;s set
             </h2>
-            <div className="mt-2 grid grid-cols-2 gap-2 min-[360px]:grid-cols-3">
-              {BAND_IDS.map((id) => {
-                const stats = puzzleBandStats(rewards, id);
-                const selected = band === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setBand(id)}
-                    className={`min-h-14 rounded-2xl border px-2 py-2 text-left text-sm font-semibold leading-tight transition-colors ${
-                      selected
-                        ? "border-pine bg-pine text-white"
-                        : "border-paper-deep bg-card text-ink hover:bg-paper"
-                    }`}
+            <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+              Band <strong className="font-semibold text-ink">{plannedBand}</strong> ·
+              Focus <strong className="font-semibold text-ink">{plannedFocusLabel}</strong>{" "}
+              · {plannedStats.firstTrySolved}/{plannedStats.attempted} first try
+            </p>
+            <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+              Up to 5 unattempted puzzles in your planned band, excluding the puzzle of the
+              day.
+            </p>
+            <button
+              type="button"
+              disabled={!corePack || startingSet}
+              onClick={() => void startPlannedSet()}
+              className="mt-3 min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white transition-colors hover:bg-pine-light disabled:opacity-50"
+            >
+              {startingSet ? "Loading puzzle set…" : "Start puzzle set"}
+            </button>
+          </section>
+
+          {corePack && (
+            <section aria-labelledby="puzzle-list-heading">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <h2
+                    id="puzzle-list-heading"
+                    className="font-display text-xl font-semibold text-ink"
                   >
-                    <span className="block tabular-nums">{id}</span>
-                    <span
-                      className={`mt-0.5 block text-sm font-normal tabular-nums ${
-                        selected ? "text-sage" : "text-ink-soft"
-                      }`}
-                    >
-                      {stats.firstTrySolved}/{stats.attempted} first try
+                    {band} · {puzzleFocusLabel(focus)}
+                  </h2>
+                  {!loading && !loadError && (
+                    <span className="text-sm text-ink-soft">
+                      {puzzles.length} loaded
                     </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-          )}
-
-          <section aria-labelledby="focus-heading">
-            <h2
-              id="focus-heading"
-              className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft"
-            >
-              Focus
-            </h2>
-            <div className="mt-2 flex flex-wrap gap-2">
-              {PUZZLE_FOCUS_FILTERS.map((filter) => {
-                const selected = focus === filter.id;
-                return (
-                  <button
-                    key={filter.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setFocus(filter.id)}
-                    className={`min-h-11 rounded-full border px-3.5 text-sm font-semibold transition-colors ${
-                      selected
-                        ? "border-pine bg-pine text-white"
-                        : "border-paper-deep bg-card text-ink-soft hover:bg-paper"
-                    }`}
-                  >
-                    {filter.label}
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          <section aria-labelledby="puzzle-list-heading">
-            <div className="flex items-center justify-between gap-2">
-              <h2
-                id="puzzle-list-heading"
-                className="font-display text-xl font-semibold text-ink"
-              >
-                {focus === "crush" ? "Crush" : `${band} · ${focusLabel(focus)}`}
-              </h2>
-              {!loading && !loadError && (
-                <span className="text-sm text-ink-soft">
-                  {puzzles.length} loaded
-                </span>
-              )}
-            </div>
-
-            {loading && (
-              <p role="status" className="mt-2 text-sm text-ink-soft">
-                Loading puzzles for this band and focus…
-              </p>
-            )}
-            {loadError && (
-              <div
-                role="alert"
-                className="mt-2 rounded-2xl border border-brick/20 bg-brick-soft p-4 text-sm text-brick"
-              >
-                <p>{loadError}</p>
-                <p className="mt-1 text-ink-soft">
-                  Puzzle of the day still works offline from the core pack, and
-                  other already-cached areas remain available.
-                </p>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setRetryNonce((n) => n + 1)}
-                    className="min-h-11 rounded-xl border border-brick/30 bg-card px-4 text-sm font-semibold text-ink"
-                  >
-                    Retry
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      startPuzzle(selectPuzzleOfDayRecord(corePack, todayISO()), true)
-                    }
-                    className="min-h-11 rounded-xl bg-pine px-4 text-sm font-semibold text-white"
-                  >
-                    Play puzzle of the day
-                  </button>
+                  )}
                 </div>
+                <button
+                  type="button"
+                  aria-expanded={filtersOpen}
+                  aria-controls="puzzle-filters"
+                  onClick={() => setFiltersOpen((open) => !open)}
+                  className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink transition-colors hover:bg-paper"
+                >
+                  Filters ({activePuzzleFilterCount(focus)})
+                </button>
               </div>
-            )}
-            {!loading && !loadError && focus !== "own-game" && focus !== "crush" && puzzles.length === 0 && (
-              <p className="mt-2 rounded-2xl bg-paper p-4 text-sm text-ink-soft">
-                No puzzles are available for this band and focus.
-              </p>
-            )}
 
-            {focus === "crush" && (
-              <div className="mt-3 space-y-4">
-                <p className="rounded-2xl bg-paper p-4 text-sm leading-relaxed text-ink-soft">
-                  Crush opponent mistakes: find the winning reply after a blunder or
-                  mistake in your latest Chess.com games.
+              <div
+                id="puzzle-filters"
+                className={
+                  filtersOpen
+                    ? "mt-3 space-y-4 rounded-2xl border border-paper-deep bg-card p-4"
+                    : undefined
+                }
+              >
+                {filtersOpen && (
+                  <>
+                    <div>
+                      <h3
+                        id="band-heading"
+                        className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft"
+                      >
+                        Band
+                      </h3>
+                      <div className="mt-2 grid grid-cols-2 gap-2 min-[360px]:grid-cols-3">
+                        {BAND_IDS.map((id) => {
+                          const stats = puzzleBandStats(rewards, id);
+                          const selected = band === id;
+                          return (
+                            <button
+                              key={id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setBand(id)}
+                              className={`min-h-14 rounded-2xl border px-2 py-2 text-left text-sm font-semibold leading-tight transition-colors ${
+                                selected
+                                  ? "border-sage-deep bg-sage text-pine"
+                                  : "border-paper-deep bg-card text-ink hover:bg-paper"
+                              }`}
+                            >
+                              <span className="block tabular-nums">{id}</span>
+                              <span className="mt-0.5 block text-sm font-normal tabular-nums text-ink-soft">
+                                {stats.firstTrySolved}/{stats.attempted} first try
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div>
+                      <h3
+                        id="focus-heading"
+                        className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft"
+                      >
+                        Focus
+                      </h3>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {PUZZLE_FOCUS_CHIPS.map((filter) => {
+                          const selected = focus === filter.id;
+                          return (
+                            <button
+                              key={filter.id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => setFocus(filter.id)}
+                              className={`min-h-11 rounded-full border px-3.5 text-sm font-semibold transition-colors ${
+                                selected
+                                  ? "border-sage-deep bg-sage text-pine"
+                                  : "border-paper-deep bg-card text-ink-soft hover:bg-paper"
+                              }`}
+                            >
+                              {filter.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {loading && (
+                <p role="status" className="mt-3 text-sm text-ink-soft">
+                  Loading puzzles for this band and focus…
                 </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  {onAnalyseGames && (
+              )}
+              {loadError && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-2xl border border-brick/20 bg-brick-soft p-4 text-sm text-brick"
+                >
+                  <p>{loadError}</p>
+                  <p className="mt-1 text-ink-soft">
+                    Puzzle of the day still works offline from the core pack, and
+                    other already-cached areas remain available.
+                  </p>
+                  <div className="mt-2 flex flex-wrap gap-2">
                     <button
                       type="button"
-                      disabled={coachRun?.running || !progress.profile?.username}
-                      onClick={onAnalyseGames}
-                      className="min-h-12 rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light disabled:opacity-50"
+                      onClick={() => setRetryNonce((n) => n + 1)}
+                      className="min-h-11 rounded-xl border border-brick/30 bg-card px-4 text-sm font-semibold text-ink"
                     >
-                      {coachRun?.running ? "Analysing latest games…" : "Get latest games"}
+                      Retry
                     </button>
-                  )}
-                  {coachRun?.running && onCancelAnalysis && (
                     <button
                       type="button"
-                      onClick={onCancelAnalysis}
-                      className="min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper"
+                      onClick={() =>
+                        startPuzzle(selectPuzzleOfDayRecord(corePack, todayISO()), true)
+                      }
+                      className="min-h-11 rounded-xl border border-brick/30 bg-card px-4 text-sm font-semibold text-ink"
                     >
-                      Cancel
+                      Play puzzle of the day
                     </button>
-                  )}
+                  </div>
                 </div>
-                {!progress.profile?.username && (
-                  <p className="rounded-2xl bg-paper px-3 py-2 text-sm text-ink-soft">
-                    Save your Chess.com username in Settings first.
-                  </p>
-                )}
-                {coachRun?.running && (
-                  <p role="status" className="text-sm text-ink-soft">
-                    {coachRun.text} ({Math.round(coachRun.percent)}%)
-                  </p>
-                )}
-                {mappedCrush.length === 0 ? (
-                  <p className="rounded-2xl bg-paper p-4 text-sm text-ink-soft">
-                    No crush puzzles yet. Tap Get latest games to analyse your latest
-                    games and find opponent mistakes to punish.
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {mappedCrush.map(({ puzzle, record }) => {
-                      const card = progress.cards[record.id];
-                      const due = !card || card.due <= today;
+              )}
+              {!loading && !loadError && puzzles.length === 0 && (
+                <p className="mt-3 rounded-2xl bg-paper p-4 text-sm text-ink-soft">
+                  No puzzles are available for this band and focus.
+                </p>
+              )}
+
+              {!loadError && puzzles.length > 0 && (
+                <>
+                  <ul className="mt-3 space-y-2">
+                    {puzzles.slice(0, visibleCount).map((puzzle) => {
+                      const labels = puzzleRowLabels(puzzle);
                       return (
-                        <li
-                          key={record.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-paper-deep bg-card p-3 text-sm"
-                        >
-                          <div className="min-w-0">
-                            <p className="font-semibold text-ink">{puzzle.title}</p>
-                            <p className="text-ink-soft">
-                              vs {puzzle.source.opponent} · move{" "}
-                              {puzzle.source.moveNumber} · opponent played{" "}
-                              {puzzle.source.playedSan} ·{" "}
-                              {due ? "Due today" : `Due ${card.due}`}
-                            </p>
-                          </div>
+                        <li key={puzzle.id}>
                           <button
                             type="button"
-                            onClick={() => setPersonalCardId(record.id)}
-                            className="min-h-11 shrink-0 rounded-xl bg-pine px-4 text-sm font-semibold text-white"
+                            onClick={() => startPuzzle(puzzle)}
+                            aria-label={labels.accessible}
+                            className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-paper-deep bg-card px-4 py-2 text-left text-sm transition-colors hover:bg-paper"
                           >
-                            Practise
+                            <span className="min-w-0 flex-1 font-semibold leading-snug text-ink">
+                              {labels.visible}
+                            </span>
+                            <span className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-paper-deep px-4 font-semibold text-ink-soft">
+                              Solve
+                            </span>
                           </button>
                         </li>
                       );
                     })}
                   </ul>
-                )}
-              </div>
-            )}
-
-            {focus === "own-game" && (
-              <div className="mt-3 space-y-4">
-                {mappedPersonal.length === 0 && openingCards.length === 0 && (
-                  <p className="rounded-2xl bg-paper p-4 text-sm text-ink-soft">
-                    Analyse your games or import a coach pack in Settings to see your
-                    own-game puzzles and opening cards here.
-                  </p>
-                )}
-                {mappedPersonal.length > 0 && (
-                  <div>
-                    <h3 className="font-display text-lg font-semibold text-ink">
-                      Personal puzzles
-                    </h3>
-                    <ul className="mt-2 space-y-2">
-                      {mappedPersonal.map(({ puzzle, record }) => {
-                        const card = progress.cards[record.id];
-                        const due = !card || card.due <= today;
-                        return (
-                          <li
-                            key={record.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-paper-deep bg-card p-3 text-sm"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-semibold text-ink">{puzzle.title}</p>
-                              <p className="text-ink-soft">
-                                vs {puzzle.source.opponent} · move{" "}
-                                {puzzle.source.moveNumber} ·{" "}
-                                {due ? "Due today" : `Due ${card.due}`}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setPersonalCardId(record.id)}
-                              className="min-h-11 shrink-0 rounded-xl bg-pine px-4 text-sm font-semibold text-white"
-                            >
-                              Start
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                )}
-                {openingCards.length > 0 && (
-                  <div>
-                    <h3 className="font-display text-lg font-semibold text-ink">
-                      Opening cards
-                    </h3>
-                    <ul className="mt-2 space-y-2">
-                      {openingCards.map((cardDef) => {
-                        const card = progress.cards[cardDef.id];
-                        const due = !card || card.due <= today;
-                        return (
-                          <li
-                            key={cardDef.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-paper-deep bg-card p-3 text-sm"
-                          >
-                            <div className="min-w-0">
-                              <p className="font-semibold text-ink">{cardDef.title}</p>
-                              <p className="text-ink-soft">
-                                {due ? "Due today" : `Due ${card.due}`} ·{" "}
-                                {cardDef.sourceCount}{" "}
-                                {cardDef.sourceCount === 1 ? "game" : "games"}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setOpeningCardId(cardDef.id)}
-                              className="min-h-11 shrink-0 rounded-xl bg-pine px-4 text-sm font-semibold text-white"
-                            >
-                              Start
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {puzzles.length > 0 && (
-              <>
-                <ul className="mt-3 space-y-2">
-                  {puzzles.slice(0, visibleCount).map((puzzle) => (
-                    <li
-                      key={puzzle.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-paper-deep bg-card p-3"
+                  {puzzles.length > visibleCount && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleCount((n) => n + PAGE_STEP_ROWS)}
+                      className="mt-3 min-h-11 w-full rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink"
                     >
-                      <div className="min-w-0 text-sm">
-                        <p className="font-semibold text-ink">
-                          Rating {puzzle.rating} · {puzzle.band}
-                        </p>
-                        <p className="mt-0.5 text-ink-soft">
-                          {focusLabel(puzzle.focus)}
-                          {puzzle.themes.length > 0
-                            ? ` · ${puzzle.themes.join(", ")}`
-                            : ""}
-                        </p>
-                      </div>
+                      Show more puzzles
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
+          )}
+        </>
+      )}
+
+      {mode === "crush" && (
+        <section aria-labelledby="crush-heading" className="space-y-4">
+          <h2
+            id="crush-heading"
+            className="font-display text-xl font-semibold text-ink"
+          >
+            Crush
+          </h2>
+          <p className="rounded-2xl bg-paper p-4 text-sm leading-relaxed text-ink-soft">
+            Crush opponent mistakes: find the winning reply after a blunder or mistake in
+            your latest Chess.com games.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            {onAnalyseGames && (
+              <button
+                type="button"
+                disabled={coachRun?.running || !progress.profile?.username}
+                onClick={onAnalyseGames}
+                className="min-h-12 rounded-2xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light disabled:opacity-50"
+              >
+                {coachRun?.running ? "Analysing latest games…" : "Get latest games"}
+              </button>
+            )}
+            {coachRun?.running && onCancelAnalysis && (
+              <button
+                type="button"
+                onClick={onCancelAnalysis}
+                className="min-h-12 rounded-2xl border border-paper-deep bg-card px-4 text-sm font-semibold text-ink hover:bg-paper"
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+          {!progress.profile?.username && (
+            <p className="rounded-2xl bg-paper px-3 py-2 text-sm text-ink-soft">
+              Save your Chess.com username in Settings first.{" "}
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="min-h-11 rounded-lg px-1 font-semibold text-pine underline decoration-sage-deep underline-offset-2"
+                >
+                  Open Settings
+                </button>
+              )}
+            </p>
+          )}
+          {coachRun?.running && (
+            <p role="status" className="text-sm text-ink-soft">
+              {coachRun.text} ({Math.round(coachRun.percent)}%)
+            </p>
+          )}
+          {mappedCrush.length === 0 ? (
+            <p className="rounded-2xl bg-paper p-4 text-sm text-ink-soft">
+              No crush puzzles yet. Tap Get latest games to analyse your latest games and
+              find opponent mistakes to punish.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {mappedCrush.map(({ puzzle, record }) => {
+                const card = progress.cards[record.id];
+                const due = !card || card.due <= today;
+                return (
+                  <li key={record.id}>
+                    <button
+                      type="button"
+                      onClick={() => setPersonalCardId(record.id)}
+                      aria-label={`Practise ${puzzle.title}`}
+                      className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-paper-deep bg-card px-4 py-2 text-left text-sm transition-colors hover:bg-paper"
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-semibold text-ink">
+                          {puzzle.title}
+                        </span>
+                        <span className="block text-ink-soft">
+                          vs {puzzle.source.opponent} · move {puzzle.source.moveNumber} ·
+                          opponent played {puzzle.source.playedSan} ·{" "}
+                          {due ? "Due today" : `Due ${card.due}`}
+                        </span>
+                      </span>
+                      <span className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-paper-deep px-4 font-semibold text-ink-soft">
+                        Practise
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {mode === "my-games" && (
+        <section aria-labelledby="my-games-heading" className="space-y-4">
+          <h2
+            id="my-games-heading"
+            className="font-display text-xl font-semibold text-ink"
+          >
+            My games
+          </h2>
+          {mappedPersonal.length === 0 && openingCards.length === 0 && (
+            <p className="rounded-2xl bg-paper p-4 text-sm text-ink-soft">
+              Analyse your games or import a coach pack in Settings to see your own-game
+              puzzles and opening cards here.
+            </p>
+          )}
+          {mappedPersonal.length > 0 && (
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
+                Personal puzzles
+              </h3>
+              <ul className="mt-2 space-y-2">
+                {mappedPersonal.map(({ puzzle, record }) => {
+                  const card = progress.cards[record.id];
+                  const due = !card || card.due <= today;
+                  return (
+                    <li key={record.id}>
                       <button
                         type="button"
-                        onClick={() => startPuzzle(puzzle)}
-                        className="min-h-11 shrink-0 rounded-xl bg-pine px-4 text-sm font-semibold text-white hover:bg-pine-light"
+                        onClick={() => setPersonalCardId(record.id)}
+                        aria-label={`Start ${puzzle.title}`}
+                        className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-paper-deep bg-card px-4 py-2 text-left text-sm transition-colors hover:bg-paper"
                       >
-                        Start
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold text-ink">
+                            {puzzle.title}
+                          </span>
+                          <span className="block text-ink-soft">
+                            vs {puzzle.source.opponent} · move {puzzle.source.moveNumber} ·{" "}
+                            {due ? "Due today" : `Due ${card.due}`}
+                          </span>
+                        </span>
+                        <span className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-paper-deep px-4 font-semibold text-ink-soft">
+                          Start
+                        </span>
                       </button>
                     </li>
-                  ))}
-                </ul>
-                {puzzles.length > visibleCount && (
-                  <button
-                    type="button"
-                    onClick={() => setVisibleCount((n) => n + 20)}
-                    className="mt-3 min-h-11 w-full rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink"
-                  >
-                    Show more puzzles
-                  </button>
-                )}
-              </>
-            )}
-          </section>
-        </>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          {openingCards.length > 0 && (
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
+                Opening cards
+              </h3>
+              <ul className="mt-2 space-y-2">
+                {openingCards.map((cardDef) => {
+                  const card = progress.cards[cardDef.id];
+                  const due = !card || card.due <= today;
+                  return (
+                    <li key={cardDef.id}>
+                      <button
+                        type="button"
+                        onClick={() => setOpeningCardId(cardDef.id)}
+                        aria-label={`Start ${cardDef.title}`}
+                        className="flex min-h-14 w-full items-center justify-between gap-3 rounded-2xl border border-paper-deep bg-card px-4 py-2 text-left text-sm transition-colors hover:bg-paper"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="block font-semibold text-ink">
+                            {cardDef.title}
+                          </span>
+                          <span className="block text-ink-soft">
+                            {due ? "Due today" : `Due ${card.due}`} ·{" "}
+                            {cardDef.sourceCount}{" "}
+                            {cardDef.sourceCount === 1 ? "game" : "games"}
+                          </span>
+                        </span>
+                        <span className="inline-flex min-h-11 shrink-0 items-center rounded-xl border border-paper-deep px-4 font-semibold text-ink-soft">
+                          Start
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </section>
       )}
     </div>
   );
 }
-
-

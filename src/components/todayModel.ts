@@ -1,0 +1,108 @@
+// Pure view-model helpers for the Today tab. Kept separate from the React
+// components so the layout decisions can be unit tested.
+
+export interface GamesSummaryInput {
+  gameCount: number;
+  reviewCount: number;
+  running: boolean;
+  percent: number;
+  hasUsername: boolean;
+}
+
+/** One-line summary shown on the collapsed "Your Chess.com games" row. */
+export function gamesSummaryLine({
+  gameCount,
+  reviewCount,
+  running,
+  percent,
+  hasUsername,
+}: GamesSummaryInput): string {
+  if (running) {
+    return `Analysing… ${Math.round(percent)}%`;
+  }
+  if (gameCount > 0) {
+    return `${gameCount} analysed · ${reviewCount} ${
+      reviewCount === 1 ? "review" : "reviews"
+    }`;
+  }
+  return hasUsername ? "No games evaluated yet" : "No username saved yet";
+}
+
+export type PrimaryAction =
+  | { kind: "review"; label: "Start review" }
+  | { kind: "focus"; label: "Start focus flow" | "Continue learning" }
+  | { kind: "none"; label: "" };
+
+/**
+ * The single filled primary action for the Today hero: the review queue wins
+ * when it has lines, otherwise the guided Focus flow takes over.
+ */
+export function pickPrimaryAction(input: {
+  queueLength: number;
+  hasFocusFlow: boolean;
+  hasFocusSummary: boolean;
+}): PrimaryAction {
+  if (input.queueLength > 0) {
+    return { kind: "review", label: "Start review" };
+  }
+  if (input.hasFocusFlow) {
+    return {
+      kind: "focus",
+      label: input.hasFocusSummary ? "Continue learning" : "Start focus flow",
+    };
+  }
+  return { kind: "none", label: "" };
+}
+
+/** Status line at the top of the "Up next" hero. */
+export function upNextStatusLine(input: {
+  queueLength: number;
+  dueCount: number;
+  newPlanned: number;
+  remainingNew: number;
+  newLinesPerDay: number;
+}): string {
+  const { queueLength, dueCount, newPlanned, remainingNew, newLinesPerDay } =
+    input;
+  if (queueLength <= 0) {
+    return "Nothing scheduled right now";
+  }
+  const lines = `${queueLength} ${queueLength === 1 ? "line" : "lines"} ready`;
+  const split = `${dueCount} due + ${newPlanned} new`;
+  const slots =
+    remainingNew <= 0
+      ? "daily new-line limit reached"
+      : `${remainingNew}/${newLinesPerDay} new slots left`;
+  return `${lines} · ${split} · ${slots}`;
+}
+
+/** Summary line on the collapsed "From your games" row. */
+export function fromGamesSummary(
+  duePersonal: number,
+  dueCards: number,
+): string {
+  return `${duePersonal} personal ${
+    duePersonal === 1 ? "puzzle" : "puzzles"
+  } due · ${dueCards} opening ${dueCards === 1 ? "card" : "cards"} due`;
+}
+
+/** Expectation-setting summary on the collapsed "More for today" row. */
+export function moreSummary(input: {
+  hasPlan: boolean;
+  checkpointCount: number;
+  hasMyPlan: boolean;
+  hasPlanNotes: boolean;
+}): string {
+  const parts: string[] = [];
+  if (input.hasPlan) {
+    parts.push(`Checkpoints (${input.checkpointCount})`);
+  }
+  if (input.hasMyPlan) {
+    parts.push("My plan");
+  }
+  if (input.hasPlanNotes) {
+    parts.push("Plan notes");
+  }
+  parts.push("Repertoire");
+  return parts.join(" · ");
+}
