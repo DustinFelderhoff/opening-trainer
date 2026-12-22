@@ -130,11 +130,13 @@ export function PlanScreen({ pack, onExit }: PlanScreenProps) {
 
   return (
     <div className="space-y-5">
-      <ScreenHeader back={{ label: "Back", onClick: onExit }} eyebrow="Coach" title="My plan" />
-      <p className="mt-2 rounded-2xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
+      <div>
+        <ScreenHeader back={{ label: "Back", onClick: onExit }} eyebrow="Coach" title="My plan" />
+        <p className="mt-2 rounded-2xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
         These counts describe only these {gamesAnalysed} analysed games — not your
         overall play.
-      </p>
+        </p>
+      </div>
 
       <section
         aria-labelledby="plan-summary-heading"

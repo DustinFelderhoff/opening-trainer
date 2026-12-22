@@ -5,7 +5,7 @@ import {
   type BoardArrow,
   type BoardMarker,
 } from "../components/ChessBoard";
-import { PlayerHeader } from "../components/ui";
+import { Eyebrow, PlayerHeader } from "../components/ui";
 import type { PuzzleRecord } from "../lib/codec";
 import type { CoachPuzzle } from "../lib/coachPack";
 import {
@@ -248,21 +248,25 @@ export function PuzzlePlayer({
         hideTitle
         back={{ label: exitLabel, onClick: onExit }}
         right={
-          <div className="flex shrink-0 items-center gap-2 text-body text-ink-soft">
-            {sessionInfo && (
-              <span className="rounded-full bg-sand px-2.5 py-1 text-sm font-semibold tabular-nums text-ink-soft">
-                {sessionInfo.index + 1}/{sessionInfo.total}
-              </span>
-            )}
-            {typeof puzzle.rating === "number" && (
-              <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
-                {puzzle.rating}
-              </span>
-            )}
-            <span>{sideName} to move</span>
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            <Eyebrow tone="accent" className="min-w-0 truncate">
+              {isPotd ? "Puzzle of the day" : isCrush ? "Crush" : "Puzzle"}
+            </Eyebrow>
+            <div className="ml-auto flex shrink-0 items-center gap-2 text-body text-ink-soft">
+              {sessionInfo && (
+                <span className="rounded-full bg-sand px-2.5 py-1 text-sm font-semibold tabular-nums text-ink-soft">
+                  {sessionInfo.index + 1}/{sessionInfo.total}
+                </span>
+              )}
+              {typeof puzzle.rating === "number" && (
+                <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
+                  {puzzle.rating}
+                </span>
+              )}
+              <span>{sideName} to move</span>
+            </div>
           </div>
         }
-        eyebrow={isPotd ? "Puzzle of the day" : isCrush ? "Crush" : "Puzzle"}
         title={
           isPotd ? "Daily tactic" : isCrush ? "Punish the mistake" : "Find the best move"
         }
