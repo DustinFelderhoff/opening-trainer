@@ -330,14 +330,20 @@ export interface PuzzlePanelState {
   showHint: boolean;
 }
 
-/** Visible panel state; the local `showFailure` flag clears the failed UI on Retry
- * while the grading `failed` flag stays set (so first-try grading is unaffected). */
+/** Visible non-terminal panel state; the local `showFailure` flag clears the failed UI
+ * on Retry while the grading `failed` flag stays set (so first-try grading is unaffected).
+ * Terminal (result) states report no retry/hint actions. */
 export function puzzlePanelState(input: {
   showFailure: boolean;
   terminal: boolean;
 }): PuzzlePanelState {
-  const activeFailed = input.showFailure && !input.terminal;
-  return { activeFailed, showRetry: activeFailed, showHint: !activeFailed };
+  return input.terminal
+    ? { activeFailed: false, showRetry: false, showHint: false }
+    : {
+        activeFailed: input.showFailure,
+        showRetry: input.showFailure,
+        showHint: !input.showFailure,
+      };
 }
 
 export function failureAttempts(state: PuzzlePlayerState, reveal: boolean): number {

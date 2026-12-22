@@ -804,9 +804,65 @@ describe("puzzleBandStats POTD exclusion", () => {
       firstTrySolved: 2,
     });
     expect(
-      puzzleBandStats(rewards, "800-999", { excludeSources: ["potd"] }),
+      puzzleBandStats(rewards, "800-999", { excludePotdId: "potd-1" }),
     ).toEqual({ attempted: 1, firstTrySolved: 1 });
-    expect(puzzleBandStats(rewards, "1000-1199", { excludeSources: ["potd"] }))
-      .toEqual({ attempted: 0, firstTrySolved: 0 });
+    expect(
+      puzzleBandStats(rewards, "1000-1199", { excludePotdId: "potd-1" }),
+    ).toEqual({ attempted: 0, firstTrySolved: 0 });
+  });
+
+  it("only excludes today's POTD id, not puzzles that were POTD on earlier days", () => {
+    const rewards = {
+      ...emptyRewards(),
+      puzzleLog: {
+        "old-potd": {
+          date: "2026-12-18",
+          source: "lichess-puzzle-db" as const,
+          rating: 900,
+          band: "800-999" as const,
+          focus: "london" as const,
+          solved: true,
+          firstTrySolved: true,
+          attempts: 1,
+          xpAwarded: 6,
+        },
+        "today-potd": {
+          date: "2026-12-19",
+          source: "lichess-puzzle-db" as const,
+          rating: 900,
+          band: "800-999" as const,
+          focus: "london" as const,
+          solved: true,
+          firstTrySolved: true,
+          attempts: 1,
+          xpAwarded: 6,
+        },
+      },
+      potdLog: {
+        "2026-12-18": {
+          puzzleId: "old-potd",
+          source: "lichess-puzzle-db" as const,
+          sourceId: "old-potd",
+          band: "800-999" as const,
+          solved: true,
+          firstTrySolved: true,
+          attempts: 1,
+          xpAwarded: 6,
+        },
+        "2026-12-19": {
+          puzzleId: "today-potd",
+          source: "lichess-puzzle-db" as const,
+          sourceId: "today-potd",
+          band: "800-999" as const,
+          solved: true,
+          firstTrySolved: true,
+          attempts: 1,
+          xpAwarded: 6,
+        },
+      },
+    };
+    expect(
+      puzzleBandStats(rewards, "800-999", { excludePotdId: "today-potd" }),
+    ).toEqual({ attempted: 1, firstTrySolved: 1 });
   });
 });

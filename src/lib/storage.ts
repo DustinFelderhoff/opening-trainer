@@ -255,7 +255,10 @@ export async function loadProgress(): Promise<ProgressData> {
 }
 
 /** Replaces the persisted snapshot in IndexedDB with `data`. */
-export async function saveProgress(data: ProgressData): Promise<void> {
+export async function saveProgress(
+  data: ProgressData,
+  extraMeta?: Record<string, unknown>,
+): Promise<void> {
   const db = await getDB();
   const existingAttempt = await db.get("meta", "attemptLog");
   const existingMistake = await db.get("meta", "mistakeLog");
@@ -295,6 +298,9 @@ export async function saveProgress(data: ProgressData): Promise<void> {
       value: existingMistake?.value ?? encodeMistakeRolling([]),
     }),
   );
+  for (const [key, value] of Object.entries(extraMeta ?? {})) {
+    requests.push(metaStore.put({ key, value }));
+  }
   await Promise.all(requests);
   await tx.done;
 }

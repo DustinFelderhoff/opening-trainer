@@ -39,6 +39,17 @@ export function cancelledMessage(): string {
   return "Analysis cancelled. Nothing was changed.";
 }
 
+export type CoachOutcome = "cancelled" | "success" | "error";
+
+/** Alert tone for a finished coach run; cancel is neutral info, never danger. */
+export function coachOutcomeTone(
+  outcome: CoachOutcome | null | undefined,
+  error?: string | null,
+): "info" | "success" | "danger" {
+  if (error || outcome === "error") return "danger";
+  return outcome === "cancelled" ? "info" : "success";
+}
+
 /** Maps a fetch failure code to the user-facing message; offline only when truly offline. */
 export function fetchErrorOutcome(
   code: string,

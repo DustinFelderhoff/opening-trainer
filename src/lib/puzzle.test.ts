@@ -146,11 +146,16 @@ describe("puzzlePanelState Retry recovery", () => {
     expect(afterRetry.message).toBe("Your turn — play the best move.");
   });
 
-  it("never shows the failed panel once terminal", () => {
+  it("reports no panel actions once terminal", () => {
     expect(puzzlePanelState({ showFailure: true, terminal: true })).toEqual({
       activeFailed: false,
       showRetry: false,
-      showHint: true,
+      showHint: false,
+    });
+    expect(puzzlePanelState({ showFailure: false, terminal: true })).toEqual({
+      activeFailed: false,
+      showRetry: false,
+      showHint: false,
     });
   });
 });

@@ -132,6 +132,10 @@ export function PuzzlesScreen({
   const autoStartedRef = useRef(false);
   const plannedBand = plannedPuzzleBand(progress.profile, rewards);
   const plannedFocusValue = plannedFocus(rewards);
+  const today = todayISO();
+  const todayPotdId = corePack
+    ? selectPuzzleOfDayRecord(corePack, today).id
+    : null;
   const todayTarget = todaySetTarget({
     band,
     focus,
@@ -139,7 +143,7 @@ export function PuzzlesScreen({
     plannedFocus: plannedFocusValue,
   });
   const targetStats = puzzleBandStats(rewards, todayTarget.band, {
-    excludeSources: ["potd"],
+    excludePotdId: todayPotdId,
   });
 
   useEffect(() => {
@@ -197,7 +201,7 @@ export function PuzzlesScreen({
     setSummary(null);
     try {
       const loaded = await loadPuzzlesForFilter(corePack, targetBand, targetFocus);
-      const potd = selectPuzzleOfDayRecord(corePack, todayISO());
+      const potd = selectPuzzleOfDayRecord(corePack, today);
       const pickFocus =
         targetFocus === "london" ||
         targetFocus === "caro-kann" ||
@@ -288,10 +292,18 @@ export function PuzzlesScreen({
         ? {
             ...current,
             solvedFirstTry: current.solvedFirstTry + (firstTry ? 1 : 0),
-            attempted: current.attempted + 1,
           }
         : current,
     );
+  };
+  const recordSequenceAttempt: typeof onPuzzleAttempt = (...args) => {
+    const reward = onPuzzleAttempt(...args);
+    setSequence((current) =>
+      current
+        ? { ...current, attempted: Math.max(current.attempted, current.index + 1) }
+        : current,
+    );
+    return reward;
   };
 
   const mappedPersonal = coachPack ? mapCoachPackPuzzles(coachPack) : [];
@@ -306,7 +318,6 @@ export function PuzzlesScreen({
   const activeOpeningCard = openingCardId
     ? openingCards.find((card) => card.id === openingCardId)
     : undefined;
-  const today = todayISO();
 
   if (activePersonal) {
     return (
@@ -349,7 +360,7 @@ export function PuzzlesScreen({
         puzzle={current}
         isPotd={sequence.isPotd}
         potdDate={sequence.potdDate}
-        onRecordAttempt={onPuzzleAttempt}
+        onRecordAttempt={recordSequenceAttempt}
         onExit={endSequence}
         exitLabel={sequence.puzzles.length > 1 ? "End set" : "Back to puzzles"}
         onSolved={handleSolved}

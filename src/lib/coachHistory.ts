@@ -1,7 +1,8 @@
 import { encodeCompactJson, decodeCompactJson } from "./codec";
 import type { CoachPack } from "./coachPack";
 import { decodeCoachPackBytes, validateCoachPack } from "./coachPackValidation";
-import { getMetaValue, setMetaValue } from "./storage";
+import { getMetaValue, saveProgress, setMetaValue } from "./storage";
+import type { ProgressData } from "./types";
 
 export { decodeCoachPackBytes };
 
@@ -33,6 +34,14 @@ export async function loadStoredCoachPack(): Promise<CoachPack | null> {
 /** Stores the pack atomically as compact LCJ1 bytes; never touches progress. */
 export async function saveStoredCoachPack(pack: CoachPack): Promise<void> {
   await setMetaValue(PACK_KEY, encodeCompactJson(pack));
+}
+
+/** Stores the pack and progress in one transaction (pack import). */
+export async function saveCoachPackWithProgress(
+  pack: CoachPack,
+  progress: ProgressData,
+): Promise<void> {
+  await saveProgress(progress, { [PACK_KEY]: encodeCompactJson(pack) });
 }
 
 export interface CoachHistoryEntry {

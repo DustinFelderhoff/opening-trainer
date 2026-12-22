@@ -18,7 +18,9 @@ import {
   cancelledMessage,
   CoachCancelledError,
   CoachRunError,
+  coachOutcomeTone,
   workerFailedMessage,
+  type CoachOutcome,
 } from "./lib/coachErrors";
 import { CHECKPOINTS } from "./lib/checkpoints";
 import {
@@ -73,7 +75,6 @@ import type { Color, ProgressData } from "./lib/types";
 import { DrillScreen, type GradeOutcome } from "./screens/DrillScreen";
 import { OpeningsScreen } from "./screens/OpeningsScreen";
 import { PuzzlesScreen, type PuzzleMode } from "./screens/PuzzlesScreen";
-import { SettingsScreen } from "./screens/SettingsScreen";
 import {
   initialTodayUi,
   TodayScreen,
@@ -100,6 +101,11 @@ const loadCrushScreen = () =>
     default: module.CrushScreen,
   }));
 
+const loadSettingsScreen = () =>
+  import("./screens/SettingsScreen").then((module) => ({
+    default: module.SettingsScreen,
+  }));
+
 const GAMES_PER_COLOR = 50;
 
 type View =
@@ -123,6 +129,7 @@ export interface CoachRunView {
   percent: number;
   result: string | null;
   error: string | null;
+  kind: CoachOutcome | null;
 }
 
 interface ReviewSession {
@@ -204,6 +211,7 @@ export default function App() {
     percent: 0,
     result: null,
     error: null,
+    kind: null,
   });
   const coachAbortRef = useRef<AbortController | null>(null);
 
@@ -812,19 +820,27 @@ export default function App() {
     setView({ kind: "learn", lineId, returnTo });
   };
 
+  const finishCoachRun = (
+    kind: CoachOutcome | null,
+    result: string | null = null,
+    error: string | null = null,
+  ) =>
+    setCoachRun({
+      running: false,
+      text: result ?? "",
+      percent: result ? 100 : 0,
+      result,
+      error,
+      kind,
+    });
+
   const handleAnalyseGames = async () => {
     if (coachAbortRef.current) return;
     const current = progressRef.current;
     const username =
       current?.profile?.username ?? normalizeChesscomUsername(coachPack?.username);
     if (!username) {
-      setCoachRun({
-        running: false,
-        text: "",
-        percent: 0,
-        result: null,
-        error: "Enter a Chess.com username in Settings first.",
-      });
+      finishCoachRun("error", null, "Enter a Chess.com username in Settings first.");
       return;
     }
     const controller = new AbortController();
@@ -835,6 +851,7 @@ export default function App() {
       percent: 0,
       result: null,
       error: null,
+      kind: null,
     });
     try {
       const { runCoachAnalysis } = await import("./lib/coachRun");
@@ -881,38 +898,14 @@ export default function App() {
       setCoachPack(pack);
       const crushCount = pack.crushPuzzles?.length ?? 0;
       const message = `Analysed ${pack.source.gamesAnalysed} games: ${pack.puzzles.length} puzzles, ${crushCount} crush puzzles, ${pack.openingCards.length} opening cards.`;
-      setCoachRun({
-        running: false,
-        text: message,
-        percent: 100,
-        result: message,
-        error: null,
-      });
+      finishCoachRun("success", message);
     } catch (error: unknown) {
       if (error instanceof CoachCancelledError || controller.signal.aborted) {
-        setCoachRun({
-          running: false,
-          text: "",
-          percent: 0,
-          result: cancelledMessage(),
-          error: null,
-        });
+        finishCoachRun("cancelled", cancelledMessage());
       } else if (error instanceof CoachRunError) {
-        setCoachRun({
-          running: false,
-          text: "",
-          percent: 0,
-          result: null,
-          error: error.message,
-        });
+        finishCoachRun("error", null, error.message);
       } else {
-        setCoachRun({
-          running: false,
-          text: "",
-          percent: 0,
-          result: null,
-          error: workerFailedMessage(),
-        });
+        finishCoachRun("error", null, workerFailedMessage());
       }
     } finally {
       if (coachAbortRef.current === controller) {
@@ -926,25 +919,19 @@ export default function App() {
   };
 
   const handleCoachPackImported = async (pack: CoachPack) => {
-    const { saveStoredCoachPack } = await import("./lib/coachHistory");
-    await saveStoredCoachPack(pack);
-    setCoachPack(pack);
     const current = progressRef.current;
-    if (current) {
-      const profile = current.profile ?? emptyProfile();
-      const merged = mergeImportedUsername(profile, pack);
-      if (merged !== profile) {
-        const next: ProgressData = { ...current, profile: merged };
-        await saveProgress(next);
-        progressRef.current = next;
-        setProgress(next);
-      }
+    if (!current) return;
+    const profile = current.profile ?? emptyProfile();
+    const merged = mergeImportedUsername(profile, pack);
+    const next = merged === profile ? current : { ...current, profile: merged };
+    const { saveCoachPackWithProgress } = await import("./lib/coachHistory");
+    await saveCoachPackWithProgress(pack, next);
+    setCoachPack(pack);
+    if (next !== current) {
+      progressRef.current = next;
+      setProgress(next);
     }
-    setCoachRun((previous) => ({
-      ...previous,
-      result: null,
-      error: null,
-    }));
+    finishCoachRun(null);
   };
 
   const handleSaveUsername = async (username: string | null) => {
@@ -970,7 +957,7 @@ export default function App() {
     setProgress(fresh);
     setCoachPack(null);
     setFocusFlowState(emptyFocusFlowState());
-    setCoachRun({ running: false, text: "", percent: 0, result: null, error: null });
+    finishCoachRun(null);
     resetPlayState();
     setStorageError(null);
     setNotice({ tone: "success", text: PROGRESS_RESET_SUMMARY });
@@ -978,11 +965,10 @@ export default function App() {
   };
 
   const handleSetFinished = (summary: LastSetSummary) => {
+    if (setOrigin !== "today") return;
     setLastSet(summary);
-    if (setOrigin === "today") {
-      setSetOrigin("puzzles");
-      setView({ kind: "tabs", tab: "today" });
-    }
+    setSetOrigin("puzzles");
+    setView({ kind: "tabs", tab: "today" });
   };
 
   const now = todayISO();
@@ -1175,30 +1161,41 @@ export default function App() {
       );
     } else {
       content = (
-        <SettingsScreen
-          progress={progress}
-          coachPack={coachPack}
-          coachRun={coachRun}
-          onAnalyseGames={() => {
-            void handleAnalyseGames();
-          }}
-          onCancelAnalysis={handleCancelAnalysis}
-          onImportCoachPack={handleCoachPackImported}
-          onDecodeCoachPackFile={async (bytes) => {
-            const { decodeCoachPackBytes } = await import("./lib/coachHistory");
-            const decoded = decodeCoachPackBytes(bytes);
-            return decoded.ok
-              ? { ok: true, pack: decoded.pack }
-              : { ok: false, message: decoded.message };
-          }}
-          onReplaceProgress={handleReplaceProgress}
-          onResetProgress={handleResetProgress}
-          onSaveUsername={handleSaveUsername}
-          onOpenToday={() => setView({ kind: "tabs", tab: "today" })}
-          onOpenCrush={() => {
-            previousTabRef.current = "settings";
-            setView({ kind: "tabs", tab: "crush" });
-          }}
+        <LazyScreen
+          load={loadSettingsScreen}
+          fallback={
+            <p role="status" className="text-sm text-ink-soft">
+              Loading Settings…
+            </p>
+          }
+          onBack={() => setView({ kind: "tabs", tab: "today" })}
+          render={(Screen) => (
+            <Screen
+              progress={progress}
+              coachPack={coachPack}
+              coachRun={coachRun}
+              onAnalyseGames={() => {
+                void handleAnalyseGames();
+              }}
+              onCancelAnalysis={handleCancelAnalysis}
+              onImportCoachPack={handleCoachPackImported}
+              onDecodeCoachPackFile={async (bytes) => {
+                const { decodeCoachPackBytes } = await import("./lib/coachHistory");
+                const decoded = decodeCoachPackBytes(bytes);
+                return decoded.ok
+                  ? { ok: true, pack: decoded.pack }
+                  : { ok: false, message: decoded.message };
+              }}
+              onReplaceProgress={handleReplaceProgress}
+              onResetProgress={handleResetProgress}
+              onSaveUsername={handleSaveUsername}
+              onOpenToday={() => setView({ kind: "tabs", tab: "today" })}
+              onOpenCrush={() => {
+                previousTabRef.current = "settings";
+                setView({ kind: "tabs", tab: "crush" });
+              }}
+            />
+          )}
         />
       );
     }
@@ -1358,13 +1355,7 @@ export default function App() {
         {!(view.kind === "tabs" && view.tab === "settings") &&
           (coachRun.error || coachRun.result) && (
             <Alert
-              tone={
-                coachRun.error
-                  ? "danger"
-                  : coachRun.result === cancelledMessage()
-                    ? "info"
-                    : "success"
-              }
+              tone={coachOutcomeTone(coachRun.kind, coachRun.error)}
               className="mb-4"
             >
               {coachRun.error ?? coachRun.result}

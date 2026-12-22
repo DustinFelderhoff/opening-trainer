@@ -224,14 +224,20 @@ describe("session and set summaries", () => {
   });
 
   it("formats from-your-games session done lines", () => {
-    expect(sessionDoneLine("puzzle", 2, 2, 26)).toBe(
+    expect(sessionDoneLine("puzzle", 2, 2, 26, true)).toBe(
       "2 of 2 due personal puzzles solved · +26 XP",
     );
-    expect(sessionDoneLine("card", 1, 1, 15)).toBe(
+    expect(sessionDoneLine("card", 1, 1, 15, true)).toBe(
       "1 of 1 due opening cards done · +15 XP",
     );
-    expect(sessionDoneLine("card", 1, 1, 0)).toBe(
-      "1 of 1 due opening cards done · +0 XP",
+    expect(sessionDoneLine("card", 1, 1, 0, true)).toBe(
+      "1 of 1 due opening cards done",
+    );
+    expect(sessionDoneLine("puzzle", 2, 2, 26, false)).toBe(
+      "2 of 2 due personal puzzles attempted · +26 XP",
+    );
+    expect(sessionDoneLine("card", 1, 1, 0, false)).toBe(
+      "1 of 1 due opening cards attempted",
     );
   });
 

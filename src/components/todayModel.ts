@@ -83,10 +83,13 @@ export function sessionDoneLine(
   done: number,
   total: number,
   xp: number,
+  completed: boolean,
 ): string {
-  return `${done} of ${total} ${
-    kind === "puzzle" ? "due personal puzzles solved" : "due opening cards done"
-  } · +${xp} XP`;
+  const what = `due ${kind === "puzzle" ? "personal puzzles" : "opening cards"} ${
+    completed ? (kind === "puzzle" ? "solved" : "done") : "attempted"
+  }`;
+  const xpSuffix = xp > 0 ? ` · +${xp} XP` : "";
+  return `${done} of ${total} ${what}${xpSuffix}`;
 }
 
 export type PrimaryAction =

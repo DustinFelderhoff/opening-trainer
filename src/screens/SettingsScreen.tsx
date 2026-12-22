@@ -12,7 +12,7 @@ import {
 } from "../lib/coachPack";
 import { ensurePersisted, type PersistenceInfo } from "../lib/persist";
 import { normalizeChesscomUsername } from "../lib/profile";
-import { cancelledMessage } from "../lib/coachErrors";
+import { coachOutcomeTone, type CoachOutcome } from "../lib/coachErrors";
 import { plural } from "../lib/progress";
 import {
   BADGE_DEFINITIONS,
@@ -37,6 +37,7 @@ export interface CoachRunViewLike {
   percent: number;
   result: string | null;
   error: string | null;
+  kind?: CoachOutcome | null;
 }
 
 interface SettingsScreenProps {
@@ -509,13 +510,7 @@ export function SettingsScreen({
 
         {!coachRun.running && (coachRun.error || coachRun.result) && (
           <Alert
-            tone={
-              coachRun.error
-                ? "danger"
-                : coachRun.result === cancelledMessage()
-                  ? "info"
-                  : "success"
-            }
+            tone={coachOutcomeTone(coachRun.kind, coachRun.error)}
             className="mt-3"
           >
             {coachRun.error ?? coachRun.result}
@@ -789,7 +784,7 @@ export function SettingsScreen({
                 "reviews",
               )} (last activity ${
                 currentSummary.lastActivity ?? "none"
-              }). Importing replaces the cards, review log, streak, rewards, introduction dates and saved Chess.com username. Your personal coach pack is not in this file.`
+              }). Importing replaces the cards, review log, streak, rewards and introduction dates, and replaces your saved Chess.com username if the file contains a profile. Your personal coach pack is not in this file.`
             : ""
         }
         confirmLabel="Import progress"

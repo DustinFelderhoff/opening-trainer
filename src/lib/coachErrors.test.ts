@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  coachOutcomeTone,
   fetchErrorOutcome,
   fetchFailedMessage,
   offlineMessage,
@@ -26,5 +27,15 @@ describe("fetchErrorOutcome", () => {
       code: "fetch",
       message: fetchFailedMessage(),
     });
+  });
+});
+
+describe("coachOutcomeTone", () => {
+  it("renders cancel as neutral info, success as success and errors as danger", () => {
+    expect(coachOutcomeTone("cancelled")).toBe("info");
+    expect(coachOutcomeTone("success")).toBe("success");
+    expect(coachOutcomeTone("error")).toBe("danger");
+    expect(coachOutcomeTone("cancelled", "boom")).toBe("danger");
+    expect(coachOutcomeTone(null)).toBe("success");
   });
 });

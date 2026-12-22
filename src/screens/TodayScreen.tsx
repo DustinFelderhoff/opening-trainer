@@ -68,7 +68,7 @@ export interface TodayUi {
   moreOpen: boolean;
   personalSession: TodaySession | null;
   openingSession: TodaySession | null;
-  sessionStartXp: number | null;
+  sessionXp: number;
 }
 
 export const initialTodayUi: TodayUi = {
@@ -76,7 +76,7 @@ export const initialTodayUi: TodayUi = {
   moreOpen: false,
   personalSession: null,
   openingSession: null,
-  sessionStartXp: null,
+  sessionXp: 0,
 };
 
 interface TodayScreenProps {
@@ -178,6 +178,7 @@ export function TodayScreen({
   const [showPotd, setShowPotd] = useState(false);
   const [reviewGameId, setReviewGameId] = useState<string | null>(null);
   const [showCheckpointId, setShowCheckpointId] = useState<string | null>(null);
+  const [sessionSolved, setSessionSolved] = useState(false);
   const setUi = onTodayUiChange;
   const fromGamesOpen = todayUi.fromGamesOpen;
   const moreOpen = todayUi.moreOpen;
@@ -189,11 +190,11 @@ export function TodayScreen({
   const nextLevelXp = xpForLevel(level.level + 1);
   const plannedBand = plan?.puzzles.band ?? plannedPuzzleBand(progress.profile, rewards);
   const planned = plan?.puzzles.focus ?? plannedFocus(rewards);
+  const potdPuzzle = corePack ? selectPuzzleOfDayRecord(corePack, today) : null;
   const plannedStats = puzzleBandStats(rewards, plannedBand, {
-    excludeSources: ["potd"],
+    excludePotdId: potdPuzzle?.id,
   });
   const potdEntry = plan?.puzzleOfTheDay ?? rewards.potdLog[today];
-  const potdPuzzle = corePack ? selectPuzzleOfDayRecord(corePack, today) : null;
   const potdState =
     potdEntry && potdEntry.solved && potdEntry.firstTrySolved
       ? "Solved"
@@ -241,26 +242,46 @@ export function TodayScreen({
   const reviewGame = reviewGameId
     ? coachPack?.games.find((game) => game.id === reviewGameId && game.review) ?? null
     : null;
-  const sessionXp = Math.max(
-    0,
-    rewardsXp - (todayUi.sessionStartXp ?? rewardsXp),
-  );
+  const sessionXp = todayUi.sessionXp;
   const setCount = corePack
     ? plannedSetCapacity(corePack, plannedBand, planned, potdPuzzle)
     : 0;
   const updateSession = (
     key: "personalSession" | "openingSession",
     action: "next" | "close",
-  ) =>
+  ) => {
+    setSessionSolved(false);
     setUi((current) => {
       const active = current[key];
       if (action === "close") {
-        return { ...current, [key]: null, sessionStartXp: null };
+        return { ...current, [key]: null, sessionXp: 0 };
       }
       return active
         ? { ...current, [key]: { ...active, index: active.index + 1 } }
         : current;
     });
+  };
+  const startSession = (
+    key: "personalSession" | "openingSession",
+    ids: string[],
+  ) => {
+    onClearNotice();
+    setSessionSolved(false);
+    setUi((current) => ({
+      ...current,
+      [key]: { ids: [...ids], index: 0 },
+      sessionXp: 0,
+    }));
+  };
+  const recordPersonalAttempt: typeof onPuzzleAttempt = (...args) => {
+    const reward = onPuzzleAttempt(...args);
+    setUi((current) => ({
+      ...current,
+      sessionXp: current.sessionXp + reward.xpGained,
+    }));
+    setSessionSolved(args[1].solved);
+    return reward;
+  };
 
   if (reviewGame) {
     return (
@@ -291,13 +312,15 @@ export function TodayScreen({
           puzzle={activePersonal.record}
           coachPuzzle={activePersonal.puzzle}
           fromToday
-          onRecordAttempt={onPuzzleAttempt}
+          onRecordAttempt={recordPersonalAttempt}
           onExit={() => updateSession("personalSession", "close")}
           exitLabel="Back to Today"
           onNext={() => updateSession("personalSession", hasNext ? "next" : "close")}
           nextLabel={hasNext ? "Next due puzzle" : "Finish — back to Today"}
           sessionDone={
-            hasNext ? undefined : sessionDoneLine("puzzle", total, total, sessionXp)
+            hasNext
+              ? undefined
+              : sessionDoneLine("puzzle", total, total, sessionXp, sessionSolved)
           }
           sessionInfo={
             total > 1
@@ -319,7 +342,10 @@ export function TodayScreen({
           key={activeCard.id}
           card={activeCard}
           fromToday
-          onAttempt={onOpeningCardAttempt}
+          onAttempt={(card, passed, fromToday) => {
+            onOpeningCardAttempt(card, passed, fromToday);
+            setSessionSolved(passed);
+          }}
           onShowLine={(lineId) =>
             onShowLine(lineId, {
               returnTo: "today",
@@ -331,7 +357,9 @@ export function TodayScreen({
           onNext={() => updateSession("openingSession", hasNext ? "next" : "close")}
           nextLabel={hasNext ? "Next due card" : "Finish — back to Today"}
           sessionDone={
-            hasNext ? undefined : sessionDoneLine("card", total, total, sessionXp)
+            hasNext
+              ? undefined
+              : sessionDoneLine("card", total, total, sessionXp, sessionSolved)
           }
           sessionInfo={
             total > 1 ? { index: openingSession.index, total } : null
@@ -681,14 +709,9 @@ export function TodayScreen({
                         variant="secondary"
                         block
                         className="mt-2"
-                        onClick={() => {
-                          onClearNotice();
-                          setUi((current) => ({
-                            ...current,
-                            personalSession: { ids: [...duePersonalIds], index: 0 },
-                            sessionStartXp: rewardsXp,
-                          }));
-                        }}
+                        onClick={() =>
+                          startSession("personalSession", duePersonalIds)
+                        }
                       >
                         Practise due personal puzzles ({duePersonalIds.length})
                       </Button>
@@ -714,14 +737,9 @@ export function TodayScreen({
                         variant="secondary"
                         block
                         className="mt-2"
-                        onClick={() => {
-                          onClearNotice();
-                          setUi((current) => ({
-                            ...current,
-                            openingSession: { ids: [...dueOpeningIds], index: 0 },
-                            sessionStartXp: rewardsXp,
-                          }));
-                        }}
+                        onClick={() =>
+                          startSession("openingSession", dueOpeningIds)
+                        }
                       >
                         Practise due opening cards ({dueOpeningIds.length})
                       </Button>
