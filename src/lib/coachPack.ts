@@ -24,12 +24,22 @@ export interface CoachPuzzleSource {
   result: string;
 }
 
+export type CrushPhase = "opening" | "middlegame" | "endgame";
+
+export const CRUSH_PHASES: readonly CrushPhase[] = [
+  "opening",
+  "middlegame",
+  "endgame",
+];
+
 export interface CoachPuzzle {
   id: string;
   type: "personal_puzzle" | "crush_puzzle";
   title: string;
   fen: string;
   sideToMove: "white" | "black";
+  /** Phase of the mistake being punished. Optional for older crush puzzles. */
+  phase?: CrushPhase;
   solutionSan: string[];
   solutionUci: string[];
   bestMove: { san: string; uci: string };
@@ -154,6 +164,7 @@ export interface CoachPack {
     api: string;
     gamesAnalysed: number;
     requestedGames: number;
+    requestedPerColor?: number;
     months: string[];
     sampleNote: string;
   };

@@ -243,7 +243,7 @@ export function ChesscomGames({
         ) : (
           <p className="rounded-xl bg-paper p-3 text-sm leading-relaxed text-ink-soft">
             {username
-              ? "No games evaluated yet. Tap Get latest games to fetch and evaluate your latest 20 Chess.com games."
+              ? "No games evaluated yet. Tap Get latest games to fetch and evaluate your latest 50 games as White and 50 as Black on Chess.com."
               : "Your saved Chess.com username is needed before games can be fetched."}
           </p>
         )}

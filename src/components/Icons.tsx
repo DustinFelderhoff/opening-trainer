@@ -144,3 +144,13 @@ export function PuzzleIcon(props: IconProps) {
     </Svg>
   );
 }
+
+export function CrushIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="7.5" />
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 1.8v2.7M12 19.5v2.7M1.8 12h2.7M19.5 12h2.7" />
+    </Svg>
+  );
+}

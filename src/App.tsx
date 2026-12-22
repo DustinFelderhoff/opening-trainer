@@ -81,6 +81,14 @@ const LazyFocusFlowScreen = lazy(() =>
   })),
 );
 
+const LazyCrushScreen = lazy(() =>
+  import("./screens/CrushScreen").then((module) => ({
+    default: module.CrushScreen,
+  })),
+);
+
+const GAMES_PER_COLOR = 50;
+
 type View =
   | { kind: "tabs"; tab: Tab }
   | { kind: "learn"; lineId: string; returnTab: Tab }
@@ -116,7 +124,6 @@ export default function App() {
     black: false,
   });
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
-  const [crushRequest, setCrushRequest] = useState(0);
   const [updateAvailable, setUpdateAvailable] = useState(() =>
     Boolean((window as Window & { __openingTrainerUpdate?: boolean }).__openingTrainerUpdate),
   );
@@ -708,7 +715,7 @@ export default function App() {
       const { pack, summary } = (await runCoachAnalysis({
         username,
         repertoire,
-        requestedGames: 20,
+        gamesPerColor: GAMES_PER_COLOR,
         signal: controller.signal,
         onProgress: (progress: { text?: string; percent?: number }) => {
           if (controller.signal.aborted) return;
@@ -933,10 +940,7 @@ export default function App() {
             void handleAnalyseGames();
           }}
           onCancelAnalysis={handleCancelAnalysis}
-          onOpenCrush={() => {
-            setCrushRequest((n) => n + 1);
-            setView({ kind: "tabs", tab: "puzzles" });
-          }}
+          onOpenCrush={() => setView({ kind: "tabs", tab: "crush" })}
           onOpenSettings={() => setView({ kind: "tabs", tab: "settings" })}
         />
       );
@@ -954,24 +958,38 @@ export default function App() {
       content = (
         <PuzzlesScreen
           progress={progress}
-          onOpenSettings={() => setView({ kind: "tabs", tab: "settings" })}
           corePack={corePack}
           coreError={coreError}
           onRetryCore={() => setCoreRetryNonce((n) => n + 1)}
           onPuzzleAttempt={handlePuzzleAttempt}
           coachPack={coachPack}
-          coachRun={coachRun}
-          onAnalyseGames={() => {
-            void handleAnalyseGames();
-          }}
-          onCancelAnalysis={handleCancelAnalysis}
-          crushRequest={crushRequest}
-          onCrushRequestHandled={() => setCrushRequest(0)}
           onOpeningCardAttempt={handleOpeningCardAttempt}
           onShowLine={handleShowLine}
           autoStartSet={autoStartPuzzleSet}
           onAutoStartHandled={() => setAutoStartPuzzleSet(false)}
         />
+      );
+    } else if (view.tab === "crush") {
+      content = (
+        <Suspense
+          fallback={
+            <p role="status" className="text-sm text-ink-soft">
+              Loading Crush…
+            </p>
+          }
+        >
+          <LazyCrushScreen
+            progress={progress}
+            coachPack={coachPack}
+            coachRun={coachRun}
+            onAnalyseGames={() => {
+              void handleAnalyseGames();
+            }}
+            onCancelAnalysis={handleCancelAnalysis}
+            onOpenSettings={() => setView({ kind: "tabs", tab: "settings" })}
+            onPuzzleAttempt={handlePuzzleAttempt}
+          />
+        </Suspense>
       );
     } else {
       content = (

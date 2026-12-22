@@ -4,7 +4,7 @@
 // and the solution line validates move by move in chess.js.
 import { Chess } from "chess.js";
 import { ANALYSIS_SETTINGS } from "./settings";
-import { clamp, pvToSan, round1, uciToSan, winPctFromCp } from "./util";
+import { clamp, phaseFor, pvToSan, round1, uciToSan, winPctFromCp } from "./util";
 
 const MOTIF_TITLES = {
   missed_mate: "Find the mate",
@@ -255,12 +255,21 @@ export async function buildCrushPuzzles(engine, username, analyses, { log } = {}
         skip("solution line illegal in chess.js");
         continue;
       }
+      let phase = m.phase;
+      if (phase !== "opening" && phase !== "middlegame" && phase !== "endgame") {
+        try {
+          phase = phaseFor(m.moveNumber, new Chess(fen));
+        } catch {
+          phase = "middlegame";
+        }
+      }
       const puzzle = {
         id: `cr-${username}-${shortUuid(analysis.id)}-p${m.ply}`,
         type: "crush_puzzle",
         title: `Crush the mistake — move ${m.moveNumber} vs ${analysis.opponent.username}`,
         fen,
         sideToMove: analysis.userColor,
+        phase,
         solutionSan: solution.san,
         solutionUci: solution.uci,
         bestMove: { san: solution.san[0], uci: bestUci },

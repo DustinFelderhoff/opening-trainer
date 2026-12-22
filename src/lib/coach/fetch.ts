@@ -132,18 +132,41 @@ function monthKeyOf(url) {
   return m ? `${m[1]}-${m[2]}` : url;
 }
 
+export const GAMES_PER_COLOR = 50;
+
 /**
- * Fetches the latest `games` standard-chess games for `username`.
- * Archives are fetched newest-first sequentially and stop once enough are found.
+ * @typedef {object} FetchLatestGamesOptions
+ * @property {string} username
+ * @property {number} [games] per-colour quota (default 50 White + 50 Black)
+ * @property {AbortSignal} [signal]
+ * @property {(phase?: string) => void} [onPhase]
+ * @property {(month: string, found: number, requested: number, counts?: { white: number, black: number, whiteQuota: number, blackQuota: number }) => void} [onArchiveStart]
+ * @property {(month: string, found: number, requested: number, counts?: { white: number, black: number, whiteQuota: number, blackQuota: number }) => void} [onArchiveDone]
  */
-export async function fetchLatestGames({
-  username,
-  games: requested = 20,
-  signal,
-  onPhase,
-  onArchiveStart,
-  onArchiveDone,
-} = {}) {
+
+/**
+ * Fetches the latest standard-chess games for `username`: the latest `games`
+ * (default 50) games where the user played White and the latest `games` where
+ * they played Black. Archives are fetched newest-first and stop once both
+ * colour quotas are met or the archives run out.
+ *
+ * @param {FetchLatestGamesOptions} [options]
+ * @returns {Promise<{ games: any[], whiteGames: number, blackGames: number, perColorQuota: number, totalStandardFound: number, months: string[], fetchedArchives: string[], cachedArchives: string[] }>}
+ */
+export async function fetchLatestGames(options) {
+  const {
+    username = "",
+    games: perColorRequested = GAMES_PER_COLOR,
+    signal = null,
+    onPhase = null,
+    onArchiveStart = null,
+    onArchiveDone = null,
+  } = options || {};
+  const perColor =
+    Number.isFinite(perColorRequested) && perColorRequested > 0
+      ? Math.floor(perColorRequested)
+      : GAMES_PER_COLOR;
+  const totalRequested = perColor * 2;
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     throw new CoachFetchError("offline", "offline");
   }
@@ -158,16 +181,31 @@ export async function fetchLatestGames({
   if (urls.length === 0) {
     throw new CoachFetchError("empty", "No archives");
   }
-  const collected = [];
+  const collected: any[] = [];
+  const buckets: { white: any[]; black: any[] } = { white: [], black: [] };
   const seen = new Set();
   const months = [];
   const fetchedArchives = [];
+  const snapshot = (key) => {
+    const white = Math.min(buckets.white.length, perColor);
+    const black = Math.min(buckets.black.length, perColor);
+    return {
+      month: key,
+      found: white + black,
+      requested: totalRequested,
+      white,
+      black,
+      whiteQuota: perColor,
+      blackQuota: perColor,
+    };
+  };
   for (const url of urls) {
     if (signal?.aborted) {
       throw new DOMException("Analysis cancelled", "AbortError");
     }
     const key = monthKeyOf(url);
-    onArchiveStart?.(key, collected.length, requested);
+    const before = snapshot(key);
+    onArchiveStart?.(key, before.found, before.requested, before);
     const archive = await getJson(url, { signal });
     fetchedArchives.push(key);
     months.push(key);
@@ -178,14 +216,24 @@ export async function fetchLatestGames({
       if (seen.has(id)) continue;
       seen.add(id);
       collected.push(game);
+      if (game.userColor === "white") buckets.white.push(game);
+      else buckets.black.push(game);
     }
-    onArchiveDone?.(key, Math.min(collected.length, requested), requested);
-    if (collected.length >= requested) break;
+    const after = snapshot(key);
+    onArchiveDone?.(key, after.found, after.requested, after);
+    if (after.white >= perColor && after.black >= perColor) break;
   }
-  collected.sort((a, b) => (b.endTimeEpoch ?? 0) - (a.endTimeEpoch ?? 0));
-  const selected = collected.slice(0, requested);
+  const byNewest = (a, b) => (b.endTimeEpoch ?? 0) - (a.endTimeEpoch ?? 0);
+  buckets.white.sort(byNewest);
+  buckets.black.sort(byNewest);
+  const selectedWhite = buckets.white.slice(0, perColor);
+  const selectedBlack = buckets.black.slice(0, perColor);
+  const selected = [...selectedWhite, ...selectedBlack].sort(byNewest);
   return {
-    games: selected,
+    games: selected as any[],
+    whiteGames: selectedWhite.length,
+    blackGames: selectedBlack.length,
+    perColorQuota: perColor,
     totalStandardFound: collected.length,
     months,
     fetchedArchives,

@@ -4,6 +4,8 @@ import { decodeCompactJson } from "./codec";
 import { normalizeChesscomUsername } from "./profile";
 import { COACH_MOTIFS } from "./coach/motifs";
 
+const CRUSH_PHASES = new Set(["opening", "middlegame", "endgame"]);
+
 const INVALID_MESSAGE =
   "Import failed: that file is not a valid coach pack. Your progress was not changed.";
 
@@ -127,6 +129,83 @@ function isValidReview(review: unknown): boolean {
   return true;
 }
 
+function isValidPuzzleList(
+  list: unknown[],
+  expectedType: "personal_puzzle" | "crush_puzzle",
+  gameUrls: Set<string>,
+): boolean {
+  const seenPuzzleIds = new Set<string>();
+  for (const puzzle of list) {
+    if (!isObject(puzzle) || typeof puzzle.id !== "string" || !puzzle.id) return false;
+    if (seenPuzzleIds.has(puzzle.id)) return false;
+    seenPuzzleIds.add(puzzle.id);
+    if (puzzle.type !== expectedType || typeof puzzle.fen !== "string") return false;
+    if (puzzle.phase !== undefined) {
+      if (typeof puzzle.phase !== "string" || !CRUSH_PHASES.has(puzzle.phase)) return false;
+    }
+    let openingChess: Chess;
+    try {
+      openingChess = new Chess(puzzle.fen);
+    } catch {
+      return false;
+    }
+    const fen = puzzle.fen;
+    const turn = openingChess.turn() === "w" ? "white" : "black";
+    if (puzzle.sideToMove !== turn) return false;
+    if (
+      !Array.isArray(puzzle.solutionUci) ||
+      puzzle.solutionUci.length === 0 ||
+      puzzle.solutionUci.length > 6
+    ) {
+      return false;
+    }
+    if (!Array.isArray(puzzle.solutionSan) || puzzle.solutionSan.length === 0) return false;
+    const chess = new Chess(fen);
+    for (let i = 0; i < puzzle.solutionUci.length; i += 1) {
+      const uci = puzzle.solutionUci[i];
+      if (typeof uci !== "string") return false;
+      try {
+        const mv = chess.move({
+          from: uci.slice(0, 2),
+          to: uci.slice(2, 4),
+          ...(uci.length > 4 ? { promotion: uci[4].toLowerCase() } : {}),
+        });
+        if (puzzle.solutionSan[i] !== undefined && mv.san !== puzzle.solutionSan[i]) {
+          return false;
+        }
+      } catch {
+        return false;
+      }
+    }
+    if (!isObject(puzzle.bestMove)) return false;
+    if (
+      puzzle.bestMove.uci !== puzzle.solutionUci[0] ||
+      puzzle.bestMove.san !== puzzle.solutionSan[0]
+    ) {
+      return false;
+    }
+    if (
+      !Array.isArray(puzzle.motifTags) ||
+      !puzzle.motifTags.every(
+        (m: unknown) => typeof m === "string" && COACH_MOTIFS.includes(m),
+      )
+    ) {
+      return false;
+    }
+    if (!isObject(puzzle.evaluation) || typeof puzzle.evaluation.gapWinPct !== "number") {
+      return false;
+    }
+    if (
+      !isObject(puzzle.source) ||
+      typeof puzzle.source.gameUrl !== "string" ||
+      !gameUrls.has(puzzle.source.gameUrl)
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Validates an imported coach pack (JSON or LCJ1 decoded) using chess.js. */
 export function validateCoachPack(
   value: unknown,
@@ -163,71 +242,10 @@ export function validateCoachPack(
   }
   if (!isObject(value.source) || !isObject(value.analysisSettings)) return fail;
 
-  const seenPuzzleIds = new Set<string>();
-  for (const puzzle of value.puzzles) {
-    if (!isObject(puzzle) || typeof puzzle.id !== "string" || !puzzle.id) return fail;
-    if (seenPuzzleIds.has(puzzle.id)) return fail;
-    seenPuzzleIds.add(puzzle.id);
-    if (puzzle.type !== "personal_puzzle" || typeof puzzle.fen !== "string") return fail;
-    let openingChess: Chess;
-    try {
-      openingChess = new Chess(puzzle.fen);
-    } catch {
-      return fail;
-    }
-    const fen = puzzle.fen;
-    const turn = openingChess.turn() === "w" ? "white" : "black";
-    if (puzzle.sideToMove !== turn) return fail;
-    if (
-      !Array.isArray(puzzle.solutionUci) ||
-      puzzle.solutionUci.length === 0 ||
-      puzzle.solutionUci.length > 6
-    ) {
-      return fail;
-    }
-    if (!Array.isArray(puzzle.solutionSan) || puzzle.solutionSan.length === 0) return fail;
-    const chess = new Chess(fen);
-    for (let i = 0; i < puzzle.solutionUci.length; i += 1) {
-      const uci = puzzle.solutionUci[i];
-      if (typeof uci !== "string") return fail;
-      try {
-        const mv = chess.move({
-          from: uci.slice(0, 2),
-          to: uci.slice(2, 4),
-          ...(uci.length > 4 ? { promotion: uci[4].toLowerCase() } : {}),
-        });
-        if (puzzle.solutionSan[i] !== undefined && mv.san !== puzzle.solutionSan[i]) {
-          return fail;
-        }
-      } catch {
-        return fail;
-      }
-    }
-    if (!isObject(puzzle.bestMove)) return fail;
-    if (
-      puzzle.bestMove.uci !== puzzle.solutionUci[0] ||
-      puzzle.bestMove.san !== puzzle.solutionSan[0]
-    ) {
-      return fail;
-    }
-    if (
-      !Array.isArray(puzzle.motifTags) ||
-      !puzzle.motifTags.every(
-        (m: unknown) => typeof m === "string" && COACH_MOTIFS.includes(m),
-      )
-    ) {
-      return fail;
-    }
-    if (!isObject(puzzle.evaluation) || typeof puzzle.evaluation.gapWinPct !== "number") {
-      return fail;
-    }
-    if (
-      !isObject(puzzle.source) ||
-      typeof puzzle.source.gameUrl !== "string" ||
-      !gameUrls.has(puzzle.source.gameUrl)
-    ) {
-      return fail;
-    }
+  if (!isValidPuzzleList(value.puzzles, "personal_puzzle", gameUrls)) return fail;
+  if (value.crushPuzzles !== undefined) {
+    if (!Array.isArray(value.crushPuzzles)) return fail;
+    if (!isValidPuzzleList(value.crushPuzzles, "crush_puzzle", gameUrls)) return fail;
   }
 
   const seenCardIds = new Set<string>();

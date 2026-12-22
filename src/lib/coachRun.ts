@@ -2,7 +2,7 @@
 import {
   analyseGame,
 } from "./coach/analyze";
-import { fetchLatestGames, CoachFetchError } from "./coach/fetch";
+import { fetchLatestGames, CoachFetchError, GAMES_PER_COLOR } from "./coach/fetch";
 import { parsePgn } from "./coach/pgn";
 import { buildCrushPuzzles, buildPuzzles } from "./coach/puzzles";
 import {
@@ -38,13 +38,21 @@ export {
 
 export const PACK_SCHEMA_VERSION = 1;
 
-export async function runCoachAnalysis({
-  username,
-  repertoire,
-  requestedGames = 20,
-  signal,
-  onProgress,
-}) {
+export async function runCoachAnalysis(options) {
+  const {
+    username,
+    repertoire,
+    gamesPerColor,
+    requestedGames,
+    signal = null,
+    onProgress = null,
+  } = options || {};
+  const rawQuota = gamesPerColor ?? requestedGames ?? GAMES_PER_COLOR;
+  const perColorQuota =
+    Number.isFinite(rawQuota) && rawQuota > 0
+      ? Math.floor(rawQuota)
+      : GAMES_PER_COLOR;
+  const totalRequested = perColorQuota * 2;
   let session = null;
   const abortListener = () => {
     if (session) session.dispose();
@@ -56,22 +64,26 @@ export async function runCoachAnalysis({
     try {
       fetched = await fetchLatestGames({
         username,
-        games: requestedGames,
+        games: perColorQuota,
         signal,
         onPhase: () => {
           onProgress?.({ phase: "checking", text: "Checking Chess.com…", percent: 0 });
         },
-        onArchiveStart: (month, found, requested) => {
+        onArchiveStart: (month, _found, _requested, counts) => {
+          const white = counts?.white ?? 0;
+          const black = counts?.black ?? 0;
           onProgress?.({
             phase: "downloading",
-            text: `Downloading games — month ${month}: found ${Math.min(found, requested)} of ${requested}`,
+            text: `Downloading games — month ${month}: White ${white}/${perColorQuota}, Black ${black}/${perColorQuota}`,
             percent: 0,
           });
         },
-        onArchiveDone: (month, found, requested) => {
+        onArchiveDone: (month, _found, _requested, counts) => {
+          const white = counts?.white ?? 0;
+          const black = counts?.black ?? 0;
           onProgress?.({
             phase: "downloading",
-            text: `Downloading games — month ${month}: found ${Math.min(found, requested)} of ${requested}`,
+            text: `Downloading games — month ${month}: White ${white}/${perColorQuota}, Black ${black}/${perColorQuota}`,
             percent: 0,
           });
         },
@@ -194,7 +206,7 @@ export async function runCoachAnalysis({
 
     const summary = buildSummary({
       username,
-      requestedGames,
+      requestedGames: totalRequested,
       months: fetched.months,
       fetchedArchives: fetched.fetchedArchives,
       cachedArchives: fetched.cachedArchives,
@@ -262,7 +274,8 @@ export async function runCoachAnalysis({
       source: {
         api: "Chess.com Published-Data API (public games, no login)",
         gamesAnalysed: analyses.length,
-        requestedGames,
+        requestedGames: totalRequested,
+        requestedPerColor: perColorQuota,
         months: fetched.months,
         sampleNote:
           "Personal pack generated from the user's own public games. Patterns describe this sample only; do not merge into the public app repo without explicit user approval.",
@@ -298,6 +311,7 @@ export async function runCoachAnalysis({
       },
     };
 
+    if (signal?.aborted) throw new CoachCancelledError();
     onProgress?.({
       phase: "done",
       text: `Analysed ${analyses.length} games: ${puzzles.length} puzzles, ${crushPuzzles.length} crush puzzles, ${openingCards.length} opening cards.`,

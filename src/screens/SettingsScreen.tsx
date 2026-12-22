@@ -462,8 +462,8 @@ export function SettingsScreen({
       >
         <h2 className="font-display text-xl font-semibold text-ink">Personal coach</h2>
         <p className="mt-1 text-sm text-ink-soft">
-          Analyse your latest 20 public Chess.com games on this device. Everything
-          stays in this browser.
+          Analyse your latest 50 public Chess.com games as White and latest 50 as Black (up
+          to 100 games) on this device. Everything stays in this browser.
         </p>
         <button
           type="button"
@@ -471,7 +471,7 @@ export function SettingsScreen({
           onClick={onAnalyseGames}
           className="mt-4 min-h-14 w-full rounded-2xl bg-pine px-4 text-[15px] font-semibold text-white transition-colors hover:bg-pine-light disabled:opacity-50"
         >
-          {coachRun.running ? "Analysing…" : "Analyse my latest 20 games"}
+          {coachRun.running ? "Analysing…" : "Analyse latest 50 White + 50 Black games"}
         </button>
         {!progress.profile?.username && (
           <p className="mt-2 rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
