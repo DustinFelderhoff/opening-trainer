@@ -113,6 +113,7 @@ export default function App() {
   const [progress, setProgress] = useState<ProgressData | null>(null);
   const progressRef = useRef<ProgressData | null>(null);
   const [view, setView] = useState<View>({ kind: "tabs", tab: "today" });
+  const previousTabRef = useRef<Tab>("today");
   const [session, setSession] = useState<ReviewSession | null>(null);
   const [expandedGroups, setExpandedGroups] = useState<Record<Color, boolean>>({
     white: true,
@@ -939,7 +940,10 @@ export default function App() {
             void handleAnalyseGames();
           }}
           onCancelAnalysis={handleCancelAnalysis}
-          onOpenCrush={() => setView({ kind: "tabs", tab: "crush" })}
+          onOpenCrush={() => {
+            previousTabRef.current = view.kind === "tabs" ? view.tab : "today";
+            setView({ kind: "tabs", tab: "crush" });
+          }}
           onOpenSettings={() => setView({ kind: "tabs", tab: "settings" })}
         />
       );
@@ -978,7 +982,10 @@ export default function App() {
               Loading Crush…
             </p>
           }
-          onBack={() => setView({ kind: "tabs", tab: "today" })}
+          onBack={() => {
+            const tab = previousTabRef.current;
+            setView({ kind: "tabs", tab: tab === "crush" ? "today" : tab });
+          }}
           render={(Screen) => (
             <Screen
               progress={progress}
@@ -1141,6 +1148,10 @@ export default function App() {
   const activeTab: Tab = view.kind === "tabs" ? view.tab : view.returnTab;
 
   const handleTabChange = (tab: Tab) => {
+    const currentTab = view.kind === "tabs" ? view.tab : view.returnTab;
+    if (currentTab !== tab) {
+      previousTabRef.current = currentTab;
+    }
     setSession(null);
     setView({ kind: "tabs", tab });
   };

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChessBoard } from "../components/ChessBoard";
 import {
   ChevronLeftIcon,
@@ -178,7 +178,10 @@ export function LearnScreen({
         : `Just played ${lastMoveLabel}. Next: ${nextMoveLabel}.`;
 
   const explanationPly = final ? Math.max(0, total - 1) : step;
-  const explanation = explain ? explainMove(guide, explanationPly) : null;
+  const explanation = useMemo(
+    () => (explain ? explainMove(guide, explanationPly) : null),
+    [explain, guide, explanationPly],
+  );
   const compactStatus = final
     ? "Variation complete."
     : step === 0
@@ -196,7 +199,7 @@ export function LearnScreen({
   }. Side to move: ${sideToMove}. Step ${step} of ${total}. Moves played: ${playedMoves}.`;
 
   return (
-    <div className="puzzle-player">
+    <div className="puzzle-player puzzle-player--learn">
       <header className="flex h-12 shrink-0 items-center gap-2">
         <button
           type="button"
@@ -217,7 +220,7 @@ export function LearnScreen({
         </div>
       </header>
 
-      <div className="puzzle-board-area -mx-4 min-h-60">
+      <div className="puzzle-board-area puzzle-board-area--learn -mx-4">
         <ChessBoard
           fen={fen}
           orientation={line.color}

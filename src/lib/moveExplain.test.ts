@@ -1,5 +1,19 @@
+import { Chess } from "chess.js";
 import { describe, expect, it } from "vitest";
 import { explainMove } from "./moveExplain";
+
+function opponentCapturesOn(moves: string[], square: string): string[] {
+  const before = new Chess();
+  for (const move of moves) before.move(move);
+  const parts = before.fen().split(" ");
+  parts[1] = "b";
+  parts[3] = "-";
+  const probe = new Chess(parts.join(" "));
+  return probe
+    .moves({ verbose: true })
+    .filter((move) => move.to === square && move.captured)
+    .map((move) => `${move.from}-${move.to}`);
+}
 
 // London System line a48-london-system-with-be2-2 (CC0 lichess-org/chess-openings).
 const LONDON_BE2 = [
@@ -128,7 +142,7 @@ describe("explainMove", () => {
   });
 
   it("omits the attacked sentence when the only attacker is pinned", () => {
-    const pinned = [
+    const base = [
       "e4",
       "e5",
       "Nf3",
@@ -139,9 +153,25 @@ describe("explainMove", () => {
       "Nf6",
       "a5",
     ];
-    const text = explainMove(pinned, 8);
-    expect(text).toContain("Moves the pawn from a4 to a5.");
-    expect(text).not.toContain("attacked");
+    const pinnedBeforeMove = [...base, "Be7"];
+    const beforePinned = new Chess();
+    for (const move of pinnedBeforeMove) beforePinned.move(move);
+    // The knight on c6 pseudo-attacks a5 but is pinned to the king on e8.
+    expect(beforePinned.attackers("a5", "b")).toEqual(["c6"]);
+    expect(opponentCapturesOn(pinnedBeforeMove, "a5")).toEqual([]);
+
+    const pinned = [...pinnedBeforeMove, "a6"];
+    const pinnedText = explainMove(pinned, pinned.length - 1);
+    expect(pinnedText).toContain("Moves the pawn from a5 to a6.");
+    expect(pinnedText).not.toContain("attacked");
+
+    // Interposing on d7 breaks the pin, so the same knight can legally capture a5.
+    const unpinnedBeforeMove = [...base, "Bd7"];
+    expect(opponentCapturesOn(unpinnedBeforeMove, "a5")).toEqual(["c6-a5"]);
+    const unpinned = [...unpinnedBeforeMove, "a6"];
+    expect(explainMove(unpinned, unpinned.length - 1)).toContain(
+      "The pawn on a5 was attacked before this move.",
+    );
   });
 
   it("returns null for invalid or unreplayable moves", () => {

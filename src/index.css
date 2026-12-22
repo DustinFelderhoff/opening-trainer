@@ -173,6 +173,18 @@
   container-type: size;
 }
 
+.puzzle-board-area--learn {
+  min-height: 15rem;
+}
+
+@media (max-height: 42rem) {
+  .puzzle-player--learn {
+    height: auto;
+    max-height: calc(100svh - 7.5rem);
+    overflow-y: auto;
+  }
+}
+
 .puzzle-board-area .board-shell {
   width: 100%;
 }
