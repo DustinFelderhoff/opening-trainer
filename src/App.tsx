@@ -1,13 +1,6 @@
-import {
-  lazy,
-  Suspense,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BottomTabs, type Tab } from "./components/BottomTabs";
+import { LazyScreen } from "./components/LazyScreen";
 import { LONDON_GUIDE_TITLE } from "./components/openingsGroups";
 import { findLine, repertoire } from "./data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "./lib/codec";
@@ -69,29 +62,25 @@ import { PuzzlesScreen } from "./screens/PuzzlesScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { TodayScreen, type SessionSummary } from "./screens/TodayScreen";
 
-const LazyLearnScreen = lazy(() =>
+const loadLearnScreen = () =>
   import("./screens/LearnScreen").then((module) => ({
     default: module.LearnScreen,
-  })),
-);
+  }));
 
-const LazyPlanScreen = lazy(() =>
+const loadPlanScreen = () =>
   import("./screens/PlanScreen").then((module) => ({
     default: module.PlanScreen,
-  })),
-);
+  }));
 
-const LazyFocusFlowScreen = lazy(() =>
+const loadFocusFlowScreen = () =>
   import("./screens/FocusFlowScreen").then((module) => ({
     default: module.FocusFlowScreen,
-  })),
-);
+  }));
 
-const LazyCrushScreen = lazy(() =>
+const loadCrushScreen = () =>
   import("./screens/CrushScreen").then((module) => ({
     default: module.CrushScreen,
-  })),
-);
+  }));
 
 const GAMES_PER_COLOR = 50;
 
@@ -982,25 +971,28 @@ export default function App() {
       );
     } else if (view.tab === "crush") {
       content = (
-        <Suspense
+        <LazyScreen
+          load={loadCrushScreen}
           fallback={
             <p role="status" className="text-sm text-ink-soft">
               Loading Crush…
             </p>
           }
-        >
-          <LazyCrushScreen
-            progress={progress}
-            coachPack={coachPack}
-            coachRun={coachRun}
-            onAnalyseGames={() => {
-              void handleAnalyseGames();
-            }}
-            onCancelAnalysis={handleCancelAnalysis}
-            onOpenSettings={() => setView({ kind: "tabs", tab: "settings" })}
-            onPuzzleAttempt={handlePuzzleAttempt}
-          />
-        </Suspense>
+          onBack={() => setView({ kind: "tabs", tab: "today" })}
+          render={(Screen) => (
+            <Screen
+              progress={progress}
+              coachPack={coachPack}
+              coachRun={coachRun}
+              onAnalyseGames={() => {
+                void handleAnalyseGames();
+              }}
+              onCancelAnalysis={handleCancelAnalysis}
+              onOpenSettings={() => setView({ kind: "tabs", tab: "settings" })}
+              onPuzzleAttempt={handlePuzzleAttempt}
+            />
+          )}
+        />
       );
     } else {
       content = (
@@ -1028,43 +1020,49 @@ export default function App() {
     }
   } else if (view.kind === "focus") {
     content = (
-      <Suspense
+      <LazyScreen
+        load={loadFocusFlowScreen}
         fallback={
           <p role="status" className="text-sm text-ink-soft">
             Loading focus flow…
           </p>
         }
-      >
-        <LazyFocusFlowScreen
-          progress={progress}
-          repertoire={repertoire}
-          corePack={corePack}
-          coachPack={coachPack}
-          today={now}
-          band={focusBand}
-          onPuzzleAttempt={handlePuzzleAttempt}
-          onGradeLine={handleGradeLine}
-          onLineLearned={handleLearned}
-          onExit={() => setView({ kind: "tabs", tab: view.returnTab })}
-          onStateChange={setFocusFlowState}
-          initialState={focusFlowState}
-        />
-      </Suspense>
+        onBack={() => setView({ kind: "tabs", tab: view.returnTab })}
+        render={(Screen) => (
+          <Screen
+            progress={progress}
+            repertoire={repertoire}
+            corePack={corePack}
+            coachPack={coachPack}
+            today={now}
+            band={focusBand}
+            onPuzzleAttempt={handlePuzzleAttempt}
+            onGradeLine={handleGradeLine}
+            onLineLearned={handleLearned}
+            onExit={() => setView({ kind: "tabs", tab: view.returnTab })}
+            onStateChange={setFocusFlowState}
+            initialState={focusFlowState}
+          />
+        )}
+      />
     );
   } else if (view.kind === "plan") {
     content = coachPack ? (
-      <Suspense
+      <LazyScreen
+        load={loadPlanScreen}
         fallback={
           <p role="status" className="text-sm text-ink-soft">
             Loading your plan…
           </p>
         }
-      >
-        <LazyPlanScreen
-          pack={coachPack}
-          onExit={() => setView({ kind: "tabs", tab: view.returnTab })}
-        />
-      </Suspense>
+        onBack={() => setView({ kind: "tabs", tab: view.returnTab })}
+        render={(Screen) => (
+          <Screen
+            pack={coachPack}
+            onExit={() => setView({ kind: "tabs", tab: view.returnTab })}
+          />
+        )}
+      />
     ) : (
       <div className="rounded-3xl border border-paper-deep bg-card p-6 text-center shadow-sm">
         <h1 className="font-display text-2xl font-semibold text-ink">
@@ -1103,22 +1101,25 @@ export default function App() {
       );
     } else if (view.kind === "learn") {
       content = (
-        <Suspense
+        <LazyScreen
+          load={loadLearnScreen}
           fallback={
             <p role="status" className="text-sm text-ink-soft">
               Loading lesson…
             </p>
           }
-        >
-          <LazyLearnScreen
-            key={`${line.id}${view.studyGuide ? "-guide" : ""}`}
-            line={line}
-            guideTitle={view.studyGuide ? LONDON_GUIDE_TITLE : undefined}
-            onExit={handleLearnExit}
-            onDrill={handleLearnDrill}
-            onLearned={handleLearned}
-          />
-        </Suspense>
+          onBack={handleLearnExit}
+          render={(Screen) => (
+            <Screen
+              key={`${line.id}${view.studyGuide ? "-guide" : ""}`}
+              line={line}
+              guideTitle={view.studyGuide ? LONDON_GUIDE_TITLE : undefined}
+              onExit={handleLearnExit}
+              onDrill={handleLearnDrill}
+              onLearned={handleLearned}
+            />
+          )}
+        />
       );
     } else {
       content = (

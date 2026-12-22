@@ -120,11 +120,9 @@ export function LearnScreen({
 
   const toggleExplain = () => {
     explainTouchedRef.current = true;
-    setExplain((current) => {
-      const next = !current;
-      void setMetaValue(LEARN_EXPLAIN_KEY, next).catch(() => undefined);
-      return next;
-    });
+    const next = !explain;
+    setExplain(next);
+    void setMetaValue(LEARN_EXPLAIN_KEY, next).catch(() => undefined);
   };
 
   useEffect(() => {
@@ -219,7 +217,7 @@ export function LearnScreen({
         </div>
       </header>
 
-      <div className="puzzle-board-area -mx-4">
+      <div className="puzzle-board-area -mx-4 min-h-60">
         <ChessBoard
           fen={fen}
           orientation={line.color}
@@ -230,18 +228,21 @@ export function LearnScreen({
       </div>
 
       <div className="flex h-[15.25rem] min-h-0 shrink-0 flex-col gap-2">
+        <p role="status" aria-live="polite" className="sr-only">
+          {statusMessage}
+        </p>
         <div className="flex h-[5.75rem] min-h-0 shrink-0 items-stretch gap-2">
-          <div
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-            className="learn-instruction flex h-full min-h-0 min-w-0 flex-1 items-start gap-2 rounded-2xl border border-paper-deep bg-card px-3 py-2 text-sm leading-snug text-ink-soft shadow-sm"
-          >
+          <div className="flex h-full min-h-0 min-w-0 flex-1 items-start gap-2 rounded-2xl border border-paper-deep bg-card px-3 py-2 text-sm leading-snug text-ink-soft shadow-sm">
             <span
               aria-hidden="true"
               className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-amber"
             />
-            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+            <div
+              role="region"
+              aria-label="Lesson instructions"
+              tabIndex={0}
+              className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto"
+            >
               {explain && explanation ? (
                 <>
                   <p className="font-semibold text-ink">{explanation}</p>
@@ -267,7 +268,7 @@ export function LearnScreen({
               }`}
             >
               <span
-                className={`absolute top-0.5 h-4 w-4 rounded-full bg-paper transition-transform ${
+                className={`absolute top-0.5 h-4 w-4 rounded-full bg-ink transition-transform ${
                   explain ? "translate-x-4" : "translate-x-0.5"
                 }`}
               />
@@ -306,7 +307,12 @@ export function LearnScreen({
           )}
         </div>
 
-        <div className="h-[5.5rem] min-h-0 shrink-0 overflow-y-auto rounded-2xl border border-paper-deep bg-card p-2 shadow-sm">
+        <div
+          role="region"
+          aria-label="Other moves and move list"
+          tabIndex={0}
+          className="h-[5.5rem] min-h-0 shrink-0 overflow-y-auto rounded-2xl border border-paper-deep bg-card p-2 shadow-sm"
+        >
           {!final && midAlternatives.length > 0 && (
             <section aria-labelledby="other-moves-heading">
               <h2

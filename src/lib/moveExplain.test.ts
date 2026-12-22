@@ -75,14 +75,73 @@ describe("explainMove", () => {
       "Moves the pawn from d7 to d5 in the centre. It attacks the pawn on e4.",
     );
     expect(explainMove(CARO_APOCALYPSE, 4)).toBe(
-      "Captures the pawn on d5 with the pawn from e4. It moves the attacked pawn from e4. It attacks the pawn on c6.",
+      "Captures the pawn on d5 with the pawn from e4. It attacks the pawn on c6.",
     );
     expect(explainMove(CARO_APOCALYPSE, 5)).toBe(
-      "Captures the pawn on d5 with the pawn from c6. It moves the attacked pawn from c6. It controls e4.",
+      "Captures the pawn on d5 with the pawn from c6. It controls e4.",
     );
     expect(explainMove(CARO_APOCALYPSE, 6)).toBe(
       "Moves the knight from f3 to e5. It attacks the pawn on f7.",
     );
+  });
+
+  it("states a real legal-capture threat before a quiet move", () => {
+    expect(explainMove(["e4", "d5", "e5"], 2)).toBe(
+      "Moves the pawn from e4 to e5 in the centre. The pawn on e4 was attacked before this move.",
+    );
+  });
+
+  it("describes check, checkmate, promotion, en passant and answering check", () => {
+    const check = ["e4", "e5", "Nf3", "d6", "Bb5+"];
+    expect(explainMove(check, 4)).toContain("It gives check.");
+
+    const mate = ["e4", "e5", "Bc4", "Nc6", "Qh5", "Nf6", "Qxf7#"];
+    expect(explainMove(mate, 6)).toContain("It gives checkmate.");
+
+    const answer = [...check, "Bd7"];
+    expect(explainMove(answer, 5)).toContain(
+      "It answers the check on the king at e8.",
+    );
+
+    const promotion = [
+      "e4",
+      "d5",
+      "exd5",
+      "c6",
+      "dxc6",
+      "Nf6",
+      "cxb7",
+      "Nc6",
+      "bxa8=Q",
+    ];
+    expect(explainMove(promotion, 8)).toContain(
+      "Captures the rook on a8 with the pawn from b7.",
+    );
+    expect(explainMove(promotion, 8)).toContain(
+      "Promotes the pawn on a8 to a queen.",
+    );
+
+    const enPassant = ["e4", "a6", "e5", "d5", "exd6"];
+    expect(explainMove(enPassant, 4)).toContain(
+      "Captures the pawn on d5 with the pawn from e5.",
+    );
+  });
+
+  it("omits the attacked sentence when the only attacker is pinned", () => {
+    const pinned = [
+      "e4",
+      "e5",
+      "Nf3",
+      "d6",
+      "Bb5+",
+      "Nc6",
+      "a4",
+      "Nf6",
+      "a5",
+    ];
+    const text = explainMove(pinned, 8);
+    expect(text).toContain("Moves the pawn from a4 to a5.");
+    expect(text).not.toContain("attacked");
   });
 
   it("returns null for invalid or unreplayable moves", () => {

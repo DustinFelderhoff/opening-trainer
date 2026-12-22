@@ -138,6 +138,21 @@ function replay(moves: string[], count: number): Chess | null {
   return chess;
 }
 
+/** True only when `capturer` has a legal capture on `square` in `chess`. */
+function hasLegalCapture(chess: Chess, capturer: Color, square: Square): boolean {
+  const parts = chess.fen().split(" ");
+  parts[1] = capturer;
+  parts[3] = "-";
+  try {
+    const probe = new Chess(parts.join(" "));
+    return probe
+      .moves({ verbose: true })
+      .some((move) => move.to === square && Boolean(move.captured));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Plain-fact explanation of `moves[ply]` in the position after the preceding
  * moves. Derived only from chess.js position facts (movement, captures,
@@ -180,6 +195,7 @@ export function explainMove(moves: string[], ply: number): string | null {
   }
 
   const sentences: string[] = [];
+  const isCapture = made.isCapture() || made.isEnPassant();
 
   if (made.isKingsideCastle()) {
     sentences.push(`Castles kingside, moving the king from ${from} to ${to}.`);
@@ -191,7 +207,7 @@ export function explainMove(moves: string[], ply: number): string | null {
       ((moverColor === "w" && rankOf(from) === 0) ||
         (moverColor === "b" && rankOf(from) === 7));
 
-    if (made.isCapture() && matched.captured) {
+    if (isCapture && matched.captured) {
       const capturedSquare = made.isEnPassant()
         ? (`${to[0]}${from[1]}` as Square)
         : to;
@@ -229,10 +245,12 @@ export function explainMove(moves: string[], ply: number): string | null {
     );
   } else if (
     ply > 0 &&
+    !isCapture &&
+    !after.isCheck() &&
     matched.piece !== "k" &&
-    before.attackers(from, opponent).length > 0
+    hasLegalCapture(before, opponent, from)
   ) {
-    sentences.push(`It moves the attacked ${pieceName} from ${from}.`);
+    sentences.push(`The ${pieceName} on ${from} was attacked before this move.`);
   }
 
   const afterPiece = after.get(to);
