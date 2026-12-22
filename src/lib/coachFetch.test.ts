@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchLatestGames, GAMES_PER_COLOR } from "./coach/fetch";
+import { fetchLatestGames, GAMES_PER_COLOR, resolvePerColorQuota } from "./coach/fetch";
 
 const ARCHIVES_URL = "https://api.chess.com/pub/player/tester/games/archives";
 
@@ -59,6 +59,15 @@ afterEach(() => {
 describe("quota-based Chess.com game fetch", () => {
   it("defaults to 50 White and 50 Black games", () => {
     expect(GAMES_PER_COLOR).toBe(50);
+  });
+
+  it("resolves per-colour quota from gamesPerColor or legacy total requestedGames", () => {
+    expect(resolvePerColorQuota({})).toBe(50);
+    expect(resolvePerColorQuota({ gamesPerColor: 50 })).toBe(50);
+    expect(resolvePerColorQuota({ requestedGames: 20 })).toBe(10);
+    expect(resolvePerColorQuota({ requestedGames: 100 })).toBe(50);
+    expect(resolvePerColorQuota({ requestedGames: 1 })).toBe(1);
+    expect(resolvePerColorQuota({ gamesPerColor: 50, requestedGames: 20 })).toBe(50);
   });
 
   it("walks archives newest-first and stops once both colour quotas are met", async () => {

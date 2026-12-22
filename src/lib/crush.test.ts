@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { encodeCompactJson } from "./codec";
 import type { CoachPack, CoachPuzzle } from "./coachPack";
-import { validateCoachPack } from "./coachPackValidation";
+import { decodeCoachPackBytes, validateCoachPack } from "./coachPackValidation";
 import {
   buildCrushSections,
   crushPhaseOfPuzzle,
@@ -8,6 +9,13 @@ import {
   groupCrushPatterns,
 } from "./crush";
 import { buildCrushPuzzles } from "./coach/puzzles";
+
+vi.mock("./storage", () => ({
+  getMetaValue: vi.fn(),
+  setMetaValue: vi.fn(),
+}));
+import { loadStoredCoachPack } from "./coachHistory";
+import { getMetaValue } from "./storage";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const GAME_URL = "https://www.chess.com/game/live/12345678";
@@ -93,10 +101,11 @@ describe("crush phase classification", () => {
     expect(crushPhaseOfPuzzle(puzzle({ id: "c", phase: "opening" }))).toBe("opening");
   });
 
-  it("falls back to move number for older packs without a phase", () => {
-    const legacy = (moveNumber: number) =>
+  it("falls back to the build-time phaseFor logic for older packs without a phase", () => {
+    const legacy = (moveNumber: number, fen = START) =>
       puzzle({
         id: `old-${moveNumber}`,
+        fen,
         source: {
           ...puzzle({ id: "base" }).source,
           moveNumber,
@@ -106,6 +115,9 @@ describe("crush phase classification", () => {
     expect(crushPhaseOfPuzzle(legacy(10))).toBe("opening");
     expect(crushPhaseOfPuzzle(legacy(11))).toBe("middlegame");
     expect(crushPhaseOfPuzzle(legacy(40))).toBe("middlegame");
+    const endgameFen = "8/8/8/8/8/4k3/4p3/4K3 w - - 0 40";
+    expect(crushPhaseOfPuzzle(legacy(40, endgameFen))).toBe("endgame");
+    expect(crushPhaseOfPuzzle(legacy(5, endgameFen))).toBe("endgame");
     const invalid = puzzle({
       id: "bad",
       source: { ...puzzle({ id: "x" }).source, moveNumber: 15 },
@@ -263,23 +275,84 @@ describe("crush puzzle build and validation phase field", () => {
     expect(built.puzzles[1].phase).toBe("middlegame");
   });
 
-  it("accepts optional phase on crush puzzles and rejects invalid phases", () => {
-    const crush = puzzle({ id: "cr-1" });
+  it("accepts optional phase and drops invalid crush puzzles instead of rejecting the pack", () => {
+    const crush = puzzle({ id: "cr-1", phase: "opening" });
     const withoutPhase = { ...crush } as Record<string, unknown>;
     delete withoutPhase.phase;
     expect(validateCoachPack(packWith([withoutPhase])).ok).toBe(true);
     expect(validateCoachPack(packWith([{ ...withoutPhase, phase: "opening" }])).ok).toBe(true);
     expect(validateCoachPack(packWith([{ ...withoutPhase, phase: "endgame" }])).ok).toBe(true);
-    expect(validateCoachPack(packWith([{ ...withoutPhase, phase: "late game" }])).ok).toBe(false);
-    expect(validateCoachPack(packWith([{ ...withoutPhase, type: "personal_puzzle" }])).ok).toBe(
-      false,
-    );
-    expect(
-      validateCoachPack({
-        ...(packWith([]) as Record<string, unknown>),
-        crushPuzzles: "not-an-array",
-      }).ok,
-    ).toBe(false);
+
+    const tooLongSolution = {
+      ...crush,
+      id: "cr-bad-solution",
+      solutionUci: ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4"],
+      solutionSan: ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4"],
+    };
+    const unknownMotif = {
+      ...crush,
+      id: "cr-bad-motif",
+      motifTags: ["not_a_motif"],
+    };
+    const missingGame = {
+      ...crush,
+      id: "cr-bad-game",
+      source: { ...crush.source, gameUrl: "https://www.chess.com/game/live/00000000" },
+    };
+    const invalidPhase = { ...crush, id: "cr-bad-phase", phase: "late game" };
+
+    // Old pack: each invalid crush puzzle is dropped, the valid one and the
+    // rest of the pack still load (both direct validation and import decode).
+    const mixed = packWith([crush, tooLongSolution, unknownMotif, missingGame, invalidPhase]);
+    const checked = validateCoachPack(mixed);
+    expect(checked.ok).toBe(true);
+    if (checked.ok) {
+      expect(checked.pack.games).toHaveLength(1);
+      expect(checked.pack.crushPuzzles?.map((p) => p.id)).toEqual(["cr-1"]);
+    }
+    const decoded = decodeCoachPackBytes(encodeCompactJson(mixed));
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok) {
+      expect(decoded.pack.crushPuzzles?.map((p) => p.id)).toEqual(["cr-1"]);
+    }
+
+    // A pack with no crushPuzzles at all still loads.
+    const { crushPuzzles: _unused, ...withoutCrush } = packWith([]) as Record<string, unknown>;
+    const noCrush = validateCoachPack(withoutCrush);
+    expect(noCrush.ok).toBe(true);
+    if (noCrush.ok) expect(noCrush.pack.crushPuzzles).toBeUndefined();
+
+    // A non-array crushPuzzles container is also ignored rather than fatal.
+    const badContainer = validateCoachPack({
+      ...(packWith([]) as Record<string, unknown>),
+      crushPuzzles: "not-an-array",
+    });
+    expect(badContainer.ok).toBe(true);
+    if (badContainer.ok) expect(badContainer.pack.crushPuzzles).toEqual([]);
+
+    // Personal puzzles stay strict.
+    const badPersonal = {
+      ...(packWith([]) as Record<string, unknown>),
+      puzzles: [
+        { ...crush, id: "pz-bad", type: "personal_puzzle", motifTags: ["not_a_motif"] },
+      ],
+    };
+    expect(validateCoachPack(badPersonal).ok).toBe(false);
+  });
+
+  it("drops invalid crush puzzles when loading a stored old pack", async () => {
+    const crush = puzzle({ id: "cr-old-valid", phase: "opening" });
+    const oldBad = {
+      ...crush,
+      id: "cr-old-bad",
+      solutionUci: ["e2e4", "e7e5", "g1f3", "b8c6", "f1b5", "a7a6", "b5a4"],
+    };
+    const raw = encodeCompactJson(packWith([crush, oldBad]));
+    vi.mocked(getMetaValue).mockResolvedValue(raw);
+    const loaded = await loadStoredCoachPack();
+    expect(loaded).not.toBeNull();
+    expect(loaded?.games).toHaveLength(1);
+    expect(loaded?.crushPuzzles?.map((p) => p.id)).toEqual(["cr-old-valid"]);
   });
 
   it("still maps a pack without crushPuzzles", () => {

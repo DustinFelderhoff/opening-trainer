@@ -2,7 +2,11 @@
 import {
   analyseGame,
 } from "./coach/analyze";
-import { fetchLatestGames, CoachFetchError, GAMES_PER_COLOR } from "./coach/fetch";
+import {
+  fetchLatestGames,
+  CoachFetchError,
+  resolvePerColorQuota,
+} from "./coach/fetch";
 import { parsePgn } from "./coach/pgn";
 import { buildCrushPuzzles, buildPuzzles } from "./coach/puzzles";
 import {
@@ -47,11 +51,9 @@ export async function runCoachAnalysis(options) {
     signal = null,
     onProgress = null,
   } = options || {};
-  const rawQuota = gamesPerColor ?? requestedGames ?? GAMES_PER_COLOR;
-  const perColorQuota =
-    Number.isFinite(rawQuota) && rawQuota > 0
-      ? Math.floor(rawQuota)
-      : GAMES_PER_COLOR;
+  // `requestedGames` is kept for older callers as the TOTAL number of games
+  // (split evenly across White and Black); new callers pass `gamesPerColor`.
+  const perColorQuota = resolvePerColorQuota({ gamesPerColor, requestedGames });
   const totalRequested = perColorQuota * 2;
   let session = null;
   const abortListener = () => {

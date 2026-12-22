@@ -129,6 +129,81 @@ function isValidReview(review: unknown): boolean {
   return true;
 }
 
+function isValidPuzzle(
+  puzzle: unknown,
+  expectedType: "personal_puzzle" | "crush_puzzle",
+  gameUrls: Set<string>,
+  seenPuzzleIds: Set<string>,
+): boolean {
+  if (!isObject(puzzle) || typeof puzzle.id !== "string" || !puzzle.id) return false;
+  if (seenPuzzleIds.has(puzzle.id)) return false;
+  seenPuzzleIds.add(puzzle.id);
+  if (puzzle.type !== expectedType || typeof puzzle.fen !== "string") return false;
+  if (puzzle.phase !== undefined) {
+    if (typeof puzzle.phase !== "string" || !CRUSH_PHASES.has(puzzle.phase)) return false;
+  }
+  let openingChess: Chess;
+  try {
+    openingChess = new Chess(puzzle.fen);
+  } catch {
+    return false;
+  }
+  const fen = puzzle.fen;
+  const turn = openingChess.turn() === "w" ? "white" : "black";
+  if (puzzle.sideToMove !== turn) return false;
+  if (
+    !Array.isArray(puzzle.solutionUci) ||
+    puzzle.solutionUci.length === 0 ||
+    puzzle.solutionUci.length > 6
+  ) {
+    return false;
+  }
+  if (!Array.isArray(puzzle.solutionSan) || puzzle.solutionSan.length === 0) return false;
+  const chess = new Chess(fen);
+  for (let i = 0; i < puzzle.solutionUci.length; i += 1) {
+    const uci = puzzle.solutionUci[i];
+    if (typeof uci !== "string") return false;
+    try {
+      const mv = chess.move({
+        from: uci.slice(0, 2),
+        to: uci.slice(2, 4),
+        ...(uci.length > 4 ? { promotion: uci[4].toLowerCase() } : {}),
+      });
+      if (puzzle.solutionSan[i] !== undefined && mv.san !== puzzle.solutionSan[i]) {
+        return false;
+      }
+    } catch {
+      return false;
+    }
+  }
+  if (!isObject(puzzle.bestMove)) return false;
+  if (
+    puzzle.bestMove.uci !== puzzle.solutionUci[0] ||
+    puzzle.bestMove.san !== puzzle.solutionSan[0]
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(puzzle.motifTags) ||
+    !puzzle.motifTags.every(
+      (m: unknown) => typeof m === "string" && COACH_MOTIFS.includes(m),
+    )
+  ) {
+    return false;
+  }
+  if (!isObject(puzzle.evaluation) || typeof puzzle.evaluation.gapWinPct !== "number") {
+    return false;
+  }
+  if (
+    !isObject(puzzle.source) ||
+    typeof puzzle.source.gameUrl !== "string" ||
+    !gameUrls.has(puzzle.source.gameUrl)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 function isValidPuzzleList(
   list: unknown[],
   expectedType: "personal_puzzle" | "crush_puzzle",
@@ -136,74 +211,28 @@ function isValidPuzzleList(
 ): boolean {
   const seenPuzzleIds = new Set<string>();
   for (const puzzle of list) {
-    if (!isObject(puzzle) || typeof puzzle.id !== "string" || !puzzle.id) return false;
-    if (seenPuzzleIds.has(puzzle.id)) return false;
-    seenPuzzleIds.add(puzzle.id);
-    if (puzzle.type !== expectedType || typeof puzzle.fen !== "string") return false;
-    if (puzzle.phase !== undefined) {
-      if (typeof puzzle.phase !== "string" || !CRUSH_PHASES.has(puzzle.phase)) return false;
-    }
-    let openingChess: Chess;
-    try {
-      openingChess = new Chess(puzzle.fen);
-    } catch {
-      return false;
-    }
-    const fen = puzzle.fen;
-    const turn = openingChess.turn() === "w" ? "white" : "black";
-    if (puzzle.sideToMove !== turn) return false;
-    if (
-      !Array.isArray(puzzle.solutionUci) ||
-      puzzle.solutionUci.length === 0 ||
-      puzzle.solutionUci.length > 6
-    ) {
-      return false;
-    }
-    if (!Array.isArray(puzzle.solutionSan) || puzzle.solutionSan.length === 0) return false;
-    const chess = new Chess(fen);
-    for (let i = 0; i < puzzle.solutionUci.length; i += 1) {
-      const uci = puzzle.solutionUci[i];
-      if (typeof uci !== "string") return false;
-      try {
-        const mv = chess.move({
-          from: uci.slice(0, 2),
-          to: uci.slice(2, 4),
-          ...(uci.length > 4 ? { promotion: uci[4].toLowerCase() } : {}),
-        });
-        if (puzzle.solutionSan[i] !== undefined && mv.san !== puzzle.solutionSan[i]) {
-          return false;
-        }
-      } catch {
-        return false;
-      }
-    }
-    if (!isObject(puzzle.bestMove)) return false;
-    if (
-      puzzle.bestMove.uci !== puzzle.solutionUci[0] ||
-      puzzle.bestMove.san !== puzzle.solutionSan[0]
-    ) {
-      return false;
-    }
-    if (
-      !Array.isArray(puzzle.motifTags) ||
-      !puzzle.motifTags.every(
-        (m: unknown) => typeof m === "string" && COACH_MOTIFS.includes(m),
-      )
-    ) {
-      return false;
-    }
-    if (!isObject(puzzle.evaluation) || typeof puzzle.evaluation.gapWinPct !== "number") {
-      return false;
-    }
-    if (
-      !isObject(puzzle.source) ||
-      typeof puzzle.source.gameUrl !== "string" ||
-      !gameUrls.has(puzzle.source.gameUrl)
-    ) {
-      return false;
-    }
+    if (!isValidPuzzle(puzzle, expectedType, gameUrls, seenPuzzleIds)) return false;
   }
   return true;
+}
+
+/**
+ * Crush puzzles were not validated by older app versions, so individual
+ * invalid entries are dropped instead of rejecting the whole stored/imported
+ * pack (an old pack must always keep loading).
+ */
+function validCrushPuzzleList(list: unknown[], gameUrls: Set<string>): unknown[] {
+  const seenPuzzleIds = new Set<string>();
+  const kept: unknown[] = [];
+  for (const puzzle of list) {
+    if (isValidPuzzle(puzzle, "crush_puzzle", gameUrls, seenPuzzleIds)) {
+      kept.push(puzzle);
+    } else {
+      const id = isObject(puzzle) && typeof puzzle.id === "string" ? puzzle.id : "?";
+      console.warn(`Dropping invalid crush puzzle ${id} from coach pack.`);
+    }
+  }
+  return kept;
 }
 
 /** Validates an imported coach pack (JSON or LCJ1 decoded) using chess.js. */
@@ -243,9 +272,14 @@ export function validateCoachPack(
   if (!isObject(value.source) || !isObject(value.analysisSettings)) return fail;
 
   if (!isValidPuzzleList(value.puzzles, "personal_puzzle", gameUrls)) return fail;
+  let pack = value as unknown as CoachPack;
   if (value.crushPuzzles !== undefined) {
-    if (!Array.isArray(value.crushPuzzles)) return fail;
-    if (!isValidPuzzleList(value.crushPuzzles, "crush_puzzle", gameUrls)) return fail;
+    const rawCrush = Array.isArray(value.crushPuzzles) ? value.crushPuzzles : [];
+    const validCrush = validCrushPuzzleList(rawCrush, gameUrls);
+    pack = {
+      ...(value as unknown as Record<string, unknown>),
+      crushPuzzles: validCrush,
+    } as unknown as CoachPack;
   }
 
   const seenCardIds = new Set<string>();
@@ -295,7 +329,7 @@ export function validateCoachPack(
   ) {
     return fail;
   }
-  return { ok: true, pack: value as unknown as CoachPack };
+  return { ok: true, pack };
 }
 
 /** Decodes an imported coach-pack JSON or LCJ1 file and validates it. */

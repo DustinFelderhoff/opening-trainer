@@ -1,14 +1,29 @@
+import { Chess } from "chess.js";
 import { CRUSH_PHASES, type CoachPuzzle, type CrushPhase } from "./coachPack";
+import { phaseFor } from "./coach/util";
 
 export function isCrushPhase(value: unknown): value is CrushPhase {
   return value === "opening" || value === "middlegame" || value === "endgame";
 }
 
-/** Stored phase when present; older packs fall back to the move number. */
-export function crushPhaseOfPuzzle(puzzle: Pick<CoachPuzzle, "phase" | "source">): CrushPhase {
+/**
+ * Stored phase when present; older packs fall back to the same phaseFor
+ * classifier used by buildCrushPuzzles (opening/middlegame/endgame).
+ */
+export function crushPhaseOfPuzzle(
+  puzzle: Pick<CoachPuzzle, "phase" | "source" | "fen">,
+): CrushPhase {
   if (isCrushPhase(puzzle?.phase)) return puzzle.phase;
   const n = Number(puzzle?.source?.moveNumber);
-  return Number.isFinite(n) && n > 0 && n <= 10 ? "opening" : "middlegame";
+  const moveNumber = Number.isFinite(n) && n > 0 ? n : 1;
+  try {
+    if (typeof puzzle?.fen === "string" && puzzle.fen) {
+      return phaseFor(moveNumber, new Chess(puzzle.fen));
+    }
+  } catch {
+    // Fall through to the move-number approximation for invalid FENs.
+  }
+  return moveNumber <= 10 ? "opening" : "middlegame";
 }
 
 const PIECES: Record<string, string> = { N: "Knight", B: "Bishop", R: "Rook", Q: "Queen", K: "King" };

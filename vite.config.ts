@@ -95,8 +95,14 @@ function contentAssetsPlugin(): Plugin {
           source: readFileSync(file),
         });
       }
-      // checkpoints.json is bundled into the app (src/lib/checkpoints.ts); no
-      // separate copy is emitted to dist, so SW precache does not store it twice.
+      const checkpoints = join(CONTENT_ROOT, "plans", "checkpoints.json");
+      if (existsSync(checkpoints)) {
+        this.emitFile({
+          type: "asset",
+          fileName: "content/plans/checkpoints.json",
+          source: readFileSync(checkpoints),
+        });
+      }
       // Stockfish lite-single is emitted as lazy runtime assets (never precached):
       // neutral file names keep it outside the engine-in-dist size category,
       // and the engine client caches both files for offline after first use.

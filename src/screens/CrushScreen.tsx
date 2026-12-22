@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { PuzzleRecord } from "../lib/codec";
 import type { CoachPack } from "../lib/coachPack";
 import { mapCoachPackCrushPuzzles, type MappedCoachPuzzle } from "../lib/coachPack";
@@ -30,6 +30,10 @@ export interface CrushScreenProps {
   ) => PuzzleAttemptReward;
 }
 
+const PRACTISE_SET_LIMIT = 10;
+const FIRST_PAGE_ROWS = 10;
+const PAGE_STEP_ROWS = 20;
+
 interface Sequence {
   entries: MappedCoachPuzzle[];
   index: number;
@@ -49,15 +53,34 @@ export function CrushScreen({
   onOpenSettings,
   onPuzzleAttempt,
 }: CrushScreenProps) {
-  const [sequence, setSequence] = useState<Sequence | null>(null);
+  const [sequence, setSequenceState] = useState<Sequence | null>(null);
+  const sequenceRef = useRef<Sequence | null>(null);
   const [summary, setSummary] = useState<{ total: number; solved: number } | null>(null);
-  const mapped = coachPack ? mapCoachPackCrushPuzzles(coachPack) : [];
-  const byId = new Map(mapped.map((entry) => [entry.puzzle.id, entry] as const));
-  const sections = buildCrushSections(mapped.map((entry) => entry.puzzle));
+  const [visibleCount, setVisibleCount] = useState(FIRST_PAGE_ROWS);
+  const mapped = useMemo(
+    () => (coachPack ? mapCoachPackCrushPuzzles(coachPack) : []),
+    [coachPack],
+  );
+  const byId = useMemo(
+    () => new Map(mapped.map((entry) => [entry.puzzle.id, entry] as const)),
+    [mapped],
+  );
+  const sections = useMemo(
+    () => buildCrushSections(mapped.map((entry) => entry.puzzle)),
+    [mapped],
+  );
   const today = todayISO();
+
+  // Every sequence transition goes through the ref first so an onSolved and
+  // onNext fired in the same batch both see the latest solved count.
+  const setSequence = (next: Sequence | null) => {
+    sequenceRef.current = next;
+    setSequenceState(next);
+  };
 
   const start = (section: CrushSection) => {
     const entries = section.puzzles
+      .slice(0, PRACTISE_SET_LIMIT)
       .map((puzzle) => byId.get(puzzle.id))
       .filter((entry): entry is MappedCoachPuzzle => Boolean(entry));
     if (entries.length === 0) return;
@@ -71,19 +94,20 @@ export function CrushScreen({
   };
 
   const next = () => {
-    if (!sequence) return;
-    if (sequence.index + 1 < sequence.entries.length) {
-      setSequence({ ...sequence, index: sequence.index + 1 });
+    const cur = sequenceRef.current;
+    if (!cur) return;
+    if (cur.index + 1 < cur.entries.length) {
+      setSequence({ ...cur, index: cur.index + 1 });
     } else {
-      setSummary({ total: sequence.entries.length, solved: sequence.solved });
+      setSummary({ total: cur.entries.length, solved: cur.solved });
       setSequence(null);
     }
   };
 
   const onSolved = (firstTry: boolean) => {
-    if (firstTry) {
-      setSequence((cur) => (cur ? { ...cur, solved: cur.solved + 1 } : cur));
-    }
+    const cur = sequenceRef.current;
+    if (!firstTry || !cur) return;
+    setSequence({ ...cur, solved: cur.solved + 1 });
   };
 
   if (sequence) {
@@ -164,91 +188,104 @@ export function CrushScreen({
         </p>
       )}
 
-      {sections.map((section) => (
-        <section
-          key={section.phase}
-          aria-labelledby={`crush-${section.phase}-heading`}
-          className="space-y-2 rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
-        >
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2
-              id={`crush-${section.phase}-heading`}
-              className="font-display text-xl font-semibold text-ink"
-            >
-              {section.title}
-            </h2>
-            <span className="text-sm text-ink-soft">
-              {section.count === 0
-                ? "0 puzzles"
-                : `${countText(section.count, "puzzle", "puzzles")} · ${countText(
-                    section.gameCount,
-                    "game",
-                    "games",
-                  )}`}
-            </span>
-          </div>
-
-          {section.count === 0 ? (
-            <p className="rounded-xl bg-paper p-3 text-sm text-ink-soft">
-              No {section.phase} crush puzzles yet. Tap Get latest games to analyse your
-              games.
-            </p>
-          ) : (
-            <>
-              <div>
-                <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
-                  Opponent mistake patterns
-                </h3>
-                <ul className="mt-1 flex flex-wrap gap-x-3 text-sm text-ink-soft">
-                  {section.patterns.map((p) => (
-                    <li key={p.key}>
-                      <strong className="font-semibold text-ink">{p.label}</strong> ×{p.count}{" "}
-                      · {countText(p.games, "game", "games")}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <button
-                type="button"
-                onClick={() => start(section)}
-                className="min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white"
+      {sections.map((section) => {
+        const visiblePuzzles = section.puzzles.slice(0, visibleCount);
+        return (
+          <section
+            key={section.phase}
+            aria-labelledby={`crush-${section.phase}-heading`}
+            className="space-y-2 rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
+          >
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2
+                id={`crush-${section.phase}-heading`}
+                className="font-display text-xl font-semibold text-ink"
               >
-                Practise
-              </button>
-              <ul className="space-y-2">
-                {section.puzzles.map((puzzle) => {
-                  const entry = byId.get(puzzle.id);
-                  if (!entry) return null;
-                  const card = progress.cards[entry.record.id];
-                  const due = !card || card.due <= today;
-                  return (
-                    <li key={entry.record.id}>
-                      <button
-                        type="button"
-                        onClick={() => startOne(entry)}
-                        aria-label={`Practise ${puzzle.title}`}
-                        className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border border-paper-deep bg-paper px-3 py-2 text-left text-sm"
-                      >
-                        <span className="min-w-0">
-                          <span className="block font-semibold text-ink">
-                            {puzzle.title}
+                {section.title}
+              </h2>
+              <span className="text-sm text-ink-soft">
+                {section.count === 0
+                  ? "0 puzzles"
+                  : `${countText(section.count, "puzzle", "puzzles")} · ${countText(
+                      section.gameCount,
+                      "game",
+                      "games",
+                    )}`}
+              </span>
+            </div>
+
+            {section.count === 0 ? (
+              <p className="rounded-xl bg-paper p-3 text-sm text-ink-soft">
+                No {section.phase} crush puzzles yet. Tap Get latest games to analyse your
+                games.
+              </p>
+            ) : (
+              <>
+                <div>
+                  <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-ink-soft">
+                    Opponent mistake patterns
+                  </h3>
+                  <ul className="mt-1 flex flex-wrap gap-x-3 text-sm text-ink-soft">
+                    {section.patterns.map((p) => (
+                      <li key={p.key}>
+                        <strong className="font-semibold text-ink">{p.label}</strong> ×
+                        {p.count} · {countText(p.games, "game", "games")}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => start(section)}
+                  className="min-h-12 w-full rounded-2xl bg-pine px-4 text-sm font-semibold text-white"
+                >
+                  Practise
+                </button>
+                <ul className="space-y-2">
+                  {visiblePuzzles.map((puzzle) => {
+                    const entry = byId.get(puzzle.id);
+                    if (!entry) return null;
+                    const card = progress.cards[entry.record.id];
+                    const due = !card || card.due <= today;
+                    return (
+                      <li key={entry.record.id}>
+                        <button
+                          type="button"
+                          onClick={() => startOne(entry)}
+                          aria-label={`Practise ${puzzle.title}`}
+                          className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl border border-paper-deep bg-paper px-3 py-2 text-left text-sm"
+                        >
+                          <span className="min-w-0">
+                            <span className="block font-semibold text-ink">
+                              {puzzle.title}
+                            </span>
+                            <span className="block text-ink-soft">
+                              vs {puzzle.source.opponent} · move{" "}
+                              {puzzle.source.moveNumber} · opponent played{" "}
+                              {puzzle.source.playedSan} ·{" "}
+                              {due ? "Due today" : `Due ${card.due}`}
+                            </span>
                           </span>
-                          <span className="block text-ink-soft">
-                            vs {puzzle.source.opponent} · move {puzzle.source.moveNumber} ·{" "}
-                            {puzzle.source.playedSan} ·{" "}
-                            {due ? "Due today" : `Due ${card.due}`}
-                          </span>
-                        </span>
-                        <span className="shrink-0 font-semibold text-pine">Practise</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </>
-          )}
-        </section>
-      ))}
+                          <span className="shrink-0 font-semibold text-pine">Practise</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+                {section.puzzles.length > visibleCount && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((n) => n + PAGE_STEP_ROWS)}
+                    className="min-h-11 w-full rounded-xl border border-paper-deep bg-paper px-4 text-sm font-semibold text-ink"
+                  >
+                    Show more puzzles
+                  </button>
+                )}
+              </>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }

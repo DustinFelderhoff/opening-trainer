@@ -135,6 +135,20 @@ function monthKeyOf(url) {
 export const GAMES_PER_COLOR = 50;
 
 /**
+ * Resolves the per-colour quota. New callers pass `gamesPerColor`; legacy
+ * `requestedGames` is a TOTAL split across White and Black.
+ */
+export function resolvePerColorQuota({ gamesPerColor, requestedGames } = {}) {
+  if (Number.isFinite(gamesPerColor) && gamesPerColor > 0) {
+    return Math.floor(gamesPerColor);
+  }
+  if (Number.isFinite(requestedGames) && requestedGames > 0) {
+    return Math.max(1, Math.floor(requestedGames / 2));
+  }
+  return GAMES_PER_COLOR;
+}
+
+/**
  * @typedef {object} FetchLatestGamesOptions
  * @property {string} username
  * @property {number} [games] per-colour quota (default 50 White + 50 Black)

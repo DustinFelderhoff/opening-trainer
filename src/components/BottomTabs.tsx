@@ -30,7 +30,7 @@ export function BottomTabs({ active, onChange }: BottomTabsProps) {
               type="button"
               aria-current={selected ? "page" : undefined}
               onClick={() => onChange(id)}
-              className={`flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-0.5 py-1.5 text-sm font-semibold leading-tight transition-colors ${
+              className={`flex min-h-14 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-0 py-1.5 text-sm font-semibold leading-tight tracking-tight transition-colors ${
                 selected
                   ? "bg-sage text-pine"
                   : "text-ink-soft hover:bg-paper hover:text-ink"
