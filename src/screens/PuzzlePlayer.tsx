@@ -297,14 +297,14 @@ export function PuzzlePlayer({
       <div className="puzzle-panel">
         {result ? (
           <section
-            className={`rounded-panel border px-3 py-1.5 shadow-sm ${
+            className={`rounded-panel border px-3 py-1 shadow-sm ${
               result.solved && result.firstTry
                 ? "border-sage-deep bg-sage/70"
                 : "border-amber/25 bg-amber-soft/75"
             }`}
           >
-            <div className="flex items-baseline justify-between gap-2">
-              <h2 className="min-w-0 truncate font-display text-section font-semibold leading-tight text-ink">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="min-w-0 truncate font-display text-section font-semibold leading-none text-ink">
                 {coachPuzzle
                   ? result.solved
                     ? result.firstTry
@@ -318,22 +318,22 @@ export function PuzzlePlayer({
                     : "Solution shown — no XP"}
               </h2>
               {result.xpGained > 0 && (
-                <span className="shrink-0 text-sm font-bold text-pine">
+                <span className="shrink-0 text-sm font-bold leading-none text-pine">
                   +{result.xpGained} XP{result.potdBonus ? " · POTD" : ""}
                 </span>
               )}
             </div>
-            <div className="mt-0.5 text-sm leading-tight text-ink-soft">
+            <div className="mt-0.5 text-sm leading-none text-ink-soft">
               {coachPuzzle && (
-                <p className="truncate text-ink">
+                <p className="break-words text-ink">
                   Solution:{" "}
                   <strong className="font-bold">
                     {coachPuzzle.solutionSan.join(" ")}
                   </strong>
                 </p>
               )}
-              {coachPuzzle && (
-                <p className="truncate">
+              {coachPuzzle && !sessionDone && (
+                <p className="break-words">
                   vs {coachPuzzle.source.opponent} · move{" "}
                   {coachPuzzle.source.moveNumber} · {coachPuzzle.source.playedSan}
                 </p>
@@ -346,7 +346,7 @@ export function PuzzlePlayer({
                 </p>
               )}
               {result.unlockedBadgeIds.length > 0 && (
-                <p role="status" className="truncate">
+                <p role="status" className="break-words">
                   Badge unlocked:{" "}
                   {result.unlockedBadgeIds
                     .map(
@@ -358,18 +358,18 @@ export function PuzzlePlayer({
                 </p>
               )}
               {sessionDone && (
-                <p className="truncate font-semibold text-ink-soft">
+                <p className="break-words font-semibold text-ink-soft">
                   {sessionDone}
                 </p>
               )}
             </div>
-            <div className="mt-1.5 grid grid-cols-2 gap-2">
+            <div className="mt-1 grid grid-cols-2 gap-2">
               {onNext ? (
                 <>
-                  <Button variant="primary" className="px-2!" onClick={onNext}>
+                  <Button variant="primary" className="px-1!" onClick={onNext}>
                     {nextLabel}
                   </Button>
-                  <Button variant="secondary" className="px-2!" onClick={onExit}>
+                  <Button variant="secondary" className="px-1!" onClick={onExit}>
                     {exitLabel}
                   </Button>
                 </>

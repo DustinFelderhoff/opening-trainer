@@ -185,12 +185,22 @@ export function TodayScreen({
   const openingSession = todayUi.openingSession;
 
   useEffect(() => {
-    const active = Boolean(personalSession) || showPotd;
+    const active =
+      Boolean(personalSession) ||
+      Boolean(openingSession) ||
+      Boolean(showCheckpointId) ||
+      showPotd;
     onSolverActiveChange?.(active);
     return () => {
       if (active) onSolverActiveChange?.(false);
     };
-  }, [personalSession, showPotd, onSolverActiveChange]);
+  }, [
+    personalSession,
+    openingSession,
+    showCheckpointId,
+    showPotd,
+    onSolverActiveChange,
+  ]);
   const rewards = progress.rewards ?? emptyRewards();
   const rewardsXp = rewards.xp;
   const level = levelProgress(rewardsXp);
@@ -200,6 +210,7 @@ export function TodayScreen({
   const potdPuzzle = corePack ? selectPuzzleOfDayRecord(corePack, today) : null;
   const plannedStats = puzzleBandStats(rewards, plannedBand, {
     excludePotdId: potdPuzzle?.id,
+    potdDate: today,
   });
   const potdEntry = plan?.puzzleOfTheDay ?? rewards.potdLog[today];
   const potdState =

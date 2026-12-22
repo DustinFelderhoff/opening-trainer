@@ -896,30 +896,26 @@ export function evaluateBadges(
 export function puzzleBandStats(
   rewards: RewardsData,
   band: BandId,
-  options?: { excludePotdId?: string | null },
+  options?: { excludePotdId?: string | null; potdDate?: string | null },
 ): { attempted: number; firstTrySolved: number } {
   const stats = bandStatsFromRewards(rewards, band);
   const id = options?.excludePotdId;
   if (!id) return stats;
-  const entry = rewards.puzzleLog[id];
-  if (entry) {
-    if (entry.band !== band) return stats;
-    return {
-      attempted: stats.attempted - 1,
-      firstTrySolved: stats.firstTrySolved - (entry.firstTrySolved ? 1 : 0),
-    };
-  }
-  const potd = Object.values(rewards.potdLog).find((item) => item.puzzleId === id);
+  const potd = options?.potdDate ? rewards.potdLog[options.potdDate] : undefined;
   if (
     !potd ||
+    potd.puzzleId !== id ||
     potd.band !== band ||
     (potd.attempts === 0 && !potd.solved)
   ) {
     return stats;
   }
   return {
-    attempted: stats.attempted - 1,
-    firstTrySolved: stats.firstTrySolved - (potd.firstTrySolved ? 1 : 0),
+    attempted: Math.max(0, stats.attempted - 1),
+    firstTrySolved: Math.max(
+      0,
+      stats.firstTrySolved - (potd.firstTrySolved ? 1 : 0),
+    ),
   };
 }
 

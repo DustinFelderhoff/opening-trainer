@@ -1,6 +1,52 @@
 // Pure view-model helpers for the Today tab. Kept separate from the React
 // components so the layout decisions can be unit tested.
 
+import type { Tab } from "./BottomTabs";
+
+export type ViewTabInput =
+  | { kind: "tabs"; tab: Tab }
+  | { kind: "learn"; returnTo: LearnReturnTo }
+  | { kind: "drill"; returnTo: LearnReturnTo }
+  | { kind: "review" }
+  | { kind: "plan"; returnTab: Tab }
+  | { kind: "focus"; returnTab: Tab };
+
+export function tabForView(view: ViewTabInput): Tab {
+  if (view.kind === "tabs") return view.tab;
+  if (view.kind === "review") return "today";
+  if (view.kind === "learn" || view.kind === "drill") {
+    return view.returnTo === "path" ? "today" : view.returnTo;
+  }
+  return view.returnTab;
+}
+
+export interface DrillLabelInput {
+  session: boolean;
+  backLabel?: string;
+  doneLabel?: string;
+  exitLabel?: string;
+}
+
+export interface DrillLabels {
+  headerBack: string;
+  donePrimary: string;
+  secondary: string;
+  secondaryExits: boolean;
+}
+
+export function drillLabels(input: DrillLabelInput): DrillLabels {
+  const sessionExit = input.exitLabel ?? "End session";
+  return {
+    headerBack: input.session ? sessionExit : (input.backLabel ?? "Openings"),
+    donePrimary: input.doneLabel ?? "Done",
+    secondary:
+      input.session || input.exitLabel !== undefined
+        ? sessionExit
+        : "Drill again",
+    secondaryExits: input.session || input.exitLabel !== undefined,
+  };
+}
+
 export interface GamesSummaryInput {
   gameCount: number;
   reviewCount: number;

@@ -5,6 +5,7 @@ import { Alert, Button } from "./components/ui";
 import { LONDON_GUIDE_TITLE } from "./components/openingsGroups";
 import {
   learnBackLabel,
+  tabForView,
   type LastSetSummary,
   type LearnReturnTo,
   type SessionSummary,
@@ -125,15 +126,6 @@ type View =
   | { kind: "review"; gameId: string }
   | { kind: "plan"; returnTab: Tab }
   | { kind: "focus"; returnTab: Tab };
-
-function tabForView(view: View): Tab {
-  if (view.kind === "tabs") return view.tab;
-  if (view.kind === "review") return "today";
-  if (view.kind === "learn" || view.kind === "drill") {
-    return view.returnTo === "path" ? "today" : view.returnTo;
-  }
-  return view.returnTab;
-}
 
 export interface CoachRunView {
   running: boolean;
@@ -1403,7 +1395,10 @@ export default function App() {
   };
 
   const showTabs = !(view.kind === "drill" && session !== null);
-  const isOneScreenView = view.kind === "drill" || view.kind === "review";
+  const isOneScreenView =
+    view.kind === "drill" ||
+    view.kind === "review" ||
+    (view.kind === "focus" && solverActive);
   const playerActive = isOneScreenView || solverActive;
 
   return (

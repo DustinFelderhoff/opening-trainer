@@ -7,6 +7,7 @@ import {
   type BoardMarker,
 } from "../components/ChessBoard";
 import { Button, PlayerHeader, ProgressBar } from "../components/ui";
+import { drillLabels } from "../components/todayModel";
 import { sideToMoveName } from "../lib/chessText";
 import {
   createDrill,
@@ -66,8 +67,8 @@ function welcomeMessage(state: DrillState): string {
 export function DrillScreen({
   line,
   session = null,
-  backLabel = "Openings",
-  doneLabel = "Done",
+  backLabel,
+  doneLabel,
   exitLabel,
   onExit,
   onGrade,
@@ -215,8 +216,12 @@ export function DrillScreen({
   const boardInstruction = hint
     ? `Not in the line — play ${hint.san} (${hint.from} → ${hint.to}). Try again.`
     : message;
-  const sessionExitLabel = exitLabel ?? "End session";
-  const headerBackLabel = session ? sessionExitLabel : backLabel;
+  const labels = drillLabels({
+    session: Boolean(session),
+    backLabel,
+    doneLabel,
+    exitLabel,
+  });
 
   return (
     <div className="player-screen">
@@ -229,39 +234,32 @@ export function DrillScreen({
         {announcement}
       </p>
       {session ? (
-        <PlayerHeader
-          back={{ label: headerBackLabel, onClick: onExit }}
-          right={
-            <span className="rounded-full bg-sand px-3 py-1 text-body font-semibold tabular-nums text-ink-soft">
-              Line {session.index + 1} of {session.total}
-            </span>
-          }
-          belowBack={
-            <ProgressBar
-              value={session.index + (result ? 1 : 0)}
-              max={session.total}
-              label="Review session progress"
-              className="mt-2"
-            />
-          }
-          eyebrow={`Drill · ${line.color === "white" ? "You play White" : "You play Black"}`}
-          title={line.name}
-          meta={
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
-                {line.eco}
+        <div className="shrink-0">
+          <PlayerHeader
+            layout="compact"
+            back={{ label: labels.headerBack, onClick: onExit }}
+            right={
+              <span className="shrink-0 rounded-full bg-sand px-2.5 py-1 text-sm font-semibold tabular-nums text-ink-soft">
+                Line {session.index + 1} of {session.total}
               </span>
-              <span>
-                Your move {Math.min(progress.played + 1, progress.total)} of{" "}
-                {progress.total}
-              </span>
-            </div>
-          }
-        />
+            }
+            title={line.name}
+            meta={`Drill · You play ${playerName} · Move ${Math.min(
+              progress.played + 1,
+              progress.total,
+            )} of ${progress.total}`}
+          />
+          <ProgressBar
+            value={session.index + (result ? 1 : 0)}
+            max={session.total}
+            label="Review session progress"
+            className="mt-1"
+          />
+        </div>
       ) : (
         <PlayerHeader
           layout="compact"
-          back={{ label: headerBackLabel, onClick: onExit }}
+          back={{ label: labels.headerBack, onClick: onExit }}
           title={line.name}
           meta={`Drill · You play ${playerName} · ${line.eco} · Move ${Math.min(
             progress.played + 1,
@@ -306,7 +304,9 @@ export function DrillScreen({
             {result.passed && gradeOutcome && gradeOutcome.xpGained > 0 && (
               <p className="mt-1 text-sm font-bold text-pine">
                 +{gradeOutcome.xpGained} XP
-                {gradeOutcome.masteryBonus ? " · Mastered" : ""}
+                {gradeOutcome.masteryBonus
+                  ? " · Mastery bonus: +50 XP · Mastered"
+                  : ""}
               </p>
             )}
             {result.passed &&
@@ -335,31 +335,21 @@ export function DrillScreen({
                     className="px-2!"
                     onClick={onExit}
                   >
-                    {sessionExitLabel}
+                    {labels.secondary}
                   </Button>
                 </>
               ) : (
                 <>
                   <Button variant="primary" className="px-2!" onClick={onDone}>
-                    {doneLabel}
+                    {labels.donePrimary}
                   </Button>
-                  {exitLabel !== undefined ? (
-                    <Button
-                      variant="secondary"
-                      className="px-2!"
-                      onClick={onExit}
-                    >
-                      {exitLabel}
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="secondary"
-                      className="px-2!"
-                      onClick={resetDrill}
-                    >
-                      Drill again
-                    </Button>
-                  )}
+                  <Button
+                    variant="secondary"
+                    className="px-2!"
+                    onClick={labels.secondaryExits ? onExit : resetDrill}
+                  >
+                    {labels.secondary}
+                  </Button>
                 </>
               )}
             </div>

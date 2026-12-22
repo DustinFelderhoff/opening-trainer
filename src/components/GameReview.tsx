@@ -6,6 +6,7 @@ import type {
   CoachGame,
   CoachGameReview,
   CoachGameReviewMove,
+  CoachMoveClassification,
 } from "../lib/coachPack";
 import {
   classificationLabel,
@@ -19,6 +20,16 @@ const EMPTY: CoachGameReviewMove[] = [];
 
 function label(result: string): string {
   return result === "win" ? "Win" : result === "loss" ? "Loss" : "Draw";
+}
+
+function badgeClass(c: CoachMoveClassification): string {
+  return c === "blunder"
+    ? "border-brick/40 bg-brick-soft text-brick"
+    : c === "mistake"
+      ? "border-amber/40 bg-amber-soft text-amber"
+      : c === "inaccuracy"
+        ? "border-amber/25 bg-amber-soft/60 text-amber-soft"
+        : "border-paper-deep bg-paper text-ink-soft";
 }
 
 function accuracyText(value: number | null | undefined): string {
@@ -65,7 +76,7 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
         setIndex((v) => Math.min(last, Math.min(last, v) + 1));
       } else if (e.key === "Home") {
         e.preventDefault();
-        setIndex(0);
+        setIndex(-1);
         if (listRef.current) listRef.current.scrollTop = 0;
       } else if (e.key === "End") {
         e.preventDefault();
@@ -99,6 +110,16 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
     Math.min(100, move ? move.winPctWhiteAfter : review?.startWinPctWhite ?? 50),
   );
   const evalText = formatEvalText(evalNow);
+  const points = useMemo(() => {
+    const values = [review?.startWinPctWhite ?? 50, ...moves.map((m) => m.winPctWhiteAfter)];
+    return values
+      .map((v, i) => {
+        const x = values.length <= 1 ? 0 : (i / (values.length - 1)) * 100;
+        return `${x.toFixed(1)},${(30 - (Math.max(0, Math.min(100, v)) / 100) * 30).toFixed(1)}`;
+      })
+      .join(" ");
+  }, [review, moves]);
+  const markerX = moves.length ? ((current + 1) / moves.length) * 100 : 0;
 
   if (!review) {
     return (
@@ -181,7 +202,7 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
         />
       </div>
 
-      <div className="flex shrink-0 flex-col gap-1">
+      <div className="flex shrink-0 flex-col gap-0.5">
         <div
           ref={listRef}
           id="game-review-moves"
@@ -255,7 +276,34 @@ export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => vo
           </div>
         </div>
 
-        <div className="text-sm leading-tight text-ink-soft">
+        <div className="flex h-5 items-center gap-2">
+          <div
+            className="h-4 w-16 shrink-0 overflow-hidden rounded border border-paper-deep bg-card p-0.5"
+            role="img"
+            aria-label={
+              current < 0
+                ? "Evaluation graph, start position"
+                : `Evaluation graph, after move ${current + 1} of ${moves.length}`
+            }
+          >
+            <svg viewBox="0 0 100 30" preserveAspectRatio="none" className="h-full w-full" aria-hidden="true">
+              <line x1="0" y1="15" x2="100" y2="15" stroke="var(--color-paper-deep)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+              <polyline points={points} fill="none" stroke="var(--color-sage-deep)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+              <line x1={markerX} y1="0" x2={markerX} y2="30" stroke="var(--color-amber)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+            </svg>
+          </div>
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
+            {moveText}
+          </span>
+          {move && (
+            <span className={`shrink-0 rounded-lg border px-2 text-sm font-bold leading-none ${badgeClass(move.classification)}`}>
+              {classificationLabel(move.classification)}
+              {classificationMark(move.classification) ? ` ${classificationMark(move.classification)}` : ""}
+            </span>
+          )}
+        </div>
+
+        <div className="line-clamp-2 h-7 text-sm leading-none text-ink-soft">
           <span className="font-semibold text-ink">
             You {accuracyText(accuracy.user)} · Opp {accuracyText(accuracy.opponent)}
           </span>{" "}

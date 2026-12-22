@@ -233,9 +233,9 @@
 .review-moves {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px;
-  padding: 4px;
-  height: 11.875rem;
+  gap: 1px;
+  padding: 2px;
+  height: 11.5rem;
   overflow-y: auto;
 }
 

@@ -146,6 +146,7 @@ export function PuzzlesScreen({
   });
   const targetStats = puzzleBandStats(rewards, todayTarget.band, {
     excludePotdId: todayPotdId,
+    potdDate: today,
   });
 
   useEffect(() => {
