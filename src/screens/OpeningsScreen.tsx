@@ -213,7 +213,7 @@ export function OpeningsScreen({
                           </span>
                           <span className="mt-2 block">
                             <MasteryBar
-                              label={LONDON_GUIDE_TITLE}
+                              label="London lines"
                               mastered={summary.mastered}
                               total={summary.total}
                             />

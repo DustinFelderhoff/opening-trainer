@@ -85,11 +85,13 @@ export function LearnScreen({
   const colorLines = LINES_BY_COLOR[line.color];
   const title = guideTitle ?? line.name;
   const [guide, setGuide] = useState<string[]>(() =>
-    extendToLeaf(
-      tree,
-      line.moves,
-      Math.max(line.moves.length, INITIAL_LESSON_PLIES),
-    ),
+    guideTitle
+      ? extendToLeaf(tree, [])
+      : extendToLeaf(
+          tree,
+          line.moves,
+          Math.max(line.moves.length, INITIAL_LESSON_PLIES),
+        ),
   );
   const [step, setStep] = useState(0);
   const notifiedRef = useRef<Set<string>>(new Set());

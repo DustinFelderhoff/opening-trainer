@@ -59,8 +59,9 @@ export function showsStudyGuide(color: Color, query: string): boolean {
 }
 
 /**
- * Starting line for the London study guide: the shortest line named exactly
- * "London System" (a48-london-system), else the shortest line in the group.
+ * Representative line for the London study guide entry: the shortest line named
+ * exactly "London System" (a48-london-system), else the shortest group line.
+ * The guide itself walks the whole colour tree from the initial position.
  */
 export function pickStudyGuideRoot(lines: OpeningLine[]): OpeningLine | null {
   if (lines.length === 0) {

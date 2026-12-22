@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { repertoire } from "../data";
 import {
   branchAlternatives,
   buildLessonTree,
@@ -77,6 +78,37 @@ describe("lessonTree", () => {
     ).toEqual(["short", "mid"]);
   });
 
+  it("marks exactly the walked lines, dropping an abandoned branch after a switch", () => {
+    const repertoireLines = [
+      { id: "shortest", moves: ["d4"] },
+      { id: "trunk", moves: ["d4", "d5", "Nf3", "Nf6", "Bf4"] },
+      { id: "branch-a", moves: ["d4", "d5", "Nf3", "Nf6", "Bf4", "c5"] },
+      { id: "branch-b", moves: ["d4", "d5", "Nf3", "Nf6", "Bf4", "e6"] },
+      { id: "other-order", moves: ["d4", "Nf6", "Nf3", "d5", "Bf4"] },
+    ];
+    const switched = ["d4", "d5", "Nf3", "Nf6", "Bf4", "e6"];
+    expect(walkedLines(repertoireLines, switched).map((l) => l.id)).toEqual([
+      "shortest",
+      "trunk",
+      "branch-b",
+    ]);
+    // Partial walk of the shared prefix before switching marks no incomplete line.
+    expect(
+      walkedLines(repertoireLines, ["d4", "d5", "Nf3"]).map((l) => l.id),
+    ).toEqual(["shortest"]);
+    // Divergent same-length line is not over-marked.
+    expect(
+      walkedLines(repertoireLines, ["d4", "d5", "Nf3", "Nf6", "Bf4", "e6"]).map(
+        (l) => l.id,
+      ),
+    ).not.toContain("other-order");
+    expect(
+      walkedLines(repertoireLines, ["d4", "d5", "Nf3", "Nf6", "Bf4", "c5"]).map(
+        (l) => l.id,
+      ),
+    ).not.toContain("branch-b");
+  });
+
   it("lists sibling branch alternatives along a path in path order", () => {
     const options = branchAlternatives(root, [
       "d4",
@@ -91,5 +123,27 @@ describe("lessonTree", () => {
     ]);
     expect(options[0].prefix).toEqual(["d4"]);
     expect(options[1].prefix).toEqual(["d4", "Nf6", "Nf3"]);
+  });
+});
+
+describe("London study guide tree", () => {
+  const whiteLines = repertoire.openings.filter((opening) => opening.color === "white");
+  const whiteTree = buildLessonTree(whiteLines);
+
+  it("reaches every White repertoire line from the initial position through tree children", () => {
+    for (const line of whiteLines) {
+      expect(nodeAtPath(whiteTree, line.moves), line.id).not.toBeNull();
+    }
+  });
+
+  it("has a default guide path from the initial position that is a real line", () => {
+    const defaultPath = extendToLeaf(whiteTree, []);
+    expect(defaultPath.length).toBeGreaterThan(0);
+    expect(whiteLines.some((line) => line.moves.join(" ") === defaultPath.join(" "))).toBe(
+      true,
+    );
+    const walked = walkedLines(whiteLines, defaultPath);
+    expect(walked.length).toBeGreaterThan(0);
+    expect(walked.length).toBeLessThan(whiteLines.length);
   });
 });
