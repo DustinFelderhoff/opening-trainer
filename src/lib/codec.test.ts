@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   ATTEMPT_EVENT_CAP,
@@ -126,7 +126,10 @@ describe("codec format compatibility (reference vectors)", () => {
     expect(core.dailyCount).toBe(365);
     expect(core.dailyIndexes).toHaveLength(365);
     expect(core.puzzles).toHaveLength(365);
-    expect(core.manifest).toHaveLength(42);
+    const chunkFiles = readdirSync(new URL("packs/puzzles/", root)).filter(
+      (name) => name.endsWith(".lpk") && name !== "core.lpk",
+    );
+    expect(core.manifest).toHaveLength(chunkFiles.length);
     expect(core.__indexes).toBeUndefined();
     core.puzzles.forEach((puzzle, i) => {
       const expected = source.puzzles[core.dailyIndexes![i] as number];
