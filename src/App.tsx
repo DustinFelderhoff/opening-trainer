@@ -74,7 +74,7 @@ import {
 import type { Color, ProgressData } from "./lib/types";
 import { DrillScreen, type GradeOutcome } from "./screens/DrillScreen";
 import { OpeningsScreen } from "./screens/OpeningsScreen";
-import { PuzzlesScreen, type PuzzleMode } from "./screens/PuzzlesScreen";
+import type { PuzzleMode } from "./screens/PuzzlesScreen";
 import {
   initialTodayUi,
   TodayScreen,
@@ -106,17 +106,29 @@ const loadSettingsScreen = () =>
     default: module.SettingsScreen,
   }));
 
+const loadPuzzlesScreen = () =>
+  import("./screens/PuzzlesScreen").then((module) => ({
+    default: module.PuzzlesScreen,
+  }));
+
+const loadGameReview = () =>
+  import("./components/GameReview").then((module) => ({
+    default: module.GameReview,
+  }));
+
 const GAMES_PER_COLOR = 50;
 
 type View =
   | { kind: "tabs"; tab: Tab }
   | { kind: "learn"; lineId: string; returnTo: LearnReturnTo; studyGuide?: boolean }
   | { kind: "drill"; lineId: string; returnTo: LearnReturnTo }
+  | { kind: "review"; gameId: string }
   | { kind: "plan"; returnTab: Tab }
   | { kind: "focus"; returnTab: Tab };
 
 function tabForView(view: View): Tab {
   if (view.kind === "tabs") return view.tab;
+  if (view.kind === "review") return "today";
   if (view.kind === "learn" || view.kind === "drill") {
     return view.returnTo === "path" ? "today" : view.returnTo;
   }
@@ -170,6 +182,7 @@ export default function App() {
   const [pendingCardReturn, setPendingCardReturn] =
     useState<PendingCardReturn | null>(null);
   const [revealCardId, setRevealCardId] = useState<string | null>(null);
+  const [solverActive, setSolverActive] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(() =>
     Boolean((window as Window & { __openingTrainerUpdate?: boolean }).__openingTrainerUpdate),
   );
@@ -647,6 +660,7 @@ export default function App() {
     setAutoStartPuzzleSet(false);
     setPendingCardReturn(null);
     setRevealCardId(null);
+    setSolverActive(false);
   };
 
   const handleReplaceProgress = async (data: ProgressData) => {
@@ -802,6 +816,12 @@ export default function App() {
     progressRef.current = next;
     setProgress(next);
     persist(next);
+  };
+
+  const handleReviewGame = (gameId: string) => {
+    setNotice(null);
+    setSolverActive(false);
+    setView({ kind: "review", gameId });
   };
 
   const handleShowLine = (lineId: string, context?: ShowLineContext) => {
@@ -1063,6 +1083,8 @@ export default function App() {
           coachPack={coachPack}
           onOpeningCardAttempt={handleOpeningCardAttempt}
           onShowLine={handleShowLine}
+          onReviewGame={handleReviewGame}
+          onSolverActiveChange={setSolverActive}
           onOpenPlan={() => {
             setNotice(null);
             setView({ kind: "plan", returnTab: "today" });
@@ -1111,24 +1133,36 @@ export default function App() {
       );
     } else if (view.tab === "puzzles") {
       content = (
-        <PuzzlesScreen
-          progress={progress}
-          corePack={corePack}
-          coreError={coreError}
-          onRetryCore={() => setCoreRetryNonce((n) => n + 1)}
-          onPuzzleAttempt={handlePuzzleAttempt}
-          coachPack={coachPack}
-          onOpeningCardAttempt={handleOpeningCardAttempt}
-          onShowLine={handleShowLine}
-          mode={puzzleMode}
-          onModeChange={setPuzzleMode}
-          setOrigin={setOrigin}
-          onSetOriginChange={setSetOrigin}
-          onSetFinished={handleSetFinished}
-          revealCardId={revealCardId}
-          onRevealHandled={() => setRevealCardId(null)}
-          autoStartSet={autoStartPuzzleSet}
-          onAutoStartHandled={() => setAutoStartPuzzleSet(false)}
+        <LazyScreen
+          load={loadPuzzlesScreen}
+          fallback={
+            <p role="status" className="text-sm text-ink-soft">
+              Loading puzzles…
+            </p>
+          }
+          onBack={() => setView({ kind: "tabs", tab: "today" })}
+          render={(Screen) => (
+            <Screen
+              progress={progress}
+              corePack={corePack}
+              coreError={coreError}
+              onRetryCore={() => setCoreRetryNonce((n) => n + 1)}
+              onPuzzleAttempt={handlePuzzleAttempt}
+              coachPack={coachPack}
+              onOpeningCardAttempt={handleOpeningCardAttempt}
+              onShowLine={handleShowLine}
+              mode={puzzleMode}
+              onModeChange={setPuzzleMode}
+              setOrigin={setOrigin}
+              onSetOriginChange={setSetOrigin}
+              onSetFinished={handleSetFinished}
+              revealCardId={revealCardId}
+              onRevealHandled={() => setRevealCardId(null)}
+              autoStartSet={autoStartPuzzleSet}
+              onAutoStartHandled={() => setAutoStartPuzzleSet(false)}
+              onSolverActiveChange={setSolverActive}
+            />
+          )}
         />
       );
     } else if (view.tab === "crush") {
@@ -1155,6 +1189,7 @@ export default function App() {
               onCancelAnalysis={handleCancelAnalysis}
               onOpenSettings={() => setView({ kind: "tabs", tab: "settings" })}
               onPuzzleAttempt={handlePuzzleAttempt}
+              onSolverActiveChange={setSolverActive}
             />
           )}
         />
@@ -1199,6 +1234,36 @@ export default function App() {
         />
       );
     }
+  } else if (view.kind === "review") {
+    const reviewGame =
+      coachPack?.games.find(
+        (game) => game.id === view.gameId && game.review,
+      ) ?? null;
+    const exitReview = () => setView({ kind: "tabs", tab: "today" });
+    content = reviewGame ? (
+      <LazyScreen
+        load={loadGameReview}
+        fallback={
+          <p role="status" className="text-sm text-ink-soft">
+            Loading game review…
+          </p>
+        }
+        onBack={exitReview}
+        render={(Screen) => <Screen game={reviewGame} onExit={exitReview} />}
+      />
+    ) : (
+      <div className="rounded-3xl border border-paper-deep bg-card p-6 text-center shadow-sm">
+        <h1 className="font-display text-section font-semibold text-ink">
+          Review not found
+        </h1>
+        <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+          That game review is not stored in your saved coach pack.
+        </p>
+        <Button variant="primary" className="mt-4" onClick={exitReview}>
+          Back to Today
+        </Button>
+      </div>
+    );
   } else if (view.kind === "focus") {
     content = (
       <LazyScreen
@@ -1223,6 +1288,7 @@ export default function App() {
             onExit={() => setView({ kind: "tabs", tab: view.returnTab })}
             onStateChange={setFocusFlowState}
             initialState={focusFlowState}
+            onSolverActiveChange={setSolverActive}
           />
         )}
       />
@@ -1311,6 +1377,7 @@ export default function App() {
           session={
             session ? { index: session.index, total: session.queue.length } : null
           }
+          backLabel={view.returnTo === "path" ? "Back to path" : undefined}
           onExit={handleDrillExit}
           onGrade={handleGrade}
           onContinue={handleContinueSession}
@@ -1336,23 +1403,37 @@ export default function App() {
   };
 
   const showTabs = !(view.kind === "drill" && session !== null);
+  const isOneScreenView = view.kind === "drill" || view.kind === "review";
+  const playerActive = isOneScreenView || solverActive;
 
   return (
     <div className="flex min-h-dvh flex-col bg-paper">
-      <main className="pt-safe mx-auto min-h-0 w-full max-w-xl flex-1 px-4 pb-6">
-        {storageError && (
+      <main
+        className={`pt-safe mx-auto min-h-0 w-full max-w-xl flex-1 px-4 ${
+          isOneScreenView ? "pb-0" : "pb-6"
+        }`}
+      >
+        {!playerActive && storageError && (
           <Alert tone="warning" className="mb-4">
             {storageError}
           </Alert>
         )}
-        {coachRun.running && !(view.kind === "tabs" && view.tab === "settings") && (
-          <Alert tone="info" title="Analysis running" className="mb-4">
-            <span className="text-ink-soft">
-              {coachRun.text} ({Math.round(coachRun.percent)}%)
-            </span>
-          </Alert>
+        {playerActive && storageError && (
+          <p role="alert" className="sr-only">
+            {storageError}
+          </p>
         )}
-        {!(view.kind === "tabs" && view.tab === "settings") &&
+        {!playerActive &&
+          coachRun.running &&
+          !(view.kind === "tabs" && view.tab === "settings") && (
+            <Alert tone="info" title="Analysis running" className="mb-4">
+              <span className="text-ink-soft">
+                {coachRun.text} ({Math.round(coachRun.percent)}%)
+              </span>
+            </Alert>
+          )}
+        {!playerActive &&
+          !(view.kind === "tabs" && view.tab === "settings") &&
           (coachRun.error || coachRun.result) && (
             <Alert
               tone={coachOutcomeTone(coachRun.kind, coachRun.error)}
@@ -1364,7 +1445,7 @@ export default function App() {
         {content}
       </main>
       <div className="sticky bottom-0 z-40 w-full shrink-0">
-        {updateAvailable && (
+        {updateAvailable && !playerActive && (
           <div
             role="status"
             aria-live="polite"

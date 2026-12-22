@@ -239,6 +239,12 @@ describe("session and set summaries", () => {
     expect(sessionDoneLine("card", 1, 1, 0, false)).toBe(
       "1 of 1 due opening cards attempted",
     );
+    expect(sessionDoneLine("puzzle", 2, 2, 26, true, true)).toBe(
+      "2 of 2 due personal puzzles completed · +26 XP",
+    );
+    expect(sessionDoneLine("card", 1, 1, 0, true, true)).toBe(
+      "1 of 1 due opening cards completed",
+    );
   });
 
   it("maps learn return destinations to back labels", () => {

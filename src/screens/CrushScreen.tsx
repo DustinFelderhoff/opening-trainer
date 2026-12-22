@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Eyebrow, ScreenHeader } from "../components/ui";
 import type { PuzzleRecord } from "../lib/codec";
 import type { CoachPack } from "../lib/coachPack";
@@ -30,6 +30,7 @@ export interface CrushScreenProps {
     potdDate?: string,
     fromToday?: boolean,
   ) => PuzzleAttemptReward;
+  onSolverActiveChange?: (active: boolean) => void;
 }
 
 const PRACTISE_SET_LIMIT = 10;
@@ -54,6 +55,7 @@ export function CrushScreen({
   onCancelAnalysis,
   onOpenSettings,
   onPuzzleAttempt,
+  onSolverActiveChange,
 }: CrushScreenProps) {
   const [sequence, setSequenceState] = useState<Sequence | null>(null);
   const sequenceRef = useRef<Sequence | null>(null);
@@ -72,6 +74,14 @@ export function CrushScreen({
     [mapped],
   );
   const today = todayISO();
+
+  useEffect(() => {
+    const active = Boolean(sequence);
+    onSolverActiveChange?.(active);
+    return () => {
+      if (active) onSolverActiveChange?.(false);
+    };
+  }, [sequence, onSolverActiveChange]);
 
   // Every sequence transition goes through the ref first so an onSolved and
   // onNext fired in the same batch both see the latest solved count.

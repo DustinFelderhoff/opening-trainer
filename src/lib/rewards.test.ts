@@ -865,4 +865,41 @@ describe("puzzleBandStats POTD exclusion", () => {
       puzzleBandStats(rewards, "800-999", { excludePotdId: "today-potd" }),
     ).toEqual({ attempted: 1, firstTrySolved: 1 });
   });
+
+  it("excludes today's POTD after its log entry has compacted into puzzleAggregates", () => {
+    const rewards = {
+      ...emptyRewards(),
+      puzzleAggregates: {
+        "800-999|london": {
+          attempted: 1,
+          firstTrySolved: 1,
+          solved: 1,
+          xpAwarded: 6,
+          attempts: 1,
+        },
+      },
+      potdLog: {
+        "2026-12-19": {
+          puzzleId: "today-potd",
+          source: "lichess-puzzle-db" as const,
+          sourceId: "today-potd",
+          band: "800-999" as const,
+          solved: true,
+          firstTrySolved: true,
+          attempts: 1,
+          xpAwarded: 6,
+        },
+      },
+    };
+    expect(puzzleBandStats(rewards, "800-999")).toEqual({
+      attempted: 1,
+      firstTrySolved: 1,
+    });
+    expect(
+      puzzleBandStats(rewards, "800-999", { excludePotdId: "today-potd" }),
+    ).toEqual({ attempted: 0, firstTrySolved: 0 });
+    expect(
+      puzzleBandStats(rewards, "800-999", { excludePotdId: "other" }),
+    ).toEqual({ attempted: 1, firstTrySolved: 1 });
+  });
 });

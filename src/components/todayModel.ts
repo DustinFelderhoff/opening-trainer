@@ -84,9 +84,16 @@ export function sessionDoneLine(
   total: number,
   xp: number,
   completed: boolean,
+  hadFailure = false,
 ): string {
   const what = `due ${kind === "puzzle" ? "personal puzzles" : "opening cards"} ${
-    completed ? (kind === "puzzle" ? "solved" : "done") : "attempted"
+    !completed
+      ? "attempted"
+      : hadFailure
+        ? "completed"
+        : kind === "puzzle"
+          ? "solved"
+          : "done"
   }`;
   const xpSuffix = xp > 0 ? ` · +${xp} XP` : "";
   return `${done} of ${total} ${what}${xpSuffix}`;

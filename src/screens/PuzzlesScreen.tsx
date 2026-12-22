@@ -68,6 +68,7 @@ interface PuzzlesScreenProps {
   onAutoStartHandled?: () => void;
   revealCardId?: string | null;
   onRevealHandled?: () => void;
+  onSolverActiveChange?: (active: boolean) => void;
 }
 
 interface SequenceState {
@@ -108,6 +109,7 @@ export function PuzzlesScreen({
   onAutoStartHandled,
   revealCardId = null,
   onRevealHandled,
+  onSolverActiveChange,
 }: PuzzlesScreenProps) {
   const rewards = progress.rewards ?? emptyRewards();
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -318,6 +320,14 @@ export function PuzzlesScreen({
   const activeOpeningCard = openingCardId
     ? openingCards.find((card) => card.id === openingCardId)
     : undefined;
+
+  useEffect(() => {
+    const active = Boolean(sequence) || Boolean(activePersonal);
+    onSolverActiveChange?.(active);
+    return () => {
+      if (active) onSolverActiveChange?.(false);
+    };
+  }, [sequence, activePersonal, onSolverActiveChange]);
 
   if (activePersonal) {
     return (

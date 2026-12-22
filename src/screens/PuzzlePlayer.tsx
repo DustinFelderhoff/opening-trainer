@@ -297,58 +297,56 @@ export function PuzzlePlayer({
       <div className="puzzle-panel">
         {result ? (
           <section
-            className={`rounded-2xl border p-3 shadow-sm ${
+            className={`rounded-panel border px-3 py-1.5 shadow-sm ${
               result.solved && result.firstTry
                 ? "border-sage-deep bg-sage/70"
                 : "border-amber/25 bg-amber-soft/75"
             }`}
           >
-            <h2 className="font-display text-lg font-semibold leading-tight text-ink">
-              {coachPuzzle
-                ? result.solved
-                  ? result.firstTry
-                    ? "Correct — solved on the first try"
-                    : "Correct — solved"
-                  : "Solution shown — no XP"
-                : result.solved
-                  ? result.firstTry
-                    ? "Solved on the first try"
-                    : "Solved — no XP for this retry"
-                  : "Solution shown — no XP"}
-            </h2>
-            <div className="mt-1 space-y-1 text-sm leading-snug text-ink-soft">
+            <div className="flex items-baseline justify-between gap-2">
+              <h2 className="min-w-0 truncate font-display text-section font-semibold leading-tight text-ink">
+                {coachPuzzle
+                  ? result.solved
+                    ? result.firstTry
+                      ? "Correct — first try"
+                      : "Correct — solved"
+                    : "Solution shown — no XP"
+                  : result.solved
+                    ? result.firstTry
+                      ? "Solved on the first try"
+                      : "Solved — no XP for this retry"
+                    : "Solution shown — no XP"}
+              </h2>
+              {result.xpGained > 0 && (
+                <span className="shrink-0 text-sm font-bold text-pine">
+                  +{result.xpGained} XP{result.potdBonus ? " · POTD" : ""}
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 text-sm leading-tight text-ink-soft">
               {coachPuzzle && (
-                <p className="text-ink">
-                  Solution line:{" "}
+                <p className="truncate text-ink">
+                  Solution:{" "}
                   <strong className="font-bold">
                     {coachPuzzle.solutionSan.join(" ")}
                   </strong>
                 </p>
               )}
               {coachPuzzle && (
-                <p>
-                  {isCrush
-                    ? `Opponent played ${coachPuzzle.source.playedSan} at move ${coachPuzzle.source.moveNumber} vs ${coachPuzzle.source.opponent}.`
-                    : `From your game vs ${coachPuzzle.source.opponent}, move ${coachPuzzle.source.moveNumber}, ${coachPuzzle.source.playedSan} was played.`}
+                <p className="truncate">
+                  vs {coachPuzzle.source.opponent} · move{" "}
+                  {coachPuzzle.source.moveNumber} · {coachPuzzle.source.playedSan}
                 </p>
-              )}
-              {result.xpGained > 0 && (
-                <p className="text-base font-bold text-pine">
-                  +{result.xpGained} XP
-                </p>
-              )}
-              {result.potdBonus && (
-                <p className="font-semibold text-pine">+5 XP puzzle of the day</p>
               )}
               {result.xpGained === 0 && (
                 <p>
                   {result.solved
-                    ? "No XP for this attempt — only a first-try solve of a new puzzle pays XP."
-                    : "This puzzle is marked as attempted. A later solve pays no XP."}
+                    ? "No XP — this retry does not pay."
+                    : "No XP — solution was shown."}
                 </p>
               )}
               {result.unlockedBadgeIds.length > 0 && (
-                <p role="status">
+                <p role="status" className="truncate">
                   Badge unlocked:{" "}
                   {result.unlockedBadgeIds
                     .map(
@@ -359,27 +357,33 @@ export function PuzzlePlayer({
                     .join(", ")}
                 </p>
               )}
+              {sessionDone && (
+                <p className="truncate font-semibold text-ink-soft">
+                  {sessionDone}
+                </p>
+              )}
             </div>
-            {sessionDone && (
-              <p className="mt-2 text-sm font-semibold leading-snug text-ink-soft">
-                {sessionDone}
-              </p>
-            )}
-            <div className="mt-3 grid gap-2 sm:grid-cols-2">
-              {onNext && (
-                <Button variant="primary" onClick={onNext}>
-                  {nextLabel}
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              {onNext ? (
+                <>
+                  <Button variant="primary" className="px-2!" onClick={onNext}>
+                    {nextLabel}
+                  </Button>
+                  <Button variant="secondary" className="px-2!" onClick={onExit}>
+                    {exitLabel}
+                  </Button>
+                </>
+              ) : (
+                <Button variant="secondary" className="col-span-2" onClick={onExit}>
+                  {exitLabel}
                 </Button>
               )}
-              <Button variant="secondary" onClick={onExit}>
-                {exitLabel}
-              </Button>
             </div>
           </section>
         ) : (
           <div className="flex h-full flex-col gap-2">
             <div
-              className={`rounded-2xl border px-3 py-2 text-sm leading-snug ${
+              className={`rounded-panel border px-3 py-1.5 text-sm leading-snug ${
                 activeFailed
                   ? "border-brick/20 bg-brick-soft text-brick"
                   : "border-paper-deep bg-card text-ink-soft"
@@ -387,21 +391,21 @@ export function PuzzlePlayer({
             >
               <p>{feedback}</p>
               {activeFailed && coachPuzzle && (
-                <p className="mt-1 text-ink">
+                <p className="mt-0.5 text-ink">
                   {isCrush
-                    ? `Your opponent played ${coachPuzzle.source.playedSan} at move ${coachPuzzle.source.moveNumber}.`
-                    : `You played ${coachPuzzle.source.playedSan} in this game (move ${coachPuzzle.source.moveNumber}).`}
+                    ? `Opponent played ${coachPuzzle.source.playedSan} (move ${coachPuzzle.source.moveNumber}).`
+                    : `You played ${coachPuzzle.source.playedSan} (move ${coachPuzzle.source.moveNumber}).`}
                 </p>
               )}
               {activeFailed && hint && (
-                <p className="mt-1 text-ink">
+                <p className="mt-0.5 text-ink">
                   Expected move: <strong className="font-bold">{hint.san}</strong>{" "}
                   ({hint.from} → {hint.to})
                 </p>
               )}
-              {coachPuzzle && activeFailed && (
-                <p className="mt-1 text-ink">
-                  Solution line:{" "}
+              {activeFailed && coachPuzzle && (
+                <p className="mt-0.5 text-ink">
+                  Solution:{" "}
                   <strong className="font-bold">
                     {coachPuzzle.solutionSan.join(" ")}
                   </strong>
@@ -429,10 +433,12 @@ export function PuzzlePlayer({
               </Button>
             </div>
 
-            <p className="text-center text-sm leading-snug text-ink-soft">
-              Tap a piece, then tap a highlighted square. The opponent replies
-              automatically.
-            </p>
+            {!activeFailed && (
+              <p className="text-center text-sm leading-snug text-ink-soft">
+                Tap a piece, then tap a highlighted square. The opponent replies
+                automatically.
+              </p>
+            )}
           </div>
         )}
       </div>

@@ -899,13 +899,27 @@ export function puzzleBandStats(
   options?: { excludePotdId?: string | null },
 ): { attempted: number; firstTrySolved: number } {
   const stats = bandStatsFromRewards(rewards, band);
-  const entry = options?.excludePotdId
-    ? rewards.puzzleLog[options.excludePotdId]
-    : undefined;
-  if (!entry || entry.band !== band) return stats;
+  const id = options?.excludePotdId;
+  if (!id) return stats;
+  const entry = rewards.puzzleLog[id];
+  if (entry) {
+    if (entry.band !== band) return stats;
+    return {
+      attempted: stats.attempted - 1,
+      firstTrySolved: stats.firstTrySolved - (entry.firstTrySolved ? 1 : 0),
+    };
+  }
+  const potd = Object.values(rewards.potdLog).find((item) => item.puzzleId === id);
+  if (
+    !potd ||
+    potd.band !== band ||
+    (potd.attempts === 0 && !potd.solved)
+  ) {
+    return stats;
+  }
   return {
     attempted: stats.attempted - 1,
-    firstTrySolved: stats.firstTrySolved - (entry.firstTrySolved ? 1 : 0),
+    firstTrySolved: stats.firstTrySolved - (potd.firstTrySolved ? 1 : 0),
   };
 }
 

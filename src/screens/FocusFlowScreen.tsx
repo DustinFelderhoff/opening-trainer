@@ -57,6 +57,7 @@ export interface FocusFlowScreenProps {
   onExit: () => void;
   onStateChange?: (state: FocusFlowState) => void;
   initialState?: FocusFlowState | null;
+  onSolverActiveChange?: (active: boolean) => void;
 }
 
 type PuzzleStepState =
@@ -105,6 +106,7 @@ export function FocusFlowScreen({
   onExit,
   onStateChange,
   initialState,
+  onSolverActiveChange,
 }: FocusFlowScreenProps) {
   const initialStateRef = useRef<FocusFlowState | null | undefined>(initialState);
   const [flowState, setFlowState] = useState<FocusFlowState | null>(
@@ -159,6 +161,17 @@ export function FocusFlowScreen({
     if (!activeNodeId || !currentFocus) return null;
     return focusPathNodes(currentFocus).find((node) => node.id === activeNodeId) ?? null;
   }, [activeNodeId, currentFocus]);
+
+  const solverVisible = Boolean(
+    activeNode &&
+      (activeNode.kind !== "puzzles" || puzzleStep?.status === "ready"),
+  );
+  useEffect(() => {
+    onSolverActiveChange?.(solverVisible);
+    return () => {
+      if (solverVisible) onSolverActiveChange?.(false);
+    };
+  }, [solverVisible, onSolverActiveChange]);
 
   const applyFlowState = useCallback((next: FocusFlowState) => {
     const current = flowStateRef.current;
@@ -385,6 +398,7 @@ export function FocusFlowScreen({
           <LearnScreen
             key={`${activeNode.id}-${line.id}`}
             line={line}
+            backLabel="Back to path"
             onExit={backToPath}
             onDrill={(lineId) => startDrillStepFor(lineId)}
             onLearned={(lineId) => {
@@ -394,11 +408,16 @@ export function FocusFlowScreen({
           />
         );
       }
+      const nextAfter = nextFocusNode(currentFocus, flowState);
+      const hasNextStep = Boolean(nextAfter && nextAfter.id !== activeNode.id);
       return (
         <DrillScreen
           key={`${activeNode.id}-${line.id}`}
           line={line}
-          session={{ index: 0, total: 1 }}
+          session={null}
+          backLabel="Back to path"
+          exitLabel="Back to path"
+          doneLabel={hasNextStep ? "Continue to next step" : "Back to path"}
           onExit={backToPath}
           onGrade={(passed) => {
             const outcome = onGradeLine(line.id, passed);

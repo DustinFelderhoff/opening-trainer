@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { OPENING_GROUPS } from "../data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
 import { CHECKPOINT_BY_ID } from "../lib/checkpoints";
@@ -52,12 +52,6 @@ import {
 import { CheckpointPlayer } from "./CheckpointPlayer";
 import { PuzzlePlayer } from "./PuzzlePlayer";
 
-const LazyGameReview = lazy(() =>
-  import("../components/GameReview").then((module) => ({
-    default: module.GameReview,
-  })),
-);
-
 export interface TodaySession {
   ids: string[];
   index: number;
@@ -69,6 +63,7 @@ export interface TodayUi {
   personalSession: TodaySession | null;
   openingSession: TodaySession | null;
   sessionXp: number;
+  sessionFailed: boolean;
 }
 
 export const initialTodayUi: TodayUi = {
@@ -77,6 +72,7 @@ export const initialTodayUi: TodayUi = {
   personalSession: null,
   openingSession: null,
   sessionXp: 0,
+  sessionFailed: false,
 };
 
 interface TodayScreenProps {
@@ -108,6 +104,8 @@ interface TodayScreenProps {
     fromToday: boolean,
   ) => void;
   onShowLine: (lineId: string, context?: ShowLineContext) => void;
+  onReviewGame: (gameId: string) => void;
+  onSolverActiveChange?: (active: boolean) => void;
   onOpenPlan?: () => void;
   onOpenFocusFlow?: () => void;
   focusSummary?: { title: string; done: number; total: number } | null;
@@ -161,6 +159,8 @@ export function TodayScreen({
   coachPack = null,
   onOpeningCardAttempt,
   onShowLine,
+  onReviewGame,
+  onSolverActiveChange,
   onOpenPlan,
   onOpenFocusFlow,
   focusSummary = null,
@@ -176,7 +176,6 @@ export function TodayScreen({
   onOpenSettings,
 }: TodayScreenProps) {
   const [showPotd, setShowPotd] = useState(false);
-  const [reviewGameId, setReviewGameId] = useState<string | null>(null);
   const [showCheckpointId, setShowCheckpointId] = useState<string | null>(null);
   const [sessionSolved, setSessionSolved] = useState(false);
   const setUi = onTodayUiChange;
@@ -184,6 +183,14 @@ export function TodayScreen({
   const moreOpen = todayUi.moreOpen;
   const personalSession = todayUi.personalSession;
   const openingSession = todayUi.openingSession;
+
+  useEffect(() => {
+    const active = Boolean(personalSession) || showPotd;
+    onSolverActiveChange?.(active);
+    return () => {
+      if (active) onSolverActiveChange?.(false);
+    };
+  }, [personalSession, showPotd, onSolverActiveChange]);
   const rewards = progress.rewards ?? emptyRewards();
   const rewardsXp = rewards.xp;
   const level = levelProgress(rewardsXp);
@@ -239,9 +246,6 @@ export function TodayScreen({
     dueCoachOpeningCardIds(coachPack, progress, today)
   ).filter((id) => openingById.has(id));
   const crushCount = coachPack?.crushPuzzles?.length ?? 0;
-  const reviewGame = reviewGameId
-    ? coachPack?.games.find((game) => game.id === reviewGameId && game.review) ?? null
-    : null;
   const sessionXp = todayUi.sessionXp;
   const setCount = corePack
     ? plannedSetCapacity(corePack, plannedBand, planned, potdPuzzle)
@@ -254,7 +258,7 @@ export function TodayScreen({
     setUi((current) => {
       const active = current[key];
       if (action === "close") {
-        return { ...current, [key]: null, sessionXp: 0 };
+        return { ...current, [key]: null, sessionXp: 0, sessionFailed: false };
       }
       return active
         ? { ...current, [key]: { ...active, index: active.index + 1 } }
@@ -271,6 +275,7 @@ export function TodayScreen({
       ...current,
       [key]: { ids: [...ids], index: 0 },
       sessionXp: 0,
+      sessionFailed: false,
     }));
   };
   const recordPersonalAttempt: typeof onPuzzleAttempt = (...args) => {
@@ -278,27 +283,11 @@ export function TodayScreen({
     setUi((current) => ({
       ...current,
       sessionXp: current.sessionXp + reward.xpGained,
+      sessionFailed: current.sessionFailed || !args[1].solved,
     }));
     setSessionSolved(args[1].solved);
     return reward;
   };
-
-  if (reviewGame) {
-    return (
-      <Suspense
-        fallback={
-          <p role="status" className="text-sm text-ink-soft">
-            Loading game review…
-          </p>
-        }
-      >
-        <LazyGameReview
-          game={reviewGame}
-          onExit={() => setReviewGameId(null)}
-        />
-      </Suspense>
-    );
-  }
 
   if (personalSession) {
     const currentId = personalSession.ids[personalSession.index];
@@ -320,7 +309,14 @@ export function TodayScreen({
           sessionDone={
             hasNext
               ? undefined
-              : sessionDoneLine("puzzle", total, total, sessionXp, sessionSolved)
+              : sessionDoneLine(
+                  "puzzle",
+                  total,
+                  total,
+                  sessionXp,
+                  sessionSolved,
+                  todayUi.sessionFailed,
+                )
           }
           sessionInfo={
             total > 1
@@ -344,6 +340,10 @@ export function TodayScreen({
           fromToday
           onAttempt={(card, passed, fromToday) => {
             onOpeningCardAttempt(card, passed, fromToday);
+            setUi((current) => ({
+              ...current,
+              sessionFailed: current.sessionFailed || !passed,
+            }));
             setSessionSolved(passed);
           }}
           onShowLine={(lineId) =>
@@ -359,7 +359,14 @@ export function TodayScreen({
           sessionDone={
             hasNext
               ? undefined
-              : sessionDoneLine("card", total, total, sessionXp, sessionSolved)
+              : sessionDoneLine(
+                  "card",
+                  total,
+                  total,
+                  sessionXp,
+                  sessionSolved,
+                  todayUi.sessionFailed,
+                )
           }
           sessionInfo={
             total > 1 ? { index: openingSession.index, total } : null
@@ -766,7 +773,7 @@ export function TodayScreen({
               crushCount={crushCount}
               onReviewGame={(gameId) => {
                 onClearNotice();
-                setReviewGameId(gameId);
+                onReviewGame(gameId);
               }}
             />
           </div>
