@@ -102,16 +102,19 @@ export function openingFamilies(
   return families;
 }
 
-/** Keeps families with lines matching the query, preserving family and line order. */
+/** Keeps families with matching lines or a matching family name, preserving order. */
 export function filterOpeningFamilies(
   families: OpeningFamily[],
   query: string,
 ): OpeningFamily[] {
-  if (query.trim().length === 0) return families;
+  const normalized = query.trim().toLowerCase();
+  if (!normalized) return families;
   return families
     .map((family) => ({
       ...family,
-      lines: filterOpeningLines(family.lines, query),
+      lines: family.name.toLowerCase().includes(normalized)
+        ? family.lines
+        : filterOpeningLines(family.lines, query),
     }))
     .filter((family) => family.lines.length > 0);
 }
@@ -136,7 +139,7 @@ export function pickContinueLine(
     )[0];
   return (
     family.lines.find((line) => line.id === due?.lineId) ??
-    family.lines.find((line) => !progress.cards[line.id]) ??
+    family.lines.find((line) => !progress.introduced[line.id]) ??
     family.lines.find(
       (line) => lineStatus(progress, line.id) !== "mastered",
     ) ??

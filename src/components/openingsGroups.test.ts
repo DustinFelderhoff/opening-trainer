@@ -202,6 +202,12 @@ describe("filterOpeningFamilies", () => {
     expect(be2[0].lines.map((item) => item.id)).toEqual(["london-v2"]);
     expect(filterOpeningFamilies(families, "nonexistent")).toEqual([]);
   });
+
+  it("keeps all family lines when the family name matches", () => {
+    const other = filterOpeningFamilies(families, "other white");
+    expect(other.map((family) => family.id)).toEqual(["other-white"]);
+    expect(other[0].lines.map((item) => item.id)).toEqual(["qg-main"]);
+  });
 });
 
 describe("pickContinueLine", () => {
@@ -210,11 +216,20 @@ describe("pickContinueLine", () => {
   const today = "2026-12-21";
 
   function withCards(cards: ProgressData["cards"]): ProgressData {
-    return { ...emptyProgress(), cards };
+    return {
+      ...emptyProgress(),
+      cards,
+      introduced: Object.fromEntries(Object.keys(cards).map((id) => [id, today])),
+    };
   }
 
-  it("picks the first new line (main line first) on a fresh profile", () => {
+  it("picks the first line not yet introduced (main line first) on a fresh profile", () => {
     expect(pickContinueLine(london, emptyProgress(), today)?.id).toBe("london-main");
+    const introducedMain = {
+      ...emptyProgress(),
+      introduced: { "london-main": today },
+    };
+    expect(pickContinueLine(london, introducedMain, today)?.id).toBe("london-v1");
   });
 
   it("prefers the earliest due line in the family over new lines", () => {

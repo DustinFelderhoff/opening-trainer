@@ -38,6 +38,26 @@ interface OpeningsScreenProps {
   pendingScrollRef?: MutableRefObject<PendingScroll | null>;
 }
 
+/** Restores the pending Openings scroll target, falling back past hidden rows. */
+export function applyOpeningsPendingScroll(
+  pending: PendingScroll,
+  doc: Pick<Document, "querySelectorAll">,
+  win: Pick<Window, "scrollTo">,
+): void {
+  if (pending.sourceLineId) {
+    const row = Array.from(
+      doc.querySelectorAll<HTMLElement>("[data-line-id]"),
+    ).find((element) => element.dataset.lineId === pending.sourceLineId);
+    if (row && !row.closest("[hidden]")) {
+      row.scrollIntoView({ block: "center" });
+      return;
+    }
+  }
+  if (typeof pending.scrollY === "number") {
+    win.scrollTo({ top: pending.scrollY, left: 0, behavior: "auto" });
+  }
+}
+
 function StatusBadge({ status, id }: { status: LineStatus; id?: string }) {
   if (status === "mastered") {
     return (
@@ -102,10 +122,10 @@ export function OpeningsScreen({
   )?.id;
   const stickyFamily = isSearching
     ? undefined
-    : visibleFamilies.find(
+    : (visibleFamilies.find(
         (family) =>
           expandedFamilies[family.id] ?? family.id === defaultOpenId,
-      );
+      ) ?? visibleFamilies[0]);
   const stickyLine = stickyFamily
     ? pickContinueLine(stickyFamily, progress, today)
     : null;
@@ -121,18 +141,7 @@ export function OpeningsScreen({
     const pending = pendingScrollRef?.current;
     if (!pending || pending.tab !== "openings") return;
     pendingScrollRef!.current = null;
-    if (pending.sourceLineId) {
-      const row = Array.from(
-        document.querySelectorAll<HTMLElement>("[data-line-id]"),
-      ).find((element) => element.dataset.lineId === pending.sourceLineId);
-      if (row) {
-        row.scrollIntoView({ block: "center" });
-        return;
-      }
-    }
-    if (typeof pending.scrollY === "number") {
-      window.scrollTo({ top: pending.scrollY, left: 0, behavior: "auto" });
-    }
+    applyOpeningsPendingScroll(pending, document, window);
   }, [pendingScrollRef, query, expandedFamilies]);
 
   return (
@@ -197,11 +206,13 @@ export function OpeningsScreen({
             const open =
               isSearching ||
               (expandedFamilies[family.id] ?? family.id === defaultOpenId);
-            const summary = summarizeOpeningGroup(family.lines, progress);
-            const allTotal =
-              allFamilies.find((item) => item.id === family.id)?.lines.length ??
-              family.lines.length;
-            const distinguishingMoves = distinguishingMovesByLine(family.lines);
+            const fullFamily =
+              allFamilies.find((item) => item.id === family.id) ?? family;
+            const summary = summarizeOpeningGroup(fullFamily.lines, progress);
+            const allTotal = fullFamily.lines.length;
+            const distinguishingMoves = distinguishingMovesByLine(
+              fullFamily.lines,
+            );
             return (
               <section
                 key={family.id}
@@ -210,7 +221,10 @@ export function OpeningsScreen({
                 <Disclosure
                   id={`opening-family-${family.id}`}
                   open={open}
-                  onToggle={() => onToggleFamily(family.id, !open)}
+                  disabled={isSearching}
+                  onToggle={() => {
+                    if (!isSearching) onToggleFamily(family.id, !open);
+                  }}
                   trigger={
                     <span className="flex items-center gap-3 px-4 py-3">
                       <span

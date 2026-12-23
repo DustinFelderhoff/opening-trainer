@@ -369,6 +369,7 @@ export interface DisclosureProps {
   id?: string;
   open: boolean;
   onToggle: () => void;
+  disabled?: boolean;
   trigger: ReactNode;
   variant?: "row" | "button";
   children: ReactNode;
@@ -378,6 +379,7 @@ export function Disclosure({
   id,
   open,
   onToggle,
+  disabled = false,
   trigger,
   variant = "row",
   children,
@@ -390,7 +392,8 @@ export function Disclosure({
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
-        onClick={onToggle}
+        aria-disabled={disabled || undefined}
+        onClick={disabled ? undefined : onToggle}
         className={
           variant === "row"
             ? "flex min-h-11 w-full items-center justify-between gap-2 text-left transition-colors hover:bg-paper/60"
