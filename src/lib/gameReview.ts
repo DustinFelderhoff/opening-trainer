@@ -7,7 +7,14 @@ import {
 } from "./coachPack";
 import { ANALYSIS_SETTINGS } from "./coach/settings";
 import { cpWhiteIfCp, round1, winPctWhite } from "./coach/util";
-import { computeAccuracy } from "./gameReviewFormat";
+import {
+  classifyVerdict,
+  computeAccuracy,
+  explainReviewMove,
+  keyMomentsOf,
+  REVIEW_VERSION,
+} from "./gameReviewFormat";
+import type { CoachKeyMoment } from "./coachPack";
 
 export { accuracyFromAvgWinPctLoss, computeAccuracy } from "./gameReviewFormat";
 
@@ -104,6 +111,9 @@ export interface ReviewAnalysisMove {
   evalBefore?: unknown;
   evalAfter?: unknown;
   motifs?: unknown;
+  pvSan?: unknown;
+  fenAfter?: string;
+  opponentBestReply?: { san?: unknown; uci?: unknown } | null;
 }
 
 export interface ReviewAnalysisLike {
@@ -125,6 +135,8 @@ export function buildGameReview(analysis: ReviewAnalysisLike): CoachGameReview {
   const losses: { user: number[]; opponent: number[] } = { user: [], opponent: [] };
   list.forEach((m, i) => {
     const byUser = Boolean(m.byUser);
+    const moverColor =
+      byUser ? userColor : userColor === "white" ? "black" : "white";
     const before = evalOf(m.evalBefore ?? positions[i]?.eval);
     const after = evalOf(m.evalAfter ?? positions[i + 1]?.eval);
     const evalsUsable = before !== null && after !== null;
@@ -134,34 +146,68 @@ export function buildGameReview(analysis: ReviewAnalysisLike): CoachGameReview {
       knownClassification && knownLoss
         ? null
         : evalsUsable
-          ? classifyMove(
-              before,
-              after,
-              byUser ? userColor : userColor === "white" ? "black" : "white",
-            )
+          ? classifyMove(before, after, moverColor)
           : null;
     const classification: CoachMoveClassification = knownClassification
       ? (m.classification as CoachMoveClassification)
       : computed?.classification ?? "ok";
-    const winPctLoss = round1(
-      Math.max(
-        0,
-        Math.min(
-          100,
-          knownLoss ? (m.winPctLoss as number) : computed ? computed.winLoss : 0,
-        ),
-      ),
-    );
     const pos = positions[i];
-    moves.push({
+    const nextPos = positions[i + 1];
+    const bestMoveSan =
+      typeof pos?.bestMoveSan === "string" && pos.bestMoveSan
+        ? pos.bestMoveSan
+        : null;
+    const bestMoveUci =
+      typeof pos?.bestMoveUci === "string" && pos.bestMoveUci
+        ? pos.bestMoveUci
+        : null;
+    const verdict = classifyVerdict({
+      beforeEval: before,
+      afterEval: after,
+      moverColor,
+      playedUci: m.uci ?? "",
+      bestMoveUci,
+    });
+    // Reference parity when stored classification agrees with the verdict;
+    // inconsistent legacy records keep their stored numbers (GR-D6).
+    const storedNumbersAgree =
+      evalsUsable && (!knownClassification || classification === verdict.classification);
+    const winPctLoss = storedNumbersAgree
+      ? verdict.winPctLoss
+      : round1(
+          Math.max(
+            0,
+            Math.min(
+              100,
+              knownLoss ? (m.winPctLoss as number) : computed ? computed.winLoss : 0,
+            ),
+          ),
+        );
+    const replyFromPosition =
+      typeof nextPos?.bestMoveSan === "string" && nextPos.bestMoveSan
+        ? nextPos.bestMoveSan
+        : null;
+    const replyFromMove =
+      typeof m.opponentBestReply?.san === "string" && m.opponentBestReply.san
+        ? m.opponentBestReply.san
+        : null;
+    const pvSource = Array.isArray(pos?.pvSan)
+      ? pos.pvSan
+      : Array.isArray(m.pvSan)
+        ? m.pvSan
+        : [];
+    const record: CoachGameReviewMove = {
       ply: m.ply ?? i + 1,
       san: m.san ?? "",
       uci: m.uci ?? "",
       byUser,
       classification,
       winPctLoss,
-      cpLoss:
-        m.cpLoss === null
+      cpLoss: storedNumbersAgree
+        ? m.cpLoss === null
+          ? null
+          : verdict.cpLoss
+        : m.cpLoss === null
           ? null
           : typeof m.cpLoss === "number"
             ? Math.max(0, Math.round(m.cpLoss))
@@ -172,21 +218,39 @@ export function buildGameReview(analysis: ReviewAnalysisLike): CoachGameReview {
       // instead of pretending the position is 0.00.
       evalAfter: after as CoachEvalWhite,
       winPctWhiteAfter: after ? round1(winPctWhite(after)) : 50,
-      bestMoveSan: pos?.bestMoveSan || null,
-      bestMoveUci: pos?.bestMoveUci || null,
-      pvSan: Array.isArray(pos?.pvSan)
-        ? (pos!.pvSan as string[]).filter((s) => typeof s === "string" && s).slice(0, 6)
-        : [],
+      bestMoveSan,
+      bestMoveUci,
+      pvSan: (pvSource as unknown[])
+        .filter((s) => typeof s === "string" && s)
+        .slice(0, 6) as string[],
       motifs: Array.isArray(m.motifs)
         ? (m.motifs as string[]).filter((s) => typeof s === "string" && s)
         : [],
+      grade: verdict.grade,
+      missed: verdict.missed,
+      replySan: replyFromPosition ?? replyFromMove,
+      why: null,
+    };
+    record.why = explainReviewMove({
+      grade: record.grade,
+      missed: record.missed,
+      byUser: record.byUser,
+      san: record.san,
+      replySan: record.replySan,
+      motifs: record.motifs,
+      pvSan: record.pvSan,
+      winPctLoss: record.winPctLoss,
     });
+    moves.push(record);
     if (evalsUsable) (byUser ? losses.user : losses.opponent).push(winPctLoss);
   });
+  const keyMoments: CoachKeyMoment[] = keyMomentsOf(moves);
   return {
+    version: REVIEW_VERSION,
     startEval: startEval as CoachEvalWhite,
     startWinPctWhite: startEval ? round1(winPctWhite(startEval)) : 50,
     moves,
+    keyMoments,
     accuracy: {
       user: computeAccuracy(losses.user),
       opponent: computeAccuracy(losses.opponent),

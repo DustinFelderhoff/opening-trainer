@@ -10,7 +10,9 @@ import {
 import {
   classificationLabel,
   classificationMark,
+  deriveLegacyMoves,
   formatEvalText,
+  keyMomentsOf,
   replaySanPrefix,
 } from "./gameReviewFormat";
 import {
@@ -246,6 +248,62 @@ describe("game review building", () => {
     expect(review.accuracy.opponent).toBe(
       accuracyFromAvgWinPctLoss(second.winPctLoss),
     );
+    expect(review.version).toBe(2);
+    expect(first).toMatchObject({
+      grade: "best",
+      missed: null,
+      replySan: "e5",
+      why: null,
+    });
+    expect(second).toMatchObject({
+      grade: "blunder",
+      missed: null,
+      replySan: "Nf3",
+    });
+    expect(second.why).toContain("The opponent played e5, a blunder");
+    expect(second.why!.length).toBeLessThanOrEqual(200);
+    expect(review.keyMoments).toEqual([
+      { ply: 2, grade: "blunder", missed: null, byUser: false },
+    ]);
+  });
+
+  it("derives replySan only from stored facts (position reply, opponentBestReply, else null)", () => {
+    const withOpponentReply = buildGameReview({
+      userColor: "white",
+      positions: [{ eval: { kind: "cp", cp: 0 } }],
+      moves: [
+        {
+          ply: 1,
+          san: "e4",
+          uci: "e2e4",
+          byUser: true,
+          classification: "mistake",
+          cpLoss: 100,
+          evalBefore: { kind: "cp", cp: 0 },
+          evalAfter: { kind: "cp", cp: -100 },
+          opponentBestReply: { san: "Nf6", uci: "g8f6" },
+        },
+      ],
+    });
+    expect(withOpponentReply.moves[0].replySan).toBe("Nf6");
+    const noReply = buildGameReview({
+      userColor: "white",
+      positions: [{ eval: { kind: "cp", cp: 0 } }],
+      moves: [
+        {
+          ply: 1,
+          san: "e4",
+          uci: "e2e4",
+          byUser: true,
+          classification: "mistake",
+          cpLoss: 100,
+          evalBefore: { kind: "cp", cp: 0 },
+          evalAfter: { kind: "cp", cp: -100 },
+          opponentBestReply: null,
+        },
+      ],
+    });
+    expect(noReply.moves[0].replySan).toBeNull();
   });
 
   it("keeps mate/terminal evals and handles a side with no moves", () => {
@@ -351,7 +409,10 @@ describe("game review validation and round-trip", () => {
     const decoded = decodeCoachPackBytes(encodeCompactJson(pack));
     expect(decoded.ok).toBe(true);
     if (decoded.ok) {
+      expect(decoded.pack.schemaVersion).toBe(1);
       expect(decoded.pack.games[0].review).toEqual(review);
+      expect(decoded.pack.games[0].review?.version).toBe(2);
+      expect(decoded.pack.games[0].review?.keyMoments).toEqual(review.keyMoments);
     }
 
     const legacy = packWithReview();
@@ -361,6 +422,50 @@ describe("game review validation and round-trip", () => {
     if (legacyDecoded.ok) {
       expect(legacyDecoded.pack.games[0].review).toBeUndefined();
     }
+  });
+
+  it("accepts a legacy v1 review without v2 fields and derives the same v2 data", () => {
+    const v2 = reviewFixture();
+    const v1 = structuredClone(v2) as CoachGameReview;
+    delete v1.version;
+    delete v1.keyMoments;
+    for (const move of v1.moves) {
+      delete move.grade;
+      delete move.missed;
+      delete move.replySan;
+      delete move.why;
+    }
+    const pack = packWithReview(v1);
+    expect(validateCoachPack(pack).ok).toBe(true);
+    const decoded = decodeCoachPackBytes(encodeCompactJson(pack));
+    expect(decoded.ok).toBe(true);
+    if (decoded.ok) {
+      expect(decoded.pack.games[0].review).toEqual(v1);
+    }
+    const derived = deriveLegacyMoves(v1);
+    expect(derived.map((move) => move.grade)).toEqual(
+      v2.moves.map((move) => move.grade),
+    );
+    expect(derived.map((move) => move.missed)).toEqual(
+      v2.moves.map((move) => move.missed),
+    );
+    expect(derived.map((move) => move.replySan)).toEqual(["e5", null]);
+    expect(derived[0].replySan).toBe(v2.moves[0].replySan);
+    expect(keyMomentsOf(derived)).toEqual(v2.keyMoments);
+    expect(derived[0].why).toBeNull();
+    expect(derived[1].why).toContain("The opponent played e5, a blunder");
+  });
+
+  it("accepts valid optional v2 overlays and why null on clear moves", () => {
+    const review = reviewFixture();
+    const withMissed = structuredClone(review) as CoachGameReview;
+    withMissed.moves[1].missed = "win";
+    withMissed.keyMoments![0].missed = "win";
+    expect(validateCoachPack(packWithReview(withMissed)).ok).toBe(true);
+    const clearWhy = structuredClone(review) as CoachGameReview;
+    clearWhy.moves[0].why = null;
+    clearWhy.moves[0].replySan = null;
+    expect(validateCoachPack(packWithReview(clearWhy)).ok).toBe(true);
   });
 
   it("accepts a review with unknown (null) evals", () => {
@@ -447,6 +552,117 @@ describe("game review validation and round-trip", () => {
       ["accuracy user > 100", { ...review, accuracy: { user: 101, opponent: null } }],
       ["accuracy opponent < 0", { ...review, accuracy: { user: null, opponent: -1 } }],
       ["accuracy NaN", { ...review, accuracy: { user: Number.NaN, opponent: null } }],
+      ["bad version 1", { ...review, version: 1 }],
+      ["bad version 3", { ...review, version: 3 }],
+      ["bad version string", { ...review, version: "2" }],
+      ["bad grade brilliant", { ...review, moves: [{ ...first, grade: "brilliant" }] }],
+      ["bad grade ok", { ...review, moves: [{ ...first, grade: "ok" }] }],
+      ["bad grade number", { ...review, moves: [{ ...first, grade: 42 }] }],
+      [
+        "classification/grade severity disagree",
+        { ...review, moves: [{ ...first, grade: "blunder" }] },
+      ],
+      [
+        "flagged band grade mismatch",
+        {
+          ...review,
+          moves: [first, { ...review.moves[1], grade: "mistake" }],
+        },
+      ],
+      [
+        "missed invalid",
+        { ...review, moves: [first, { ...review.moves[1], missed: "loss" }] },
+      ],
+      [
+        "missed on non-flagged move",
+        { ...review, moves: [{ ...first, grade: "best", missed: "win" }] },
+      ],
+      [
+        "missed without grade band",
+        {
+          ...review,
+          moves: [first, { ...review.moves[1], grade: "good", missed: "win" }],
+        },
+      ],
+      [
+        "best without matching bestMoveUci",
+        { ...review, moves: [{ ...first, grade: "best", bestMoveUci: "d2d4" }] },
+      ],
+      [
+        "best with null bestMoveUci",
+        { ...review, moves: [{ ...first, grade: "best", bestMoveUci: null }] },
+      ],
+      [
+        "empty replySan",
+        { ...review, moves: [{ ...first, replySan: "" }] },
+      ],
+      [
+        "non-string replySan",
+        { ...review, moves: [{ ...first, replySan: 42 }] },
+      ],
+      [
+        "oversized replySan",
+        { ...review, moves: [{ ...first, replySan: "x".repeat(30) }] },
+      ],
+      [
+        "why too long",
+        { ...review, moves: [first, { ...review.moves[1], why: "x".repeat(201) }] },
+      ],
+      [
+        "why non-string",
+        { ...review, moves: [first, { ...review.moves[1], why: 42 }] },
+      ],
+      [
+        "why on non-flagged move",
+        { ...review, moves: [{ ...first, why: "not allowed" }] },
+      ],
+      [
+        "keyMoments not array",
+        { ...review, keyMoments: "bad" },
+      ],
+      [
+        "keyMoments unsorted/duplicate",
+        {
+          ...review,
+          keyMoments: [
+            { ply: 2, grade: "blunder", missed: null, byUser: false },
+            { ply: 2, grade: "blunder", missed: null, byUser: false },
+          ],
+        },
+      ],
+      [
+        "keyMoments non-integer ply",
+        { ...review, keyMoments: [{ ply: 2.5, grade: "blunder", missed: null, byUser: false }] },
+      ],
+      [
+        "keyMoments missing move",
+        { ...review, keyMoments: [{ ply: 9, grade: "blunder", missed: null, byUser: false }] },
+      ],
+      [
+        "keyMoments mismatch move",
+        { ...review, keyMoments: [{ ply: 2, grade: "mistake", missed: null, byUser: false }] },
+      ],
+      [
+        "keyMoments non-key move",
+        { ...review, keyMoments: [{ ply: 1, grade: "best", missed: null, byUser: true }] },
+      ],
+      [
+        "keyMoments count mismatch",
+        {
+          ...review,
+          keyMoments: [{ ply: 2, grade: "blunder", missed: "win", byUser: false }],
+        },
+      ],
+      [
+        "keyMoments extra entry",
+        {
+          ...review,
+          keyMoments: [
+            { ply: 1, grade: "best", missed: null, byUser: true },
+            { ply: 2, grade: "blunder", missed: null, byUser: false },
+          ],
+        },
+      ],
     ];
     for (const [name, badReview] of cases) {
       expect(validateCoachPack(withReview(badReview)).ok, name).toBe(false);

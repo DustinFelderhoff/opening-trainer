@@ -104,6 +104,22 @@ export const COACH_MOVE_CLASSIFICATIONS = [
 
 export type CoachMoveClassification = (typeof COACH_MOVE_CLASSIFICATIONS)[number];
 
+export type CoachVerdict =
+  | "best"
+  | "excellent"
+  | "good"
+  | "inaccuracy"
+  | "mistake"
+  | "blunder";
+export type CoachMissed = "win" | "mate";
+
+export interface CoachKeyMoment {
+  ply: number;
+  grade: CoachVerdict | null;
+  missed: CoachMissed | null;
+  byUser: boolean;
+}
+
 export interface CoachGameReviewMove {
   ply: number;
   san: string;
@@ -118,12 +134,18 @@ export interface CoachGameReviewMove {
   bestMoveUci: string | null;
   pvSan: string[];
   motifs?: string[];
+  grade?: CoachVerdict | null;
+  missed?: CoachMissed | null;
+  replySan?: string | null;
+  why?: string | null;
 }
 
 export interface CoachGameReview {
+  version?: 2;
   startEval: CoachEvalWhite;
   startWinPctWhite: number;
   moves: CoachGameReviewMove[];
+  keyMoments?: CoachKeyMoment[];
   accuracy: {
     user: number | null;
     opponent: number | null;

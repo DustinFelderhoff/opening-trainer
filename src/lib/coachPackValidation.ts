@@ -37,48 +37,72 @@ function isBoundedNumber(value: unknown, min: number, max: number): boolean {
   return isFiniteNumber(value) && value >= min && value <= max;
 }
 
-function isValidReview(review: unknown): boolean {
-  if (!isObject(review)) return false;
-  if (review.startEval !== null && !isValidEvalWhite(review.startEval)) return false;
-  if (!isBoundedNumber(review.startWinPctWhite, 0, 100)) return false;
+const VERDICT_SET = new Set<string>([
+  "best",
+  "excellent",
+  "good",
+  "inaccuracy",
+  "mistake",
+  "blunder",
+]);
+const BAND_SET = new Set<string>(["inaccuracy", "mistake", "blunder"]);
+const MISSED_SET = new Set<string>(["win", "mate"]);
+const MAX_WHY_LENGTH = 200;
+
+function reviewError(review: unknown): string | null {
+  if (!isObject(review)) return "review is not an object";
+  if (review.version !== undefined && review.version !== 2) {
+    return "review.version must be 2 when present";
+  }
+  if (review.startEval !== null && !isValidEvalWhite(review.startEval)) {
+    return "invalid startEval";
+  }
+  if (!isBoundedNumber(review.startWinPctWhite, 0, 100)) {
+    return "invalid startWinPctWhite";
+  }
   if (
     !Array.isArray(review.moves) ||
     review.moves.length === 0 ||
     review.moves.length > MAX_REVIEW_MOVES
   ) {
-    return false;
+    return "review.moves must be a non-empty array up to the limit";
   }
   for (const move of review.moves) {
-    if (!isObject(move)) return false;
+    if (!isObject(move)) return "review move is not an object";
     if (!isFiniteNumber(move.ply) || !Number.isInteger(move.ply) || move.ply < 1) {
-      return false;
+      return "invalid move ply";
     }
     if (
       typeof move.san !== "string" ||
       move.san.length === 0 ||
       move.san.length > MAX_SAN_LENGTH
     ) {
-      return false;
+      return "invalid move san";
     }
     if (typeof move.uci !== "string" || move.uci.length < 4 || move.uci.length > 5) {
-      return false;
+      return "invalid move uci";
     }
-    if (typeof move.byUser !== "boolean") return false;
+    if (typeof move.byUser !== "boolean") return "invalid move byUser";
     if (
       typeof move.classification !== "string" ||
       !MOVE_CLASSIFICATION_SET.has(move.classification)
     ) {
-      return false;
+      return "invalid move classification";
     }
-    if (!isBoundedNumber(move.winPctLoss, 0, 100)) return false;
+    const flagged = BAND_SET.has(move.classification);
+    if (!isBoundedNumber(move.winPctLoss, 0, 100)) return "invalid move winPctLoss";
     if (
       move.cpLoss !== null &&
       (!isFiniteNumber(move.cpLoss) || move.cpLoss < 0)
     ) {
-      return false;
+      return "invalid move cpLoss";
     }
-    if (move.evalAfter !== null && !isValidEvalWhite(move.evalAfter)) return false;
-    if (!isBoundedNumber(move.winPctWhiteAfter, 0, 100)) return false;
+    if (move.evalAfter !== null && !isValidEvalWhite(move.evalAfter)) {
+      return "invalid move evalAfter";
+    }
+    if (!isBoundedNumber(move.winPctWhiteAfter, 0, 100)) {
+      return "invalid move winPctWhiteAfter";
+    }
     if (
       move.bestMoveSan !== null &&
       move.bestMoveSan !== undefined &&
@@ -86,7 +110,7 @@ function isValidReview(review: unknown): boolean {
         move.bestMoveSan.length === 0 ||
         move.bestMoveSan.length > MAX_SAN_LENGTH)
     ) {
-      return false;
+      return "invalid move bestMoveSan";
     }
     if (
       move.bestMoveUci !== null &&
@@ -95,7 +119,7 @@ function isValidReview(review: unknown): boolean {
         move.bestMoveUci.length < 4 ||
         move.bestMoveUci.length > 5)
     ) {
-      return false;
+      return "invalid move bestMoveUci";
     }
     if (
       move.pvSan !== undefined &&
@@ -106,7 +130,7 @@ function isValidReview(review: unknown): boolean {
             typeof san === "string" && san.length > 0 && san.length <= MAX_SAN_LENGTH,
         ))
     ) {
-      return false;
+      return "invalid move pvSan";
     }
     if (
       move.motifs !== undefined &&
@@ -118,15 +142,112 @@ function isValidReview(review: unknown): boolean {
             motif.length <= MAX_MOTIF_LENGTH,
         ))
     ) {
-      return false;
+      return "invalid move motifs";
+    }
+    if (move.grade !== undefined) {
+      if (move.grade !== null && (typeof move.grade !== "string" || !VERDICT_SET.has(move.grade))) {
+        return "invalid move grade";
+      }
+      const gradeFlagged = typeof move.grade === "string" && BAND_SET.has(move.grade);
+      if (flagged !== gradeFlagged) return "move classification/grade severity disagree";
+      if (flagged && move.grade !== move.classification) {
+        return "move classification/grade severity disagree";
+      }
+      if (move.grade === "best") {
+        if (
+          typeof move.bestMoveUci !== "string" ||
+          move.bestMoveUci.length < 4 ||
+          move.uci !== move.bestMoveUci
+        ) {
+          return "grade best without matching bestMoveUci";
+        }
+      }
+    }
+    if (move.missed !== undefined) {
+      if (move.missed !== null && (typeof move.missed !== "string" || !MISSED_SET.has(move.missed))) {
+        return "invalid move missed";
+      }
+      if (move.missed !== null) {
+        if (typeof move.grade !== "string" || !BAND_SET.has(move.grade)) {
+          return "missed overlay on a non-flagged move";
+        }
+      }
+    }
+    if (move.replySan !== undefined) {
+      if (
+        move.replySan !== null &&
+        (typeof move.replySan !== "string" ||
+          move.replySan.length === 0 ||
+          move.replySan.length > MAX_SAN_LENGTH)
+      ) {
+        return "invalid move replySan";
+      }
+    }
+    if (move.why !== undefined) {
+      if (move.why !== null) {
+        if (typeof move.why !== "string" || move.why.length === 0 || move.why.length > MAX_WHY_LENGTH) {
+          return "invalid move why";
+        }
+        if (!flagged) return "why on a non-flagged move";
+      }
     }
   }
-  if (!isObject(review.accuracy)) return false;
+  if (!isObject(review.accuracy)) return "review.accuracy missing";
   for (const key of ["user", "opponent"]) {
     const value = review.accuracy[key];
-    if (value !== null && !isBoundedNumber(value, 0, 100)) return false;
+    if (value !== null && !isBoundedNumber(value, 0, 100)) {
+      return "review.accuracy out of range";
+    }
   }
-  return true;
+  if (review.keyMoments !== undefined) {
+    if (!Array.isArray(review.keyMoments)) return "review.keyMoments must be an array";
+    const byPly = new Map<number, Record<string, unknown>>();
+    for (const move of review.moves as Record<string, unknown>[]) {
+      byPly.set(move.ply as number, move);
+    }
+    let previousPly = 0;
+    for (const entry of review.keyMoments) {
+      if (!isObject(entry)) return "keyMoments entry is not an object";
+      if (
+        !isFiniteNumber(entry.ply) ||
+        !Number.isInteger(entry.ply) ||
+        entry.ply <= previousPly
+      ) {
+        return "keyMoments must be strictly increasing by ply";
+      }
+      previousPly = entry.ply;
+      const move = byPly.get(entry.ply);
+      if (!move) return "keyMoments ply missing from moves";
+      const moveGrade = move.grade ?? null;
+      const moveMissed = move.missed ?? null;
+      if (
+        entry.grade !== moveGrade ||
+        (entry.missed ?? null) !== moveMissed ||
+        entry.byUser !== move.byUser
+      ) {
+        return "keyMoments entry does not match its move";
+      }
+      if (
+        !(
+          moveGrade === "mistake" ||
+          moveGrade === "blunder" ||
+          moveMissed !== null
+        )
+      ) {
+        return "keyMoments entry is not a key moment";
+      }
+    }
+    const expected = (review.moves as Record<string, unknown>[]).filter(
+      (move) =>
+        move.grade === "mistake" ||
+        move.grade === "blunder" ||
+        (move.missed ?? null) !== null,
+    ).length;
+    if (review.keyMoments.length !== expected) {
+      return "keyMoments count mismatch";
+    }
+  }
+  return null;
 }
 
 function isValidPuzzle(
@@ -257,8 +378,14 @@ export function validateCoachPack(
     if (!isObject(game) || typeof game.id !== "string" || typeof game.url !== "string") {
       return fail;
     }
-    if (game.review !== undefined && !isValidReview(game.review)) {
-      return fail;
+    if (game.review !== undefined) {
+      const reason = reviewError(game.review);
+      if (reason) {
+        return {
+          ok: false as const,
+          message: `Import failed: invalid game review (${reason}). Your progress was not changed.`,
+        };
+      }
     }
     gameUrls.add(game.url);
   }
