@@ -124,6 +124,23 @@ export function readNewLinesBoost(raw: unknown, today: string): number {
     : 0;
 }
 
+export interface NewLinesBoost {
+  date: string;
+  extra: number;
+}
+
+/** Adds one "Learn 5 more" step to today's boost, capped to the remaining pool. */
+export function nextNewLinesBoost(
+  raw: unknown,
+  today: string,
+  poolSize: number,
+  step: number = NEW_LINES_PER_DAY,
+): NewLinesBoost {
+  const cap = Math.max(0, poolSize);
+  const current = readNewLinesBoost(raw, today);
+  return { date: today, extra: Math.min(cap, current + step) };
+}
+
 /** Lines with no SRS card yet, in repertoire order. */
 export function unintroducedLineIds(
   repertoire: Repertoire,

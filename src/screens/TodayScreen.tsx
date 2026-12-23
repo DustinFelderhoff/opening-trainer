@@ -511,6 +511,11 @@ export function TodayScreen({
     remainingNew,
     newLinesPerDay: newLineLimit,
   });
+  const canPrimary =
+    primary.kind !== "none" &&
+    (primary.kind === "review"
+      ? Boolean(onStartReview)
+      : Boolean(onOpenFocusFlow));
   const primaryOnClick =
     primary.kind === "review" ? onStartReview : onOpenFocusFlow;
   const showFromGames = Boolean(
@@ -562,7 +567,7 @@ export function TodayScreen({
 
         <p className="mt-1 text-base font-semibold text-ink">{upNextLine}</p>
 
-        {primary.kind !== "none" && (
+        {canPrimary && (
           <Button
             variant="primary"
             block
@@ -628,7 +633,7 @@ export function TodayScreen({
           </p>
         ) : (
           onLearnMoreNewLines &&
-          remainingNew === 0 && (
+          newPlanned === 0 && (
             <Button
               variant="secondary"
               block
@@ -1091,7 +1096,7 @@ export function TodayScreen({
 
       <InstallRow />
 
-      {primary.kind !== "none" && (
+      {canPrimary && (
         <StickyNext label="Today next step">
           <Button
             variant="primary"

@@ -252,6 +252,9 @@
   padding: 0.5rem 1rem;
   border-top: 1px solid var(--color-paper-deep);
   background: var(--color-card);
+  background: color-mix(in srgb, var(--color-card) 95%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   box-shadow: 0 -6px 24px rgb(28 42 36 / 0.08);
 }
 

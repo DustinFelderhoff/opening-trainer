@@ -1,5 +1,7 @@
 /* Minimal cm-chessboard subset: base board/default theme + used markers/arrows.
-   Vendored per work/size/continuity-trims-20261222.md (T2). */
+   Vendored per work/size/continuity-trims-20261222.md (T2).
+   Note: ARROW_TYPE.default maps to arrow-success in cm-chessboard; the app only
+   renders ARROW_TYPE.warning, so arrow-success is deliberately omitted here. */
 
 .cm-chessboard .board.input-enabled .square {
   cursor: pointer;

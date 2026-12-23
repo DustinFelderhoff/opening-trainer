@@ -11,6 +11,7 @@ import {
   markLineLearned,
   NEW_LINES_CHOICES,
   NEW_LINES_PER_DAY,
+  nextNewLinesBoost,
   plural,
   progressImportSummary,
   readNewLinesBoost,
@@ -290,6 +291,43 @@ describe("progress status and daily plan", () => {
     const boosted = applyRestDayIfNeeded(withRun, REPERTOIRE, TODAY, false, 10);
     expect(boosted).toBe(withRun);
     expect(boosted.streakMeta?.autoRestDates ?? []).toEqual([]);
+  });
+
+  it("accumulates and caps the in-place new-line boost", () => {
+    const first = nextNewLinesBoost(null, TODAY, 20);
+    expect(first).toEqual({ date: TODAY, extra: 5 });
+    expect(nextNewLinesBoost(first, TODAY, 20)).toEqual({
+      date: TODAY,
+      extra: 10,
+    });
+    // A stale date starts a fresh boost; extra never exceeds the remaining pool.
+    expect(nextNewLinesBoost({ date: TOMORROW, extra: 10 }, TODAY, 20)).toEqual({
+      date: TODAY,
+      extra: 5,
+    });
+    expect(nextNewLinesBoost({ date: TODAY, extra: 10 }, TODAY, 4)).toEqual({
+      date: TODAY,
+      extra: 4,
+    });
+    expect(nextNewLinesBoost({ date: TODAY, extra: 10 }, TODAY, 0)).toEqual({
+      date: TODAY,
+      extra: 0,
+    });
+  });
+
+  it("round-trips Settings 10/15 through meta and resets to defaults when cleared", () => {
+    const meta = new Map<string, unknown>();
+    meta.set("newLinesPerDay", 10);
+    expect(readNewLinesPerDay(meta.get("newLinesPerDay"))).toBe(10);
+    meta.set("newLinesPerDay", 15);
+    expect(readNewLinesPerDay(meta.get("newLinesPerDay"))).toBe(15);
+    meta.set("newLinesBoost", { date: TODAY, extra: 5 });
+    expect(readNewLinesBoost(meta.get("newLinesBoost"), TODAY)).toBe(5);
+    // Reset clears both meta keys; readers fall back to the 5-line default.
+    meta.delete("newLinesPerDay");
+    meta.delete("newLinesBoost");
+    expect(readNewLinesPerDay(meta.get("newLinesPerDay"))).toBe(5);
+    expect(readNewLinesBoost(meta.get("newLinesBoost"), TODAY)).toBe(0);
   });
 
   it("reads the new-lines-per-day default and same-day boost safely", () => {

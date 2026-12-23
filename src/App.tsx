@@ -65,10 +65,12 @@ import {
   emptyProgress,
   markLineLearned,
   NEW_LINES_PER_DAY,
+  nextNewLinesBoost,
   progressImportSummary,
   PROGRESS_RESET_SUMMARY,
   readNewLinesBoost,
   readNewLinesPerDay,
+  unintroducedLineIds,
 } from "./lib/progress";
 import {
   emptyProfile,
@@ -453,7 +455,11 @@ export default function App() {
     }
   };
   const saveMeta = (key: string, value: unknown) => {
-    void setMetaValue(key, value).catch(() => undefined);
+    void setMetaValue(key, value).catch(() => {
+      setStorageError(
+        "Could not save settings on this device. Export a backup from Settings before closing the app.",
+      );
+    });
   };
 
   const handleNewLinesPerDayChange = (limit: number) => {
@@ -464,10 +470,10 @@ export default function App() {
 
   const handleLearnMoreNewLines = () => {
     const today = todayISO();
-    const next = {
-      date: today,
-      extra: readNewLinesBoost(newLinesBoost, today) + NEW_LINES_PER_DAY,
-    };
+    const current = progressRef.current;
+    const pool = current ? unintroducedLineIds(repertoire, current).length : 0;
+    const next = nextNewLinesBoost(newLinesBoost, today, pool);
+    if (next.extra <= readNewLinesBoost(newLinesBoost, today)) return;
     setNewLinesBoost(next);
     saveMeta("newLinesBoost", next);
   };
@@ -1078,6 +1084,21 @@ export default function App() {
     openToday();
   };
 
+  const handleTabChange = (tab: Tab) => {
+    const currentTab = tabForView(view);
+    if (currentTab !== tab) {
+      previousTabRef.current = currentTab;
+    }
+    if (session) {
+      setLastSummary(summarizeSession(session, true));
+    }
+    pendingScrollRef.current = null;
+    skipScrollResetRef.current = false;
+    setNotice(null);
+    setSession(null);
+    setView({ kind: "tabs", tab });
+  };
+
   const dailyPlan =
     progress && corePack
       ? buildDailyPlan({
@@ -1311,7 +1332,7 @@ export default function App() {
               Loading Settings…
             </p>
           }
-          onBack={openToday}
+          onBack={() => handleTabChange("today")}
           render={(Screen) => (
             <Screen
               progress={progress}
@@ -1332,14 +1353,14 @@ export default function App() {
               onReplaceProgress={handleReplaceProgress}
               onResetProgress={handleResetProgress}
               onSaveUsername={handleSaveUsername}
-              onOpenToday={openToday}
+              onOpenToday={() => handleTabChange("today")}
               onOpenCrush={() => {
                 previousTabRef.current = "settings";
                 setView({ kind: "tabs", tab: "crush" });
               }}
               newLinesPerDay={newLinesPerDay}
               onNewLinesPerDayChange={handleNewLinesPerDayChange}
-              onDone={openToday}
+              onDone={() => handleTabChange("today")}
             />
           )}
         />
@@ -1504,21 +1525,6 @@ export default function App() {
   }
 
   const activeTab: Tab = tabForView(view);
-
-  const handleTabChange = (tab: Tab) => {
-    const currentTab = tabForView(view);
-    if (currentTab !== tab) {
-      previousTabRef.current = currentTab;
-    }
-    if (session) {
-      setLastSummary(summarizeSession(session, true));
-    }
-    pendingScrollRef.current = null;
-    skipScrollResetRef.current = false;
-    setNotice(null);
-    setSession(null);
-    setView({ kind: "tabs", tab });
-  };
 
   const showTabs = !(view.kind === "drill" && session !== null);
   const focusPlayerActive = view.kind === "focus" && boardPlayer !== "none";

@@ -390,7 +390,7 @@ export function SettingsScreen({
 
         <div className="mt-4 space-y-2">
           <Button
-            variant="primary"
+            variant="secondary"
             block
             icon={<DownloadIcon className="h-5 w-5" />}
             onClick={handleExport}
@@ -451,7 +451,7 @@ export function SettingsScreen({
             />
           </label>
           <Button
-            variant="primary"
+            variant="secondary"
             disabled={usernameBusy}
             onClick={() => void handleSaveUsername()}
           >
@@ -486,7 +486,7 @@ export function SettingsScreen({
           to 100 games) on this device. Everything stays in this browser.
         </p>
         <Button
-          variant="primary"
+          variant="secondary"
           block
           disabled={coachRun.running || !effectiveUsername}
           onClick={onAnalyseGames}
