@@ -167,28 +167,35 @@ function contentAssetsPlugin(): Plugin {
     );
     if (!file.startsWith(CONTENT_ROOT)) return next();
     const rel = relative(CONTENT_ROOT, file).replace(/\\/g, "/");
+    const londonBase = rel.startsWith("london/") ? rel.replace(/\.json$/, "") : null;
+    const londonAllowed =
+      londonBase === "london/tree" || londonBase === "london/patterns";
+    const sourceFile = londonAllowed
+      ? resolve(CONTENT_ROOT, `${londonBase}.json`)
+      : file;
     const allowed =
       rel === "plans/checkpoints.json" ||
       rel === "lessons/explanations.json" ||
       rel === "lessons/explanations" ||
+      londonAllowed ||
       (rel.startsWith("packs/puzzles/") && rel.endsWith(".lpk"));
-    if (!allowed || !existsSync(file) || !statSync(file).isFile()) return next();
+    if (!allowed || !existsSync(sourceFile) || !statSync(sourceFile).isFile()) return next();
     res.setHeader(
       "Content-Type",
-      file.endsWith(".json") ? "application/json; charset=utf-8" : "application/octet-stream",
+      sourceFile.endsWith(".json") ? "application/json; charset=utf-8" : "application/octet-stream",
     );
     res.setHeader(
       "Cache-Control",
-      rel.startsWith("lessons/")
+      rel.startsWith("lessons/") || rel.startsWith("london/")
         ? "no-cache"
         : "public, max-age=31536000, immutable",
     );
     if (rel === "lessons/explanations.json") {
-      res.end(readNormalizedExplanations(file));
+      res.end(readNormalizedExplanations(sourceFile));
       return;
     }
     res.end(
-      rel === "plans/checkpoints.json" ? readCompactJson(file) : readFileSync(file),
+      rel === "plans/checkpoints.json" ? readCompactJson(sourceFile) : readFileSync(sourceFile),
     );
   };
   return {
@@ -227,6 +234,17 @@ function contentAssetsPlugin(): Plugin {
           type: "asset",
           fileName: "content/lessons/explanations",
           source: readNormalizedExplanations(explanations),
+        });
+      }
+      // London tree/patterns are runtime-cached static assets (never precached),
+      // emitted extensionless like explanations so the Workbox glob excludes them.
+      for (const name of ["tree", "patterns"]) {
+        const source = join(CONTENT_ROOT, "london", `${name}.json`);
+        if (!existsSync(source)) continue;
+        this.emitFile({
+          type: "asset",
+          fileName: `content/london/${name}`,
+          source: readFileSync(source),
         });
       }
       // Stockfish lite-single is emitted as lazy runtime assets (never precached):
@@ -330,6 +348,15 @@ export default defineConfig({
               cacheName: "opening-trainer-lessons-v1",
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 2 },
+            },
+          },
+          {
+            urlPattern: /\/content\/london\/(?:tree|patterns)(?:\.json)?$/,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "opening-trainer-london-v1",
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 4 },
             },
           },
         ],
