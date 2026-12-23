@@ -670,4 +670,45 @@ describe("LondonTrainerView", () => {
     });
     expect(progress.cards["london:root"].lapses).toBe(1);
   });
+
+  it("grades a double-tapped Hint fail exactly once", () => {
+    const onGrade = vi.fn();
+    renderView(
+      { ...initialTrainerState(tree, "root"), mode: "recall" },
+      content,
+      { onGrade },
+    );
+    const hintButton = uiButtons.find((button) => button.children === "Hint");
+    expect(hintButton).toBeTruthy();
+    const click = hintButton!.onClick as () => void;
+    click();
+    click();
+    expect(onGrade).toHaveBeenCalledTimes(1);
+    expect(onGrade).toHaveBeenCalledWith("root", false);
+
+    let progress = introduceLondonNode(emptyProgress(), "root", "2026-12-23");
+    renderView(
+      { ...initialTrainerState(tree, "root"), mode: "recall" },
+      content,
+      {
+        onGrade: (nodeId, passed) => {
+          progress = commitLondonNodeGrade(
+            progress,
+            nodeId,
+            passed,
+            true,
+            "2026-12-23",
+            "2026-12-23T12:00:00.000Z",
+            { white: ["root"], black: [] },
+          ).progress;
+        },
+      },
+    );
+    const hintTwice = uiButtons.find((button) => button.children === "Hint")!
+      .onClick as () => void;
+    hintTwice();
+    hintTwice();
+    expect(progress.reviews).toHaveLength(1);
+    expect(progress.cards["london:root"].lapses).toBe(1);
+  });
 });

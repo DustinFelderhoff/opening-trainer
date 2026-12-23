@@ -4,7 +4,7 @@ import type { PuzzleRecord } from "../lib/codec";
 import type { CoachPack } from "../lib/coachPack";
 import { mapCoachPackCrushPuzzles, type MappedCoachPuzzle } from "../lib/coachPack";
 import { buildCrushSections, crushNextLabel, type CrushSection } from "../lib/crush";
-import { normalizeChesscomUsername } from "../lib/profile";
+import { normalizeStoredChesscomUsername } from "../lib/profile";
 import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "../lib/puzzle";
 import { todayISO } from "../lib/srs";
 import type { ProgressData } from "../lib/types";
@@ -230,7 +230,7 @@ export function CrushScreen({
 
   const running = Boolean(coachRun?.running);
   const effectiveUsername =
-    progress.profile?.username ?? normalizeChesscomUsername(coachPack?.username);
+    progress.profile?.username ?? normalizeStoredChesscomUsername(coachPack?.username);
   const hasUsername = Boolean(effectiveUsername);
 
   return (

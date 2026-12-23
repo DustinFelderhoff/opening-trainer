@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { UsernameField } from "../components/UsernameField";
 import {
   DownloadIcon,
   TrashIcon,
@@ -11,7 +12,7 @@ import {
   type CoachPack,
 } from "../lib/coachPack";
 import { ensurePersisted, type PersistenceInfo } from "../lib/persist";
-import { normalizeChesscomUsername } from "../lib/profile";
+import { normalizeChesscomUsername, normalizeStoredChesscomUsername } from "../lib/profile";
 import { coachOutcomeTone, type CoachOutcome } from "../lib/coachErrors";
 import { NEW_LINES_CHOICES, plural } from "../lib/progress";
 import {
@@ -141,7 +142,7 @@ export function SettingsScreen({
   const currentSummary = progressSummary(progress);
   const importedSummary = pendingImport ? progressSummary(pendingImport) : null;
   const effectiveUsername =
-    progress.profile?.username ?? normalizeChesscomUsername(coachPack?.username);
+    progress.profile?.username ?? normalizeStoredChesscomUsername(coachPack?.username);
   const rewards = progress.rewards ?? emptyRewards();
   const level = levelProgress(rewards.xp);
   const nextLevelXp = xpForLevel(level.level + 1);
@@ -427,46 +428,17 @@ export function SettingsScreen({
           Your username is saved only on this device with your progress and is used
           only to download that user&apos;s public games from Chess.com.
         </p>
-        <div className="mt-4 flex flex-col gap-2 min-[360px]:flex-row">
-          <label className="min-w-0 flex-1">
-            <span className="sr-only">Chess.com username</span>
-            <input
-              type="text"
-              value={username}
-              onChange={(event) => {
-                setUsername(event.target.value);
-                if (usernameError) setUsernameError(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  void handleSaveUsername();
-                }
-              }}
-              aria-label="Chess.com username"
-              aria-invalid={usernameError ? true : undefined}
-              aria-describedby={usernameError ? "chesscom-username-error" : undefined}
-              placeholder="Chess.com username"
-              className="min-h-12 w-full rounded-2xl border border-paper-deep bg-paper px-4 text-[15px] text-ink focus:border-amber"
-            />
-          </label>
-          <Button
-            variant="secondary"
-            disabled={usernameBusy}
-            onClick={() => void handleSaveUsername()}
-          >
-            {usernameBusy ? "Saving…" : "Save username"}
-          </Button>
-        </div>
-        {usernameError && (
-          <p
-            id="chesscom-username-error"
-            role="alert"
-            className="mt-2 rounded-xl border border-brick/20 bg-brick-soft px-3 py-2 text-sm text-brick"
-          >
-            {usernameError}
-          </p>
-        )}
+        <UsernameField
+          value={username}
+          onChange={(next) => {
+            setUsername(next);
+            if (usernameError) setUsernameError(null);
+          }}
+          onSave={handleSaveUsername}
+          busy={usernameBusy}
+          error={usernameError}
+          className="mt-4"
+        />
         {progress.profile?.chesscom && (
           <p className="mt-3 text-sm leading-relaxed text-ink-soft">
             Chess.com snapshot: tactics high{" "}

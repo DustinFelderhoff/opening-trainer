@@ -360,31 +360,39 @@ describe("planLondonMigration", () => {
     expect(plan.progress.introduced["london:nf6"]).toBe("2026-12-04");
   });
 
-  it("repairs legacy cards failing Card invariants deterministically", () => {
+  it("repairs malformed legacy cards to one canonical restart card", () => {
     const legacyId = "a48-london-system";
     const valid = card(legacyId, 22);
-    const cases: Array<[Partial<Card>, Partial<Card>]> = [
-      [{ ease: 1.2 }, { ease: 1.3 }],
-      [{ intervalDays: -1 }, { intervalDays: 0 }],
-      [{ intervalDays: 1.5 }, { intervalDays: 0 }],
-      [{ reps: -1 }, { reps: 0 }],
-      [{ reps: 1.5 }, { reps: 0 }],
-      [{ lapses: -1 }, { lapses: 0 }],
-      [{ lapses: 0.5 }, { lapses: 0 }],
-      [{ due: "tomorrow" }, { due: "1970-01-01" }],
+    const cases: Array<[string, Partial<Card>]> = [
+      ["impossible month/day 2026-13-45", { due: "2026-13-45" }],
+      ["impossible Feb 31", { due: "2026-02-31" }],
+      ["impossible 9999-99-99", { due: "9999-99-99" }],
+      ["garbage due", { due: "tomorrow" }],
+      ["ease below floor", { ease: 1.2 }],
+      ["negative interval", { intervalDays: -1 }],
+      ["fraction interval", { intervalDays: 1.5 }],
+      ["negative reps", { reps: -1 }],
+      ["fraction reps", { reps: 1.5 }],
+      ["negative lapses", { lapses: -1 }],
+      ["fraction lapses", { lapses: 0.5 }],
     ];
-    for (const [override, expected] of cases) {
+    for (const [label, override] of cases) {
       const progress = emptyProgress();
       const stored = { ...valid, ...override } as Card;
       progress.cards[legacyId] = stored;
       const plan = planLondonMigration(progress, tree);
-      expect(plan.changed, JSON.stringify(override)).toBe(true);
-      expect(plan.progress.cards["london:nf6"]).toEqual({
-        ...stored,
-        lineId: "london:nf6",
-        ...expected,
-      });
-      expect(plan.progress.cards[legacyId]).toBe(stored);
+      expect(plan.changed, label).toBe(true);
+      // One canonical restart state (never per-field mixing), due at the epoch.
+      expect(plan.progress.cards["london:nf6"], label).toEqual(
+        newCard("london:nf6", "1970-01-01"),
+      );
+      expect(plan.progress.cards[legacyId], label).toBe(stored);
     }
+
+    const missingDue = emptyProgress();
+    missingDue.cards[legacyId] = { ...valid, due: undefined } as unknown as Card;
+    expect(
+      planLondonMigration(missingDue, tree).progress.cards["london:nf6"],
+    ).toEqual(newCard("london:nf6", "1970-01-01"));
   });
 });

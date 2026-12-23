@@ -77,12 +77,19 @@ function renderPrompt(
   );
 }
 
-function renderGames(overrides: Partial<ComponentProps<typeof ChesscomGames>> = {}) {
+function renderGames(
+  overrides: Partial<ComponentProps<typeof ChesscomGames>> = {},
+  promptValue = "",
+) {
   const username = overrides.username ?? null;
   const dismissed = overrides.usernamePromptDismissed ?? false;
   const onSaveUsername = overrides.onSaveUsername ?? (async () => {});
   const onDismissUsernamePrompt = overrides.onDismissUsernamePrompt ?? (() => {});
-  if (!username && !dismissed) setState(["", null, false]);
+  setState(
+    !username && !dismissed
+      ? [null, promptValue, null, false]
+      : [null],
+  );
   return renderToStaticMarkup(
     <ChesscomGames
       coachPack={null}
@@ -109,6 +116,11 @@ describe("UsernamePrompt", () => {
     const out = renderPrompt({ error: "Use 3–25 letters, digits, underscores or hyphens." });
     expect(out).toContain("data-username-prompt");
     expect(out).toContain('placeholder="Chess.com username"');
+    expect(out).toContain("min-h-12");
+    expect(out).toContain("text-[15px]");
+    expect(out).toContain("focus:border-amber");
+    expect(out).toContain('role="group"');
+    expect(out).toContain('aria-labelledby="username-prompt-title"');
     expect(out).toContain(">Save<");
     expect(out).toContain(">Not now<");
     expect(out).toContain('role="alert"');
@@ -164,8 +176,31 @@ describe("ChesscomGames username prompt visibility", () => {
     const withUser = renderGames({ username: "testplayer" });
     expect(withUser).not.toContain("data-username-prompt");
 
+    const legacyName = renderGames({ username: "ab" });
+    expect(legacyName).not.toContain("data-username-prompt");
+    expect(legacyName).not.toContain("Save your Chess.com username in Settings");
+
+    const legacy26 = renderGames({ username: "a".repeat(26) });
+    expect(legacy26).not.toContain("data-username-prompt");
+
     const dismissed = renderGames({ usernamePromptDismissed: true });
     expect(dismissed).not.toContain("data-username-prompt");
     expect(dismissed).toContain("Save your Chess.com username in Settings");
+  });
+
+  it("announces a successful prompt save with role=status", async () => {
+    const onSaveUsername = vi.fn(async () => {});
+    renderGames({ onSaveUsername }, " Test_Player ");
+    const save = buttons.find((button) => button.label === "Save");
+    expect(save).toBeTruthy();
+    (save!.onClick as () => void)();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onSaveUsername).toHaveBeenCalledWith("test_player");
+    expect(stateQueue.updates).toContainEqual([
+      0,
+      "Chess.com username saved.",
+    ]);
   });
 });

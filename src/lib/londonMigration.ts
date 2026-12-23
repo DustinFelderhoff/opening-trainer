@@ -1,6 +1,6 @@
 import { londonCardId } from "./londonSrs";
 import { LONDON_NODE_ALIASES } from "./londonAliases";
-import { INITIAL_EASE, MIN_EASE } from "./srs";
+import { isIsoDate, MIN_EASE, newCard } from "./srs";
 import type { LondonTree } from "./londonContent";
 import type { Card, ProgressData } from "./types";
 
@@ -23,8 +23,10 @@ interface LegacyEntry {
   introduced?: string;
 }
 
+const RESTART_DUE = "1970-01-01";
+
 function isValidIsoDate(value: unknown): value is string {
-  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  return typeof value === "string" && isIsoDate(value);
 }
 
 function isStoredCard(value: unknown, legacyId: string): value is Card {
@@ -35,7 +37,7 @@ function isStoredCard(value: unknown, legacyId: string): value is Card {
     lineId === legacyId &&
     typeof ease === "number" &&
     Number.isFinite(ease) &&
-    ease >= 1.3 &&
+    ease >= MIN_EASE &&
     typeof intervalDays === "number" &&
     Number.isInteger(intervalDays) &&
     intervalDays >= 0 &&
@@ -45,32 +47,14 @@ function isStoredCard(value: unknown, legacyId: string): value is Card {
     typeof lapses === "number" &&
     Number.isInteger(lapses) &&
     lapses >= 0 &&
-    typeof due === "string" &&
-    /^\d{4}-\d{2}-\d{2}$/.test(due)
+    isValidIsoDate(due)
   );
 }
 
+/** Malformed legacy cards become one canonical restart card (never mixed fields). */
 function repairStoredCard(value: unknown, legacyId: string): Card | null {
   if (typeof value !== "object" || value === null) return null;
-  const card = value as Partial<Card>;
-  const nonNegativeInt = (input: unknown) =>
-    typeof input === "number" && Number.isInteger(input) && input >= 0
-      ? input
-      : 0;
-  return {
-    lineId: legacyId,
-    ease:
-      typeof card.ease === "number" && Number.isFinite(card.ease)
-        ? Math.max(MIN_EASE, card.ease)
-        : INITIAL_EASE,
-    intervalDays: nonNegativeInt(card.intervalDays),
-    reps: nonNegativeInt(card.reps),
-    lapses: nonNegativeInt(card.lapses),
-    due:
-      typeof card.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(card.due)
-        ? card.due
-        : "1970-01-01",
-  };
+  return newCard(legacyId, RESTART_DUE);
 }
 
 function compareBest(
@@ -141,8 +125,8 @@ export function planLondonMigration(
     const card = progress.cards?.[line.lineId];
     if (isStoredCard(card, line.lineId)) entry.card = card;
     else {
-      // Malformed legacy records degrade deterministically to a restart card
-      // (epoch due = due immediately, no clock read) instead of vanishing.
+      // Malformed legacy records degrade deterministically to one canonical
+      // restart card (epoch due = due immediately, no clock read) instead of vanishing.
       const repaired = repairStoredCard(card, line.lineId);
       if (repaired) entry.card = repaired;
     }

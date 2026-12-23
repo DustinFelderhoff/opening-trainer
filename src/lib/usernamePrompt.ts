@@ -1,4 +1,4 @@
-import { normalizeChesscomUsername } from "./profile";
+import { normalizeStoredChesscomUsername } from "./profile";
 import { getMetaValue, setMetaValue } from "./storage";
 
 /** Device-local meta key (never exported; cleared by clearProgress on reset). */
@@ -12,7 +12,7 @@ export function shouldShowUsernamePrompt(
   username: string | null | undefined,
   dismissed: boolean,
 ): boolean {
-  return !normalizeChesscomUsername(username) && !dismissed;
+  return !normalizeStoredChesscomUsername(username) && !dismissed;
 }
 
 export function loadUsernamePromptDismissed(): Promise<boolean> {

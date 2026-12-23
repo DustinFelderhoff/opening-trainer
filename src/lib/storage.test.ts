@@ -165,6 +165,58 @@ describe("progress export/import", () => {
     });
   });
 
+  it("keeps previously valid 2- and 26-30-char usernames and snapshots through v2 import", () => {
+    for (const name of ["ab", "a".repeat(26), "z".repeat(30)]) {
+      const json = JSON.stringify({
+        app: "opening-trainer",
+        version: 2,
+        exportedAt: "2026-12-19T10:00:00.000Z",
+        progress: {
+          ...DATA,
+          profile: {
+            username: name,
+            chesscom: {
+              username: name,
+              fetchedAt: "2026-12-20T00:00:00.000Z",
+              rapid: 910,
+              startingBand: "9999-9999",
+            },
+          },
+        },
+      });
+      const imported = importJSON(json);
+      expect(imported.profile?.username).toBe(name);
+      expect(imported.profile?.chesscom).toMatchObject({
+        username: name,
+        rapid: 910,
+      });
+    }
+
+    const badSnapshotName = importJSON(
+      JSON.stringify({
+        app: "opening-trainer",
+        version: 2,
+        exportedAt: "2026-12-19T10:00:00.000Z",
+        progress: {
+          ...DATA,
+          profile: {
+            username: "ab",
+            chesscom: {
+              username: "bad name!",
+              fetchedAt: "2026-12-20T00:00:00.000Z",
+              tacticsHigh: 1542,
+            },
+          },
+        },
+      }),
+    );
+    expect(badSnapshotName.profile?.username).toBe("ab");
+    expect(badSnapshotName.profile?.chesscom).toMatchObject({
+      username: "ab",
+      tacticsHigh: 1542,
+    });
+  });
+
   it("sanitises invalid rewards/profile/streakMeta in v2 imports without failing", () => {
     const v2 = JSON.stringify({
       app: "opening-trainer",

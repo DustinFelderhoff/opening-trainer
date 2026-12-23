@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { coachPackStatusLine, type CoachPack } from "../lib/coachPack";
 import { coachOutcomeTone, type CoachOutcome } from "../lib/coachErrors";
-import { normalizeChesscomUsername } from "../lib/profile";
+import { normalizeStoredChesscomUsername } from "../lib/profile";
 import { Alert, Button } from "./ui";
 import { ChevronDownIcon } from "./Icons";
 import { gamesSummaryLine } from "./todayModel";
@@ -64,11 +64,14 @@ export function ChesscomGames({
   onExpandedChange,
   onShowAllChange,
 }: ChesscomGamesProps) {
+  const [usernameAnnouncement, setUsernameAnnouncement] = useState<string | null>(
+    null,
+  );
   const games = coachPack?.games ?? [];
   const visibleGames = showAll ? games : games.slice(0, 5);
   const running = Boolean(coachRun?.running);
   const effectiveUsername =
-    username ?? normalizeChesscomUsername(coachPack?.username);
+    username ?? normalizeStoredChesscomUsername(coachPack?.username);
   const showUsernamePrompt =
     shouldShowUsernamePrompt(effectiveUsername, usernamePromptDismissed) &&
     Boolean(onSaveUsername && onDismissUsernamePrompt);
@@ -83,6 +86,11 @@ export function ChesscomGames({
   });
   const outcomeText = coachRun ? (coachRun.error ?? coachRun.result) : null;
   const showOutcome = Boolean(outcomeText) && !running;
+  const saveUsername = async (value: string) => {
+    if (!onSaveUsername) return;
+    await onSaveUsername(value);
+    setUsernameAnnouncement("Chess.com username saved.");
+  };
   // Surface an analysis that starts or finishes while the list is collapsed.
   useEffect(() => {
     if ((running || showOutcome) && !expanded) {
@@ -126,9 +134,18 @@ export function ChesscomGames({
           }`}
         />
       </button>
+      <p
+        role="status"
+        aria-live="polite"
+        className={
+          usernameAnnouncement ? "text-sm leading-snug text-ink-soft" : "sr-only"
+        }
+      >
+        {usernameAnnouncement ?? ""}
+      </p>
       {showUsernamePrompt && onSaveUsername && onDismissUsernamePrompt && (
         <UsernamePrompt
-          onSave={onSaveUsername}
+          onSave={saveUsername}
           onDismiss={onDismissUsernamePrompt}
         />
       )}

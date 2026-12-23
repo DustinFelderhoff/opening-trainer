@@ -86,7 +86,7 @@ import {
 import {
   emptyProfile,
   mergeImportedUsername,
-  normalizeChesscomUsername,
+  normalizeStoredChesscomUsername,
 } from "./lib/profile";
 import {
   dismissUsernamePrompt,
@@ -1127,7 +1127,7 @@ export default function App() {
     if (coachAbortRef.current) return;
     const current = progressRef.current;
     const username =
-      current?.profile?.username ?? normalizeChesscomUsername(coachPack?.username);
+      current?.profile?.username ?? normalizeStoredChesscomUsername(coachPack?.username);
     if (!username) {
       finishCoachRun("error", null, "Enter a Chess.com username in Settings first.");
       return;
@@ -1238,12 +1238,13 @@ export default function App() {
   };
 
   const handleDismissUsernamePrompt = () => {
-    setUsernamePromptDismissed(true);
-    void dismissUsernamePrompt().catch(() => {
-      setStorageError(
-        "Could not save settings on this device. Export a backup from Settings before closing the app.",
-      );
-    });
+    void dismissUsernamePrompt()
+      .then(() => setUsernamePromptDismissed(true))
+      .catch(() => {
+        setStorageError(
+          "Could not remember Not now on this device. The username prompt will return next time.",
+        );
+      });
   };
 
   const handleResetProgress = async () => {

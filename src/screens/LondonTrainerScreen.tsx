@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChessBoard, type AttemptOutcome } from "../components/ChessBoard";
 import {
   ChevronLeftIcon,
@@ -271,6 +271,17 @@ export function LondonTrainerView({
   const [state, setState] = useState<TrainerState>(() =>
     initialState ?? initialTrainerState(tree, nodeId, progress),
   );
+  const gradedRef = useRef(state.graded);
+  const gradedNodeRef = useRef(state.nodeId);
+  if (gradedNodeRef.current !== state.nodeId) {
+    gradedNodeRef.current = state.nodeId;
+    gradedRef.current = state.graded;
+  }
+  const gradeOnce = (passed: boolean) => {
+    if (gradedRef.current) return;
+    gradedRef.current = true;
+    onGrade?.(state.nodeId, passed);
+  };
   const node = tree.nodes[state.nodeId] ?? tree.nodes[tree.root];
   const side = state.side ?? null;
   const sideLesson =
@@ -518,14 +529,14 @@ export function LondonTrainerView({
     if (state.mode !== "recall" || state.browsePly !== null) return "ignored";
     const result = judgeMove(node, from, to);
     if (result.outcome === "correct") {
-      if (!state.graded) onGrade?.(state.nodeId, !state.failed);
+      gradeOnce(!state.failed);
       setState((current) =>
         applyTrainerCorrect(tree, { ...current, graded: true }, progress),
       );
       return "correct";
     }
     if (result.outcome === "wrong") {
-      if (!state.graded) onGrade?.(state.nodeId, false);
+      gradeOnce(false);
       setState((current) =>
         applyTrainerMiss(current, result.san ?? "not the best"),
       );
@@ -540,7 +551,7 @@ export function LondonTrainerView({
     setState((current) => applyTrainerForward(current, tree));
   const handleHint = () => {
     if (!canHint) return;
-    if (!state.graded) onGrade?.(state.nodeId, false);
+    gradeOnce(false);
     setState((current) => applyTrainerHint(current));
   };
   const handleTryIt = () => {

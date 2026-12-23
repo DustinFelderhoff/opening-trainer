@@ -54,6 +54,8 @@ describe("username prompt persistence", () => {
     expect(shouldShowUsernamePrompt(null, false)).toBe(true);
     expect(shouldShowUsernamePrompt("", false)).toBe(true);
     expect(shouldShowUsernamePrompt("testplayer", false)).toBe(false);
+    expect(shouldShowUsernamePrompt("ab", false)).toBe(false);
+    expect(shouldShowUsernamePrompt("a".repeat(30), false)).toBe(false);
     expect(shouldShowUsernamePrompt("testplayer", true)).toBe(false);
     expect(shouldShowUsernamePrompt(null, true)).toBe(false);
     expect(exportJSON(emptyProgress())).not.toContain(USERNAME_PROMPT_KEY);

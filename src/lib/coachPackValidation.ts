@@ -1,7 +1,7 @@
 import { Chess } from "chess.js";
 import { COACH_MOVE_CLASSIFICATIONS, type CoachPack } from "./coachPack";
 import { decodeCompactJson } from "./codec";
-import { normalizeChesscomUsername } from "./profile";
+import { normalizeStoredChesscomUsername } from "./profile";
 import { COACH_MOTIFS } from "./coach/motifs";
 
 const CRUSH_PHASES = new Set(["opening", "middlegame", "endgame"]);
@@ -247,7 +247,7 @@ export function validateCoachPack(
     return { ok: false, message: "This coach pack was made by a newer version." };
   }
   if (version !== 1) return fail;
-  if (!normalizeChesscomUsername(value.username)) return fail;
+  if (!normalizeStoredChesscomUsername(value.username)) return fail;
   if (value.visibility !== ["private", "personal", "data"].join(String.fromCharCode(45))) {
     return fail;
   }
