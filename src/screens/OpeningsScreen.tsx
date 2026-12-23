@@ -1,4 +1,11 @@
-import { useLayoutEffect, useRef, type MutableRefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type MutableRefObject,
+} from "react";
 import { linesForGroup, repertoire } from "../data";
 import type { PendingScroll } from "../components/todayModel";
 import type { MainLinesContent } from "../lib/lessonContent";
@@ -19,11 +26,27 @@ import {
 } from "../components/ui";
 import {
   filterOpeningFamilies,
+  normalizeOpeningSearch,
   openingFamilies,
   openingFamilyNameMatches,
   pickContinueLine,
   summarizeOpeningGroup,
 } from "../components/openingsGroups";
+
+const NON_LONDON_OPENINGS = repertoire.openings.filter(
+  (opening) => opening.group !== "London System",
+);
+
+interface LondonEntryComponentProps {
+  query: string;
+  onOpenNode: (nodeId: string) => void;
+  onLearn: (lineId: string) => void;
+}
+
+const loadLondonEntry = () =>
+  import("../components/LondonOpeningsEntry").then(
+    (module) => module.LondonOpeningsEntry,
+  );
 
 interface OpeningsScreenProps {
   progress: ProgressData;
@@ -32,6 +55,7 @@ interface OpeningsScreenProps {
   onToggleFamily: (familyId: string, nextOpen: boolean) => void;
   onLearn: (lineId: string) => void;
   onDrill: (lineId: string) => void;
+  onOpenLondon?: (nodeId?: string) => void;
   query: string;
   onQueryChange: (query: string) => void;
   selectedColor: Color;
@@ -100,6 +124,7 @@ export function OpeningsScreen({
   onToggleFamily,
   onLearn,
   onDrill,
+  onOpenLondon,
   query,
   onQueryChange,
   selectedColor,
@@ -111,16 +136,39 @@ export function OpeningsScreen({
   const today = todayISO();
   const preSearchScrollRef = useRef(0);
   const wasSearchingRef = useRef(isSearching);
+  const [LondonEntry, setLondonEntry] =
+    useState<ComponentType<LondonEntryComponentProps> | null>(null);
+  useEffect(() => {
+    let active = true;
+    void loadLondonEntry()
+      .then((component) => {
+        if (active) setLondonEntry(() => component);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
   const whiteCount = linesForGroup("white").length;
   const blackCount = linesForGroup("black").length;
-  const allFamilies = openingFamilies(repertoire.openings, mainLines);
+  const allFamilies = openingFamilies(NON_LONDON_OPENINGS, mainLines);
   const visibleFamilies = isSearching
     ? filterOpeningFamilies(allFamilies, query)
     : allFamilies.filter((family) => family.color === selectedColor);
-  const noMatches = isSearching && visibleFamilies.length === 0;
+  const londonQueryMatch =
+    isSearching &&
+    (openingFamilyNameMatches("London System one setup", query) ||
+      /^(?:1)?(?:d5|nf6|g6|d6|c6|e6|c5|f5|nc6|e5)$/i.test(
+        normalizeOpeningSearch(query),
+      ));
+  const showLondon = isSearching
+    ? londonQueryMatch || visibleFamilies.length === 0
+    : selectedColor === "white";
+  const noMatches = isSearching && visibleFamilies.length === 0 && !showLondon;
   const defaultOpenId = allFamilies.find(
     (family) => family.color === selectedColor,
   )?.id;
+  const stickyLondon = !isSearching && selectedColor === "white";
   const stickyFamily = isSearching
     ? undefined
     : (visibleFamilies.find(
@@ -203,6 +251,18 @@ export function OpeningsScreen({
         </div>
       ) : (
         <div className="space-y-3">
+          {showLondon &&
+            (LondonEntry ? (
+              <LondonEntry
+                query={query}
+                onOpenNode={(nodeId) => onOpenLondon?.(nodeId)}
+                onLearn={onLearn}
+              />
+            ) : (
+              <p role="status" className="text-sm text-ink-soft">
+                Loading London…
+              </p>
+            ))}
           {visibleFamilies.map((family) => {
             const open =
               isSearching ||
@@ -338,11 +398,21 @@ export function OpeningsScreen({
         </div>
       )}
 
-      {stickyLine && (
+      {(stickyLondon || stickyLine) && (
         <StickyNext label="Openings next step">
-          <Button variant="primary" block onClick={() => onLearn(stickyLine.id)}>
-            Continue · {stickyLine.name}
-          </Button>
+          {stickyLondon ? (
+            <Button variant="primary" block onClick={() => onOpenLondon?.()}>
+              Continue · London
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              block
+              onClick={() => stickyLine && onLearn(stickyLine.id)}
+            >
+              Continue · {stickyLine?.name}
+            </Button>
+          )}
         </StickyNext>
       )}
     </div>

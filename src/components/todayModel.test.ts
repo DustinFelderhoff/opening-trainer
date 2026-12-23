@@ -304,6 +304,9 @@ describe("session and set summaries", () => {
     expect(tabForView({ kind: "learn", returnTo: "openings" })).toBe("openings");
     expect(tabForView({ kind: "drill", returnTo: "today" })).toBe("today");
     expect(tabForView({ kind: "learn", returnTo: "path" })).toBe("today");
+    expect(tabForView({ kind: "london", returnTo: "openings" })).toBe(
+      "openings",
+    );
     expect(tabForView({ kind: "focus", returnTab: "openings" })).toBe("openings");
   });
 

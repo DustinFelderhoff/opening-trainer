@@ -48,6 +48,7 @@ export type ViewTabInput =
   | { kind: "tabs"; tab: Tab }
   | { kind: "learn"; returnTo: LearnReturnTo }
   | { kind: "drill"; returnTo: LearnReturnTo }
+  | { kind: "london"; returnTo: Tab }
   | { kind: "review" }
   | { kind: "plan"; returnTab: Tab }
   | { kind: "focus"; returnTab: Tab };
@@ -58,6 +59,7 @@ export function tabForView(view: ViewTabInput): Tab {
   if (view.kind === "learn" || view.kind === "drill") {
     return view.returnTo === "path" ? "today" : view.returnTo;
   }
+  if (view.kind === "london") return view.returnTo;
   return view.returnTab;
 }
 

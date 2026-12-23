@@ -481,6 +481,24 @@ describe("CoachBubble", () => {
       </CoachBubble>,
     );
     expect(black).toContain("border-ink-soft bg-card");
+    expect(black).not.toContain("ml-auto shrink-0");
+  });
+
+  it("renders an optional heading-row badge without changing the fixed row", () => {
+    const out = html(
+      <CoachBubble
+        heading="Black played d5"
+        side="white"
+        badge={<Pill tone="accent" uppercase>Engine says</Pill>}
+      >
+        Prompt.
+      </CoachBubble>,
+    );
+    expect(out).toContain("ml-auto shrink-0");
+    expect(out).toContain("Engine says");
+    expect(out).toContain('data-coach-heading');
+    expect(out).toContain("h-20");
+    expect(out).not.toContain("h-24");
   });
 });
 

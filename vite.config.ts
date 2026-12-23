@@ -277,6 +277,18 @@ function contentAssetsPlugin(): Plugin {
 // built dist/ folder works from any static host or sub-folder without rebuilding.
 export default defineConfig({
   base: "./",
+  build: {
+    rollupOptions: {
+      output: {
+        // London lazy screens are runtime-cached, never precached (plan §6): the .mjs
+        // extension keeps them out of the Workbox globPatterns precache list.
+        chunkFileNames: (chunkInfo: { name: string }) =>
+          /london/i.test(chunkInfo.name)
+            ? "assets/[name]-[hash].mjs"
+            : "assets/[name]-[hash].js",
+      },
+    },
+  },
   plugins: [
     lessonMainLinesPlugin(),
     react(),
@@ -357,6 +369,15 @@ export default defineConfig({
               cacheName: "opening-trainer-london-v1",
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 4 },
+            },
+          },
+          {
+            urlPattern: /\/assets\/(?:London|london)[^/]*\.mjs$/,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "opening-trainer-london-chunks-v1",
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 8 },
             },
           },
         ],

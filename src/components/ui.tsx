@@ -180,6 +180,7 @@ export interface CoachBubbleProps {
   heading: ReactNode;
   side?: "white" | "black";
   tone?: "muted" | "warning" | "success";
+  badge?: ReactNode;
   children?: ReactNode;
   note?: { text: string; tone?: "muted" | "success" };
 }
@@ -188,6 +189,7 @@ export function CoachBubble({
   heading,
   side,
   tone = "muted",
+  badge,
   children,
   note,
 }: CoachBubbleProps) {
@@ -223,6 +225,7 @@ export function CoachBubble({
             />
           ) : null}
           <span className="min-w-0 truncate">{heading}</span>
+          {badge ? <span className="ml-auto shrink-0">{badge}</span> : null}
         </p>
         <div
           role="region"

@@ -144,6 +144,11 @@ const loadGameReview = () =>
     default: module.GameReview,
   }));
 
+const loadLondonTrainerScreen = () =>
+  import("./screens/LondonTrainerScreen").then((module) => ({
+    default: module.LondonTrainerScreen,
+  }));
+
 let mainLinesPromise: Promise<MainLinesContent | null> | undefined;
 function loadMainLines(): Promise<MainLinesContent | null> {
   return (mainLinesPromise ??= import("./lib/lessonContent")
@@ -174,6 +179,7 @@ type View =
   | { kind: "tabs"; tab: Tab }
   | { kind: "learn"; lineId: string; returnTo: LearnReturnTo }
   | { kind: "drill"; lineId: string; returnTo: LearnReturnTo }
+  | { kind: "london"; nodeId?: string; patternId?: string; returnTo: Tab }
   | { kind: "review"; gameId: string }
   | { kind: "plan"; returnTab: Tab }
   | { kind: "focus"; returnTab: Tab };
@@ -604,6 +610,13 @@ export default function App() {
     };
     setSession(null);
     setView({ kind: "drill", lineId, returnTo: "openings" });
+  };
+
+  const handleOpenLondon = (nodeId?: string) => {
+    setNotice(null);
+    setPendingCardReturn(null);
+    setSession(null);
+    setView({ kind: "london", nodeId, returnTo: "openings" });
   };
 
   const handleLearned = (lineId: string) => {
@@ -1321,6 +1334,7 @@ export default function App() {
           onToggleFamily={handleToggleFamily}
           onLearn={handleLearn}
           onDrill={handleDrillFromOpenings}
+          onOpenLondon={handleOpenLondon}
           query={openingsUi.query}
           onQueryChange={(query) =>
             setOpeningsUi((current) =>
@@ -1543,6 +1557,25 @@ export default function App() {
         </Button>
       </div>
     );
+  } else if (view.kind === "london") {
+    content = (
+      <LazyScreen
+        load={loadLondonTrainerScreen}
+        fallback={
+          <p role="status" className="text-sm text-ink-soft">
+            Loading London…
+          </p>
+        }
+        onBack={() => setView({ kind: "tabs", tab: view.returnTo })}
+        render={(Screen) => (
+          <Screen
+            nodeId={view.nodeId}
+            patternId={view.patternId}
+            onExit={() => setView({ kind: "tabs", tab: view.returnTo })}
+          />
+        )}
+      />
+    );
   } else {
     const line = findLine(view.lineId);
     if (!line) {
@@ -1621,6 +1654,7 @@ export default function App() {
   const focusPlayerActive = view.kind === "focus" && boardPlayer !== "none";
   const isOneScreenView =
     view.kind === "drill" ||
+    view.kind === "london" ||
     view.kind === "review" ||
     view.kind === "learn" ||
     focusPlayerActive ||

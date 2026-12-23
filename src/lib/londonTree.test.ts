@@ -11,6 +11,7 @@ import {
   engineLabel,
   familyById,
   familyForNode,
+  fenAfterMove,
   formatCp,
   isEngineSays,
   judgeMove,
@@ -125,6 +126,12 @@ describe("London tree primitives", () => {
       from: "d2",
       to: "d4",
     });
+    expect(fenAfterMove(tree.nodes.root.fen, "d4")).toContain(
+      "8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1",
+    );
+    expect(fenAfterMove(tree.nodes.root.fen, "not-a-move")).toBe(
+      tree.nodes.root.fen,
+    );
     const castle = nodes.find((node) => node.correctUci === "e1g1");
     expect(castle).toBeTruthy();
     expect(correctMove(castle!)).toMatchObject({ from: "e1", to: "g1" });

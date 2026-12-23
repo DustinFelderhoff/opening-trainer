@@ -20,8 +20,12 @@ const html = (node: ReactNode) => renderToStaticMarkup(node);
 const noop = () => {};
 type Props = ComponentProps<typeof OpeningsScreen>;
 
-const families = openingFamilies(repertoire.openings, mainLines);
+const openingLines = repertoire.openings.filter(
+  (line) => line.group !== "London System",
+);
+const families = openingFamilies(openingLines, mainLines);
 const whiteFamilies = families.filter((family) => family.color === "white");
+const blackFamilies = families.filter((family) => family.color === "black");
 
 function renderScreen(overrides: Partial<Props> = {}) {
   return html(
@@ -128,9 +132,15 @@ describe("OpeningsScreen", () => {
     expect(out.match(/>Drill<\/button>/g)?.length).toBe(2);
   });
 
-  it("hides the sticky while searching and falls back to the first visible family when all are collapsed", () => {
+  it("hides the sticky while searching and shows the London continue and family fallback", () => {
     const searchOut = renderScreen({ query: "london" });
     expect(searchOut).not.toContain("Openings next step");
+    expect(searchOut).toContain("Loading London…");
+    const blackSearch = renderScreen({
+      selectedColor: "black",
+      query: "london",
+    });
+    expect(blackSearch).toContain("Loading London…");
 
     const collapsed = Object.fromEntries(
       whiteFamilies.map((family) => [family.id, false]),
@@ -141,16 +151,34 @@ describe("OpeningsScreen", () => {
         'aria-expanded="false"',
       );
     }
+    expect(collapsedOut).toContain("Openings next step");
+    expect(collapsedOut).toContain("Continue · London");
+
+    const blackCollapsed = Object.fromEntries(
+      blackFamilies.map((family) => [family.id, false]),
+    );
+    const blackOut = renderScreen({
+      selectedColor: "black",
+      expandedFamilies: blackCollapsed,
+    });
     const expected = pickContinueLine(
-      whiteFamilies[0],
+      blackFamilies[0],
       emptyProgress(),
       todayISO(),
     );
-    expect(expected).toBeTruthy();
-    expect(collapsedOut).toContain("Openings next step");
-    expect(collapsedOut).toContain(
+    expect(blackOut).toContain("Openings next step");
+    expect(blackOut).toContain(
       `Continue · ${expected!.name.replace(/'/g, "&#x27;")}`,
     );
+  });
+
+  it("replaces the 22 London rows with one London entry and keeps legacy references out of the old family", () => {
+    const out = renderScreen();
+    expect(out).not.toContain("Opening-family-london");
+    expect(out).not.toContain('data-line-id="a48-london-system"');
+    expect(out).toContain("Loading London…");
+    expect(out).toContain("Continue · London");
+    expect(out.match(/Main line/g)?.length).toBe(whiteFamilies.length);
   });
 
   it("shows per-family match counts while keeping the full-family summary during search", () => {
@@ -173,7 +201,7 @@ describe("OpeningsScreen", () => {
   });
 
   it("announces a family-name hit distinctly instead of claiming every line matched", () => {
-    const first = repertoire.openings[0];
+    const first = openingLines[0];
     const mainLines = {
       openings: [
         {
@@ -193,7 +221,7 @@ describe("OpeningsScreen", () => {
       openings: [
         {
           ...mainLines.openings[0],
-          lineIds: [first.id, repertoire.openings[1].id],
+          lineIds: [first.id, openingLines[1].id],
         },
       ],
     };

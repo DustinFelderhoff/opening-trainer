@@ -62,6 +62,17 @@ export function missNote(node: LondonNode): string {
   return `${engineLabel(node)}. Best: ${node.correct}. ${node.why}`;
 }
 
+/** FEN after playing one SAN move in `fen` (returns the input on failure). */
+export function fenAfterMove(fen: string, san: string): string {
+  try {
+    const chess = new Chess(fen);
+    chess.move(san);
+    return chess.fen();
+  } catch {
+    return fen;
+  }
+}
+
 /** Origin/destination squares of the node's single recommended move. */
 export function correctMove(
   node: LondonNode,
