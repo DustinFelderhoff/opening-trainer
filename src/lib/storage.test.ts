@@ -74,6 +74,47 @@ describe("progress export/import", () => {
     expect(imported.profile).toBeUndefined();
   });
 
+  it("round-trips v2 exports containing legacy and london:* cards and introductions", () => {
+    const legacyCard = {
+      lineId: "a48-london-system",
+      ease: 2.4,
+      intervalDays: 26,
+      reps: 5,
+      due: "2027-01-05",
+      lapses: 1,
+    };
+    const nodeCard = {
+      lineId: "london:root",
+      ease: 2.5,
+      intervalDays: 3,
+      reps: 2,
+      due: "2026-12-22",
+      lapses: 0,
+    };
+    const mixed: ProgressData = {
+      ...DATA,
+      cards: {
+        ...DATA.cards,
+        "a48-london-system": legacyCard,
+        "london:root": nodeCard,
+        "london:d5": { ...nodeCard, lineId: "london:d5", intervalDays: 0 },
+      },
+      introduced: {
+        ...DATA.introduced,
+        "a48-london-system": "2026-12-01",
+        "london:root": "2026-12-10",
+        "london:d5": "2026-12-11",
+      },
+    };
+    const json = exportJSON(mixed, new Date("2026-12-23T10:00:00.000Z"));
+    expect(JSON.parse(json).version).toBe(2);
+    const imported = importJSON(json);
+    expect(imported.cards).toEqual(mixed.cards);
+    expect(imported.introduced).toEqual(mixed.introduced);
+    expect(imported.reviews).toEqual(mixed.reviews);
+    expect(progressSummary(imported).cards).toBe(4);
+  });
+
   it("keeps the local profile for a profile-less v2 export", () => {
     const envelope = JSON.parse(
       exportJSON(

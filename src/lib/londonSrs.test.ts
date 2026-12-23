@@ -1,0 +1,246 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  parseLondonContent,
+  type LondonContent,
+} from "./londonContent";
+import { newCard } from "./srs";
+import { emptyProgress } from "./progress";
+import {
+  commitLondonNodeGrade,
+  introduceLondonNode,
+  isLondonCardId,
+  isLondonNodeMastered,
+  londonCardId,
+  londonDueCardIds,
+  londonDueNodeIds,
+  londonFamilyMastery,
+  londonNextNodeId,
+  londonNodeIdFromCard,
+  londonNodePassed,
+  londonNodeStatus,
+  londonPatternMastery,
+  londonTreeMastery,
+} from "./londonSrs";
+
+const content = parseLondonContent(
+  JSON.parse(
+    readFileSync(
+      new URL("../../content/london/tree.json", import.meta.url),
+      "utf8",
+    ),
+  ),
+  JSON.parse(
+    readFileSync(
+      new URL("../../content/london/patterns.json", import.meta.url),
+      "utf8",
+    ),
+  ),
+) as LondonContent;
+
+const TODAY = "2026-12-23";
+const TOMORROW = "2026-12-24";
+
+describe("London SRS helpers", () => {
+  it("uses london:<nodeId> card ids and guards non-London ids", () => {
+    expect(londonCardId("root")).toBe("london:root");
+    expect(londonCardId("d5-nf6")).toBe("london:d5-nf6");
+    expect(isLondonCardId("london:d5")).toBe(true);
+    expect(isLondonCardId("d5")).toBe(false);
+    expect(londonNodeIdFromCard("london:d5")).toBe("d5");
+    expect(londonNodeIdFromCard("d5")).toBeNull();
+  });
+
+  it("passes only first-try clean completions", () => {
+    expect(londonNodePassed({ hinted: false, missed: false })).toBe(true);
+    expect(londonNodePassed({ hinted: true, missed: false })).toBe(false);
+    expect(londonNodePassed({ hinted: false, missed: true })).toBe(false);
+    expect(londonNodePassed({ hinted: true, missed: true })).toBe(false);
+  });
+
+  it("introduces a node like markLineLearned with no review or streak change", () => {
+    const progress = emptyProgress();
+    const next = introduceLondonNode(progress, "d5", TODAY);
+    expect(next.cards["london:d5"]).toEqual(newCard("london:d5", TODAY));
+    expect(next.introduced["london:d5"]).toBe(TODAY);
+    expect(next.reviews).toHaveLength(0);
+    expect(next.streak).toEqual(progress.streak);
+    expect(next.rewards).toEqual(progress.rewards);
+    expect(londonNodeStatus(next, "d5")).toBe("learning");
+    expect(introduceLondonNode(next, "d5", TODAY)).toBe(next);
+  });
+
+  it("grades scheduled first-try clean pass with existing commitGrade XP/streak rules", () => {
+    const introduced = introduceLondonNode(emptyProgress(), "d5", TODAY);
+    const result = commitLondonNodeGrade(
+      introduced,
+      "d5",
+      true,
+      true,
+      TODAY,
+      "2026-12-23T12:00:00.000Z",
+      { white: ["d5"], black: [] },
+    );
+    expect(result.review).toMatchObject({
+      lineId: "london:d5",
+      date: TODAY,
+      passed: true,
+      mode: "session",
+    });
+    expect(result.card).toMatchObject({
+      lineId: "london:d5",
+      intervalDays: 1,
+      reps: 1,
+      due: TOMORROW,
+      lapses: 0,
+    });
+    const rewards = result.progress.rewards!;
+    expect(rewards.bestInterval["london:d5"]).toBe(1);
+    expect(rewards.granted[`review:london:d5:${TODAY}`]).toBe(TODAY);
+    expect(result.xpGained).toBeGreaterThan(0);
+    expect(result.progress.introduced["london:d5"]).toBe(TODAY);
+  });
+
+  it("fails a hinted/missed node once, resets the card and gives no XP", () => {
+    const introduced = introduceLondonNode(emptyProgress(), "d5", TODAY);
+    const result = commitLondonNodeGrade(
+      introduced,
+      "d5",
+      false,
+      true,
+      TODAY,
+      "2026-12-23T12:00:00.000Z",
+    );
+    expect(result.review).toMatchObject({
+      lineId: "london:d5",
+      passed: false,
+      mode: "session",
+    });
+    expect(result.card).toMatchObject({
+      lineId: "london:d5",
+      intervalDays: 0,
+      reps: 0,
+      lapses: 1,
+      due: TODAY,
+    });
+    expect(result.xpGained).toBe(0);
+    expect(result.progress.rewards?.bestInterval["london:d5"]).toBeUndefined();
+    expect(
+      result.progress.rewards?.granted[`mastery:london:d5`],
+    ).toBeUndefined();
+  });
+
+  it("practice passes update the card with no XP, streak or rewards", () => {
+    const introduced = introduceLondonNode(emptyProgress(), "d5", TODAY);
+    const result = commitLondonNodeGrade(
+      introduced,
+      "d5",
+      true,
+      false,
+      TODAY,
+      "2026-12-23T12:00:00.000Z",
+    );
+    expect(result.review.mode).toBe("practice");
+    expect(result.xpGained).toBe(0);
+    expect(result.progress.rewards).toBe(introduced.rewards);
+    expect(result.progress.streak).toEqual(introduced.streak);
+    expect(result.card.intervalDays).toBe(1);
+  });
+
+  it("non-due scheduled passes do not pay XP", () => {
+    const base = emptyProgress();
+    base.cards["london:d5"] = {
+      lineId: "london:d5",
+      ease: 2.5,
+      intervalDays: 1,
+      reps: 1,
+      due: TOMORROW,
+      lapses: 0,
+    };
+    base.introduced["london:d5"] = TODAY;
+    const result = commitLondonNodeGrade(base, "d5", true, true, TODAY);
+    expect(result.review.mode).toBe("session");
+    expect(result.xpGained).toBe(0);
+    expect(result.card.intervalDays).toBeGreaterThan(1);
+  });
+
+  it("derives node, family, pattern and tree mastery from cards at 21 days", () => {
+    const progress = emptyProgress();
+    const master = (nodeId: string, intervalDays: number) => {
+      progress.cards[londonCardId(nodeId)] = {
+        ...newCard(londonCardId(nodeId), TODAY),
+        intervalDays,
+        reps: 4,
+      };
+    };
+    master("root", 21);
+    master("d5", 20);
+    master("d5-e6", 25);
+    expect(londonNodeStatus(progress, "root")).toBe("mastered");
+    expect(londonNodeStatus(progress, "d5")).toBe("learning");
+    expect(londonNodeStatus(progress, "missing")).toBe("new");
+    expect(isLondonNodeMastered(progress, "root")).toBe(true);
+    expect(isLondonNodeMastered(progress, "d5")).toBe(false);
+
+    const treeMastery = londonTreeMastery(progress, content.tree);
+    expect(treeMastery.total).toBe(153);
+    expect(treeMastery.mastered).toBe(2);
+    const d5Family = content.tree.families.find((family) => family.id === "d5")!;
+    expect(londonFamilyMastery(progress, d5Family)).toEqual({
+      mastered: 1,
+      total: 78,
+    });
+    const setup = content.patterns.patterns.find(
+      (pattern) => pattern.id === "pat-london-setup",
+    )!;
+    expect(londonPatternMastery(progress, setup)).toEqual({
+      mastered: 1,
+      total: 1,
+    });
+    expect(londonFamilyMastery(progress, null)).toEqual({
+      mastered: 0,
+      total: 0,
+    });
+    expect(londonPatternMastery(progress, null)).toEqual({
+      mastered: 0,
+      total: 0,
+    });
+    expect(londonTreeMastery(progress, null)).toEqual({
+      mastered: 0,
+      total: 0,
+    });
+  });
+
+  it("lists due London cards/nodes in due order and finds the next position", () => {
+    const progress = emptyProgress();
+    progress.cards["london:d5"] = {
+      ...newCard("london:d5", TODAY),
+      due: "2026-12-22",
+      reps: 2,
+    };
+    progress.cards["london:root"] = {
+      ...newCard("london:root", TODAY),
+      due: "2026-12-23",
+      reps: 1,
+    };
+    progress.cards["london:future"] = {
+      ...newCard("london:future", TODAY),
+      due: TOMORROW,
+      reps: 1,
+    };
+    progress.cards["caro"] = {
+      ...newCard("caro", TODAY),
+      due: TODAY,
+    };
+    expect(londonDueCardIds(progress, TODAY)).toEqual([
+      "london:d5",
+      "london:root",
+    ]);
+    expect(londonDueNodeIds(progress, TODAY)).toEqual(["d5", "root"]);
+    expect(londonNextNodeId(progress, content.tree)).toBe(
+      "d5-e6",
+    );
+    expect(londonNextNodeId(emptyProgress(), content.tree)).toBe("root");
+    expect(londonNextNodeId(progress, null)).toBeNull();
+  });
+});
