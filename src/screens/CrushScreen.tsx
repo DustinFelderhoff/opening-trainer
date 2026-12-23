@@ -40,6 +40,7 @@ interface Sequence {
   sectionIndex: number;
   entries: MappedCoachPuzzle[];
   index: number;
+  startIndex: number;
   solved: number;
   runTotal: number;
   runSolved: number;
@@ -61,6 +62,7 @@ export function CrushScreen({
 }: CrushScreenProps) {
   const [sequence, setSequenceState] = useState<Sequence | null>(null);
   const sequenceRef = useRef<Sequence | null>(null);
+  const [runNonce, setRunNonce] = useState(0);
   const [summary, setSummary] = useState<{ total: number; solved: number } | null>(null);
   const [visibleCount, setVisibleCount] = useState(FIRST_PAGE_ROWS);
   const mapped = useMemo(
@@ -114,6 +116,7 @@ export function CrushScreen({
       sectionIndex,
       entries: runSections[sectionIndex].entries,
       index: 0,
+      startIndex: 0,
       solved: 0,
       runTotal: 0,
       runSolved: 0,
@@ -126,14 +129,16 @@ export function CrushScreen({
     );
     if (sectionIndex < 0) return;
     const entries = runSections[sectionIndex].entries;
-    const position = entries.findIndex(
-      (candidate) => candidate.puzzle.id === entry.puzzle.id,
+    const position = Math.max(
+      0,
+      entries.findIndex((candidate) => candidate.puzzle.id === entry.puzzle.id),
     );
     setSummary(null);
     setSequence({
       sectionIndex,
       entries,
-      index: Math.max(0, position),
+      index: position,
+      startIndex: position,
       solved: 0,
       runTotal: 0,
       runSolved: 0,
@@ -148,13 +153,15 @@ export function CrushScreen({
       return;
     }
     const runSolved = cur.runSolved + cur.solved;
-    const runTotal = cur.runTotal + cur.entries.length;
+    const runTotal =
+      cur.runTotal + cur.entries.length - cur.startIndex;
     const nextSection = runSections[cur.sectionIndex + 1];
     if (nextSection) {
       setSequence({
         sectionIndex: cur.sectionIndex + 1,
         entries: nextSection.entries,
         index: 0,
+        startIndex: 0,
         solved: 0,
         runTotal,
         runSolved,
@@ -162,10 +169,12 @@ export function CrushScreen({
       return;
     }
     setSummary({ total: runTotal, solved: runSolved });
+    setRunNonce((n) => n + 1);
     setSequence({
       sectionIndex: cur.sectionIndex,
       entries: cur.entries,
       index: 0,
+      startIndex: 0,
       solved: 0,
       runTotal: 0,
       runSolved: 0,
@@ -189,12 +198,23 @@ export function CrushScreen({
       sequence.runTotal > 0;
     return (
       <PuzzlePlayer
-        key={current.record.id}
+        key={`${current.record.id}-${runNonce}`}
         puzzle={current.record}
         coachPuzzle={current.puzzle}
         fromToday={false}
         onRecordAttempt={onPuzzleAttempt}
-        onExit={() => setSequence(null)}
+        onExit={() => {
+          if (multi) {
+            setSummary({
+              total:
+                sequence.runTotal +
+                sequence.entries.length -
+                sequence.startIndex,
+              solved: sequence.runSolved + sequence.solved,
+            });
+          }
+          setSequence(null);
+        }}
         exitLabel={multi ? "End run" : "Back to Crush"}
         onSolved={onSolved}
         onNext={next}
@@ -224,7 +244,7 @@ export function CrushScreen({
       <div className="flex flex-wrap items-center gap-2">
         {onAnalyseGames && (
           <Button
-            variant="primary"
+            variant="secondary"
             disabled={running || !hasUsername}
             onClick={onAnalyseGames}
           >

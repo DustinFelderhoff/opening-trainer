@@ -267,6 +267,7 @@ export function PuzzlesScreen({
     try {
       const picked = await pickSetFor(corePack, targetBand, targetFocus);
       if (picked.length === 0) {
+        setSequence(null);
         setSetError("No puzzles are available in this band and focus yet.");
         return;
       }
@@ -288,6 +289,7 @@ export function PuzzlesScreen({
         focus: targetFocus,
       });
     } catch (error) {
+      setSequence(null);
       setSetError(
         error instanceof Error && error.message
           ? error.message
@@ -364,6 +366,7 @@ export function PuzzlesScreen({
         focus: targetFocus,
       });
     } catch (error) {
+      finishSet(previous, true);
       setSetError(
         error instanceof Error && error.message
           ? error.message
