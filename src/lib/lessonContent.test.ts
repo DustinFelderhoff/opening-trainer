@@ -266,16 +266,20 @@ describe("readMainLines", () => {
     const families = openingFamilies(repertoire.openings, mainLines);
     expect(families[0].mainLineId).toBe("d02-queen-s-pawn-game-london-system-4");
     expect(families[0].lines[0].id).toBe(families[0].mainLineId);
+    const caroMain = mainLines.openings.find(
+      (opening) => opening.name === "Caro-Kann Defense",
+    )!.mainLineId;
     const focus = buildFocusPaths({
       repertoire,
       band: "1000-1199",
       coachPack: null,
       mainLines,
     });
-    expect(focus[0].units[0].mainLine).toBe(true);
-    expect(focus[0].units[0].nodes[0]).toMatchObject({
+    expect(focus[0].available).toBe(false);
+    expect(focus[1].units[0].mainLine).toBe(true);
+    expect(focus[1].units[0].nodes[0]).toMatchObject({
       kind: "learn",
-      lineId: families[0].mainLineId,
+      lineId: caroMain,
     });
   });
 

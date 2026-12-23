@@ -137,6 +137,7 @@ interface TodayScreenProps {
   onStartPuzzleSet?: () => void;
   plan?: DailyPlan | null;
   mainLines?: MainLinesContent | null;
+  londonNext?: boolean;
   gateRunning?: boolean;
   onCheckpointAttempt: (checkpointId: string, correct: boolean) => void;
   onStartReview: () => void;
@@ -198,6 +199,7 @@ export function TodayScreen({
   onStartPuzzleSet,
   plan = null,
   mainLines = null,
+  londonNext = false,
   gateRunning = false,
   onCheckpointAttempt,
   onStartReview,
@@ -259,8 +261,12 @@ export function TodayScreen({
         : planned === "middlegame-tactics"
           ? "Middlegame tactics"
           : "London";
-  const dueCount = plan?.lineReview.due.length ?? dueLineIds(repertoire, progress, today).length;
+  const dueIds =
+    plan?.lineReview.due ?? dueLineIds(repertoire, progress, today);
+  const dueCount = dueIds.length;
+  const londonDue = dueIds.some((id) => id.startsWith("london:"));
   const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
+  const hasUnintroduced = unintroducedCount > 0 || londonNext;
   const introducedToday = introducedTodayCount(progress, today);
   const remainingNew = remainingNewAllowance(progress, today, newLineLimit);
   const nextStart = startLearningSession(repertoire, progress, mainLines);
@@ -510,12 +516,15 @@ export function TodayScreen({
   const primary = pickPrimaryAction({
     hasFocusFlow: Boolean(onOpenFocusFlow),
     hasFocusSummary: Boolean(focusSummary),
-    hasUnintroduced: unintroducedCount > 0,
+    hasUnintroduced,
     hasDue: dueCount > 0,
+    londonNext,
+    londonDue,
   });
   const upNextLine = upNextStatusLine({
     nextLineName,
     nextLineIsGeneric: Boolean(nextStart) && nextLineName === null,
+    nextLondon: londonNext,
     dueCount,
     learnedToday: introducedToday,
     goal: newLineLimit,
@@ -590,14 +599,14 @@ export function TodayScreen({
             {primary.label}
           </Button>
         )}
-        {primary.kind === "focus" && unintroducedCount > 0 && onStartLearning && (
+        {primary.kind === "focus" && hasUnintroduced && onStartLearning && (
           <Button
             variant="secondary"
             block
             onClick={onStartLearning}
             className="mt-2"
           >
-            Learn next line
+            {londonNext ? "Next London position" : "Learn next line"}
           </Button>
         )}
         {dueCount > 0 && primary.kind !== "review" && (
@@ -607,7 +616,7 @@ export function TodayScreen({
             onClick={onStartReview}
             className="mt-2"
           >
-            Review due lines
+            {londonDue ? "Review due positions" : "Review due lines"}
           </Button>
         )}
 
@@ -620,7 +629,7 @@ export function TodayScreen({
           />
         )}
 
-        {unintroducedCount > 0 || dueCount > 0 ? (
+        {hasUnintroduced || dueCount > 0 ? (
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
             One line at a time: walkthrough, then drill. A miss replays the line
             and you drill the same line again.
@@ -632,7 +641,7 @@ export function TodayScreen({
           </p>
         )}
 
-        {unintroducedCount === 0 ? (
+        {!hasUnintroduced ? (
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
             Every repertoire line is already in your rotation.
           </p>

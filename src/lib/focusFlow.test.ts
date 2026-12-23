@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { repertoire } from "../data";
+import { repertoire as bundledRepertoire } from "../data";
 import {
   CARO_KANN_LINE_IDS,
   GAMES_FOCUS_UNAVAILABLE_REASON,
@@ -31,6 +31,17 @@ import {
 } from "./focusFlow";
 import { BAND_IDS } from "./rewards";
 import type { Repertoire } from "./types";
+
+// Keep bundled legacy London lines as non-London fixtures for generic path
+// tests; the bundled data marks them London System and hides them from paths.
+const repertoire: Repertoire = {
+  ...bundledRepertoire,
+  openings: bundledRepertoire.openings.map((opening) =>
+    opening.group === "London System"
+      ? { ...opening, group: "London fixture" }
+      : opening,
+  ),
+};
 
 const knownLineIds = new Set(repertoire.openings.map((opening) => opening.id));
 const LONDON_MAIN = "d02-queen-s-pawn-game-london-system-4";
@@ -78,6 +89,20 @@ describe("buildFocusPaths", () => {
       "tactics",
       "games",
     ]);
+  });
+
+  it("hides bundled legacy London System lines from focus paths", () => {
+    expect(focusLineIds(bundledRepertoire, "london")).toEqual([]);
+    const paths = buildFocusPaths({
+      repertoire: bundledRepertoire,
+      band: "1000-1199",
+      coachPack: null,
+    });
+    expect(paths[0].available).toBe(false);
+    expect(paths[0].unavailableReason).toContain("No London lines");
+    for (const node of focusPathNodes(paths[0])) {
+      expect(node.lineId).toBeUndefined();
+    }
   });
 
   it("curated line ids all exist in the bundled repertoire", () => {

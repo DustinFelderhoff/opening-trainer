@@ -2,11 +2,11 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { MasteryBar } from "./MasteryBar";
+import { Card } from "./Card";
 import {
   Alert,
   BackButton,
   Button,
-  Card,
   CoachBubble,
   Disclosure,
   Eyebrow,
@@ -360,6 +360,11 @@ describe("PlayerHeader", () => {
       />,
     );
     expect(centered).toContain("text-center");
+    expect(centered).toContain(
+      "grid-cols-[minmax(0,1fr)_minmax(0,max-content)_minmax(0,1fr)]",
+    );
+    expect(centered).toContain("min-h-12");
+    expect(centered.match(/<h1/g)).toHaveLength(1);
     const normal = html(
       <PlayerHeader
         layout="compact"
@@ -368,6 +373,7 @@ describe("PlayerHeader", () => {
       />,
     );
     expect(normal).not.toContain("text-center");
+    expect(normal).not.toContain("grid-cols-");
   });
 
   it("stacked renders belowBack between the back row and eyebrow", () => {

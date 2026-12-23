@@ -36,6 +36,7 @@ import {
   teachingSequence,
 } from "../lib/londonTree";
 import { formatMoveLabel } from "../lib/moveText";
+import type { ProgressData } from "../lib/types";
 
 export type TrainerMode = "walkthrough" | "recall" | "miss" | "leaf";
 
@@ -49,20 +50,34 @@ export interface TrainerState {
   missPlayed: string | null;
   visited: string[];
   finalFen: string | null;
+  failed: boolean;
 }
 
 export interface LondonTrainerScreenProps {
   nodeId?: string;
   familyId?: string;
   patternId?: string;
+  progress?: ProgressData;
+  onIntroduce?: (nodeId: string) => void;
+  onGrade?: (nodeId: string, passed: boolean) => void;
+  onContentLoaded?: () => void;
   onExit: () => void;
 }
 
 export interface LondonTrainerViewProps {
   content: LondonContent;
   nodeId?: string;
+  progress?: ProgressData;
   initialState?: TrainerState;
+  onIntroduce?: (nodeId: string) => void;
+  onGrade?: (nodeId: string, passed: boolean) => void;
   onExit: () => void;
+}
+
+function nodeKnown(nodeId: string, progress?: ProgressData): boolean {
+  if (!progress) return false;
+  const cardId = `london:${nodeId}`;
+  return Boolean(progress.cards?.[cardId] || progress.introduced?.[cardId]);
 }
 
 function startNodeId(tree: LondonTree, nodeId?: string): string {
@@ -73,11 +88,12 @@ function startNodeId(tree: LondonTree, nodeId?: string): string {
 export function initialTrainerState(
   tree: LondonTree,
   nodeId?: string,
+  progress?: ProgressData,
 ): TrainerState {
   const start = startNodeId(tree, nodeId);
   return {
     nodeId: start,
-    mode: "walkthrough",
+    mode: nodeKnown(start, progress) ? "recall" : "walkthrough",
     explain: true,
     hintShown: false,
     hintUsed: false,
@@ -85,6 +101,7 @@ export function initialTrainerState(
     missPlayed: null,
     visited: [start],
     finalFen: null,
+    failed: false,
   };
 }
 
@@ -92,9 +109,10 @@ export function openTrainerNode(
   tree: LondonTree,
   state: TrainerState,
   nodeId: string,
+  progress?: ProgressData,
 ): TrainerState {
   if (!tree.nodes[nodeId]) return state;
-  const seen = state.visited.includes(nodeId);
+  const seen = state.visited.includes(nodeId) || nodeKnown(nodeId, progress);
   return {
     nodeId,
     mode: seen ? "recall" : "walkthrough",
@@ -105,17 +123,19 @@ export function openTrainerNode(
     missPlayed: null,
     visited: seen ? state.visited : [...state.visited, nodeId],
     finalFen: null,
+    failed: false,
   };
 }
 
 export function applyTrainerCorrect(
   tree: LondonTree,
   state: TrainerState,
+  progress?: ProgressData,
 ): TrainerState {
   const node = tree.nodes[state.nodeId];
   if (!node) return state;
   const reply = node.replies[0];
-  if (reply) return openTrainerNode(tree, state, reply.child);
+  if (reply) return openTrainerNode(tree, state, reply.child, progress);
   return {
     ...state,
     mode: "leaf",
@@ -134,11 +154,12 @@ export function applyTrainerMiss(state: TrainerState, played: string): TrainerSt
     hintShown: false,
     browsePly: null,
     missPlayed: played,
+    failed: true,
   };
 }
 
 export function applyTrainerHint(state: TrainerState): TrainerState {
-  return { ...state, hintShown: true, hintUsed: true };
+  return { ...state, hintShown: true, hintUsed: true, failed: true };
 }
 
 export function applyTrainerRetry(state: TrainerState): TrainerState {
@@ -207,12 +228,15 @@ function correctMarkers(node: LondonNode) {
 export function LondonTrainerView({
   content,
   nodeId,
+  progress,
   initialState,
+  onIntroduce,
+  onGrade,
   onExit,
 }: LondonTrainerViewProps) {
   const { tree } = content;
   const [state, setState] = useState<TrainerState>(() =>
-    initialState ?? initialTrainerState(tree, nodeId),
+    initialState ?? initialTrainerState(tree, nodeId, progress),
   );
   const node = tree.nodes[state.nodeId] ?? tree.nodes[tree.root];
   const browsing = state.browsePly !== null;
@@ -350,7 +374,8 @@ export function LondonTrainerView({
     if (state.mode !== "recall" || state.browsePly !== null) return "ignored";
     const result = judgeMove(node, from, to);
     if (result.outcome === "correct") {
-      setState((current) => applyTrainerCorrect(tree, current));
+      onGrade?.(state.nodeId, !state.failed);
+      setState((current) => applyTrainerCorrect(tree, current, progress));
       return "correct";
     }
     if (result.outcome === "wrong") {
@@ -366,13 +391,16 @@ export function LondonTrainerView({
     setState((current) => applyTrainerForward(current, tree));
   const handleHint = () =>
     setState((current) => (canHint ? applyTrainerHint(current) : current));
-  const handleTryIt = () => setState((current) => applyTrainerTryIt(current));
+  const handleTryIt = () => {
+    if (state.mode === "walkthrough") onIntroduce?.(state.nodeId);
+    setState((current) => applyTrainerTryIt(current));
+  };
   const handleTryAgain = () =>
     setState((current) => applyTrainerRetry(current));
   const handleNextPosition = () =>
     setState((current) => {
       const next = nextPosition(tree, current.nodeId);
-      return next ? openTrainerNode(tree, current, next.id) : current;
+      return next ? openTrainerNode(tree, current, next.id, progress) : current;
     });
   const handleNextFamily = () =>
     setState((current) => {
@@ -381,7 +409,9 @@ export function LondonTrainerView({
         tree.nodes[current.nodeId] ?? node,
       );
       const next = nextFamily(tree, family?.id);
-      return next ? openTrainerNode(tree, current, next.rootNode) : current;
+      return next
+        ? openTrainerNode(tree, current, next.rootNode, progress)
+        : current;
     });
 
   const activeButton = (
@@ -502,9 +532,13 @@ type LoadState =
   | { status: "ready"; content: LondonContent }
   | { status: "error"; message: string };
 
-/** Lazy London node trainer. B2 is practice-only: B3 adds london:<nodeId> grading. */
+/** Lazy London node trainer; scheduled/practice grading uses existing commitGrade. */
 export function LondonTrainerScreen({
   nodeId,
+  progress,
+  onIntroduce,
+  onGrade,
+  onContentLoaded,
   onExit,
 }: LondonTrainerScreenProps) {
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
@@ -518,6 +552,7 @@ export function LondonTrainerScreen({
         if (!active) return;
         if (result.ok) {
           setLoad({ status: "ready", content: result.content });
+          onContentLoaded?.();
         } else {
           setLoad({ status: "error", message: result.message });
         }
@@ -537,6 +572,9 @@ export function LondonTrainerScreen({
       <LondonTrainerView
         content={load.content}
         nodeId={nodeId}
+        progress={progress}
+        onIntroduce={onIntroduce}
+        onGrade={onGrade}
         onExit={onExit}
       />
     );

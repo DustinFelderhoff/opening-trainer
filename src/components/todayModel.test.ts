@@ -707,3 +707,62 @@ describe("openingCardActions", () => {
     ]);
   });
 });
+
+describe("London Today labels", () => {
+  it("swaps only the London hero and status labels and preserves non-London copy", () => {
+    expect(
+      pickPrimaryAction({
+        hasFocusFlow: false,
+        hasFocusSummary: false,
+        hasUnintroduced: true,
+        hasDue: true,
+        londonNext: true,
+        londonDue: true,
+      }),
+    ).toEqual({ kind: "learn", label: "Next London position" });
+    expect(
+      pickPrimaryAction({
+        hasFocusFlow: false,
+        hasFocusSummary: false,
+        hasUnintroduced: false,
+        hasDue: true,
+        londonDue: true,
+      }),
+    ).toEqual({ kind: "review", label: "Review due positions" });
+    expect(
+      pickPrimaryAction({
+        hasFocusFlow: false,
+        hasFocusSummary: false,
+        hasUnintroduced: true,
+        hasDue: true,
+      }),
+    ).toEqual({ kind: "learn", label: "Learn next line" });
+    expect(
+      pickPrimaryAction({
+        hasFocusFlow: false,
+        hasFocusSummary: false,
+        hasUnintroduced: false,
+        hasDue: true,
+      }),
+    ).toEqual({ kind: "review", label: "Review due lines" });
+    expect(
+      upNextStatusLine({
+        nextLineName: null,
+        nextLondon: true,
+        dueCount: 2,
+        learnedToday: 1,
+        goal: 5,
+      }),
+    ).toBe(
+      "Next London position · 2 due to review · 1 learned today (goal 5)",
+    );
+    expect(
+      upNextStatusLine({
+        nextLineName: "London System",
+        dueCount: 0,
+        learnedToday: 0,
+        goal: 5,
+      }),
+    ).toBe("Next line: London System · 0 due to review · 0 learned today (goal 5)");
+  });
+});

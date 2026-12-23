@@ -40,8 +40,10 @@ const NON_LONDON_OPENINGS = repertoire.openings.filter(
 
 interface LondonEntryComponentProps {
   query: string;
+  progress: ProgressData;
   onOpenNode: (nodeId: string) => void;
   onMatchesChange?: (matches: boolean) => void;
+  onContentLoaded?: () => void;
 }
 
 const loadLondonEntry = () =>
@@ -57,6 +59,7 @@ interface OpeningsScreenProps {
   onLearn: (lineId: string) => void;
   onDrill: (lineId: string) => void;
   onOpenLondon?: (nodeId?: string) => void;
+  onLondonContent?: () => void;
   query: string;
   onQueryChange: (query: string) => void;
   selectedColor: Color;
@@ -126,6 +129,7 @@ export function OpeningsScreen({
   onLearn,
   onDrill,
   onOpenLondon,
+  onLondonContent,
   query,
   onQueryChange,
   selectedColor,
@@ -248,8 +252,10 @@ export function OpeningsScreen({
           (LondonEntry ? (
             <LondonEntry
               query={query}
+              progress={progress}
               onOpenNode={(nodeId) => onOpenLondon?.(nodeId)}
               onMatchesChange={handleLondonMatches}
+              onContentLoaded={onLondonContent}
             />
           ) : londonLoadError ? (
             <Alert

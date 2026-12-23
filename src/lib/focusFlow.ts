@@ -91,7 +91,10 @@ export function focusLineIds(
   mainLines?: MainLinesContent | null,
 ): string[] {
   const curated = focusId === "london" ? LONDON_LINE_IDS : CARO_KANN_LINE_IDS;
-  const known = new Set(repertoire.openings.map((line) => line.id));
+  const openings = repertoire.openings.filter(
+    (line) => line.group !== "London System",
+  );
+  const known = new Set(openings.map((line) => line.id));
   const seen = new Set<string>();
   const lineIds: string[] = [];
   for (const lineId of curated) {
@@ -100,7 +103,7 @@ export function focusLineIds(
       lineIds.push(lineId);
     }
   }
-  for (const line of repertoire.openings) {
+  for (const line of openings) {
     if (!seen.has(line.id) && line.id.includes(focusId)) {
       seen.add(line.id);
       lineIds.push(line.id);

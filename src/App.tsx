@@ -179,7 +179,13 @@ type View =
   | { kind: "tabs"; tab: Tab }
   | { kind: "learn"; lineId: string; returnTo: LearnReturnTo }
   | { kind: "drill"; lineId: string; returnTo: LearnReturnTo }
-  | { kind: "london"; nodeId?: string; patternId?: string; returnTo: Tab }
+  | {
+      kind: "london";
+      nodeId?: string;
+      patternId?: string;
+      scheduled?: boolean;
+      returnTo: Tab;
+    }
   | { kind: "review"; gameId: string }
   | { kind: "plan"; returnTab: Tab }
   | { kind: "focus"; returnTab: Tab };
@@ -210,6 +216,8 @@ interface PendingCardReturn {
 
 const STORAGE_FALLBACK_MESSAGE =
   "Local storage is unavailable, so progress will only last for this tab.";
+const SAVE_ERROR_MESSAGE =
+  "Could not save progress on this device. Export a backup from Settings before closing the app.";
 
 export default function App() {
   const [progress, setProgress] = useState<ProgressData | null>(null);
@@ -477,6 +485,42 @@ export default function App() {
     };
   }, []);
 
+  const [londonNextNodeId, setLondonNextNodeId] = useState<string | null>(null);
+  const [londonEpoch, setLondonEpoch] = useState(0);
+  const handleLondonContent = useCallback(
+    () => setLondonEpoch((n) => n + 1),
+    [],
+  );
+  useEffect(() => {
+    if (!progress) return;
+    const hasLondon =
+      Object.keys(progress.cards).some((key) => key.includes("london")) ||
+      Object.keys(progress.introduced).some((key) => key.includes("london"));
+    if (!hasLondon) {
+      setLondonNextNodeId(null);
+      return;
+    }
+    let active = true;
+    void import("./lib/londonSync")
+      .then((module) => module.syncLondon(progress, todayISO()))
+      .then((result) => {
+        if (!active || progressRef.current !== progress) return;
+        if (result.error) {
+          setStorageError(SAVE_ERROR_MESSAGE);
+          return;
+        }
+        if (result.progress !== progress) {
+          progressRef.current = result.progress;
+          setProgress(result.progress);
+        }
+        setLondonNextNodeId(result.info.nextNodeId);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [progress, londonEpoch]);
+
   useEffect(() => {
     if (skipScrollResetRef.current) {
       skipScrollResetRef.current = false;
@@ -487,9 +531,7 @@ export default function App() {
 
   const persist = (next: ProgressData) => {
     void saveProgress(next).catch(() => {
-      setStorageError(
-        "Could not save progress on this device. Export a backup from Settings before closing the app.",
-      );
+      setStorageError(SAVE_ERROR_MESSAGE);
     });
   };
   const openToday = () => {
@@ -526,7 +568,10 @@ export default function App() {
   const handleLearnMoreNewLines = () => {
     const today = todayISO();
     const current = progressRef.current;
-    const pool = current ? unintroducedLineIds(repertoire, current).length : 0;
+    const pool = current
+      ? unintroducedLineIds(repertoire, current).length +
+        (londonNextNodeId ? 1 : 0)
+      : 0;
     const next = nextNewLinesBoost(newLinesBoost, today, pool);
     if (next.extra <= readNewLinesBoost(newLinesBoost, today)) return;
     setNewLinesBoost(next);
@@ -559,6 +604,16 @@ export default function App() {
   const handleStartLearning = () => {
     setNotice(null);
     setPendingCardReturn(null);
+    if (londonNextNodeId) {
+      setSession(null);
+      setView({
+        kind: "london",
+        nodeId: londonNextNodeId,
+        scheduled: true,
+        returnTo: "today",
+      });
+      return;
+    }
     runLearningStart((start) => {
       if (!start) return;
       setSession({
@@ -573,6 +628,16 @@ export default function App() {
     });
   };
 
+  const queueView = (lineId: string, returnTo: "today" | "openings"): View =>
+    lineId.startsWith("london:")
+      ? {
+          kind: "london",
+          nodeId: lineId.slice(7),
+          scheduled: true,
+          returnTo,
+        }
+      : { kind: "drill", lineId, returnTo };
+
   const handleReviewDue = () => {
     const current = progressRef.current;
     if (!current) {
@@ -586,7 +651,7 @@ export default function App() {
     setNotice(null);
     setPendingCardReturn(null);
     setSession({ kind: "review", queue, index: 0, passed: 0, failed: 0, xp: 0 });
-    setView({ kind: "drill", lineId: firstLineId, returnTo: "today" });
+    setView(queueView(firstLineId, "today"));
   };
 
   const handleLearn = (lineId: string) => {
@@ -736,7 +801,7 @@ export default function App() {
     const nextLineId = session.queue[nextIndex];
     if (nextLineId) {
       setSession({ ...session, index: nextIndex });
-      setView({ kind: "drill", lineId: nextLineId, returnTo: "today" });
+      setView(queueView(nextLineId, "today"));
       return;
     }
     setLastSummary(summarizeSession(session, false));
@@ -1305,6 +1370,7 @@ export default function App() {
           }}
           plan={dailyPlan}
           mainLines={mainLines}
+          londonNext={Boolean(londonNextNodeId)}
           gateRunning={gateRunning}
           onCheckpointAttempt={handleCheckpointAttempt}
           onStartReview={handleReviewDue}
@@ -1335,6 +1401,7 @@ export default function App() {
           onLearn={handleLearn}
           onDrill={handleDrillFromOpenings}
           onOpenLondon={handleOpenLondon}
+          onLondonContent={handleLondonContent}
           query={openingsUi.query}
           onQueryChange={(query) =>
             setOpeningsUi((current) =>
@@ -1571,7 +1638,24 @@ export default function App() {
           <Screen
             nodeId={view.nodeId}
             patternId={view.patternId}
-            onExit={() => setView({ kind: "tabs", tab: view.returnTo })}
+            progress={progress}
+            onIntroduce={(nodeId) => {
+              updateProgress((current) =>
+                markLineLearned(current, `london:${nodeId}`, todayISO()),
+              );
+            }}
+            onGrade={(nodeId, passed) => {
+              gradeLine(
+                `london:${nodeId}`,
+                passed,
+                view.scheduled ? "session" : "practice",
+              );
+            }}
+            onContentLoaded={handleLondonContent}
+            onExit={() => {
+              if (session) setSession(null);
+              setView({ kind: "tabs", tab: view.returnTo });
+            }}
           />
         )}
       />

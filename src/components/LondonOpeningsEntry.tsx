@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronRightIcon } from "./Icons";
-import { Alert, Button, Card, Disclosure, Eyebrow } from "./ui";
+import { Card } from "./Card";
+import { Alert, Button, Disclosure, Eyebrow } from "./ui";
 import { MasteryBar } from "./MasteryBar";
 import {
   LONDON_UNAVAILABLE_MESSAGE,
@@ -13,11 +14,14 @@ import {
   normalizeOpeningSearch,
   openingFamilyNameMatches,
 } from "./openingsGroups";
+import type { ProgressData } from "../lib/types";
 
 export interface LondonOpeningsEntryProps {
   query: string;
+  progress?: ProgressData;
   onOpenNode: (nodeId: string) => void;
   onMatchesChange?: (matches: boolean) => void;
+  onContentLoaded?: () => void;
   initialContent?: LondonContent;
 }
 
@@ -51,8 +55,10 @@ function londonEntryMatches(content: LondonContent, query: string): boolean {
 /** One London entry for Openings: families in teaching order + legacy reference disclosure. */
 export function LondonOpeningsEntry({
   query,
+  progress,
   onOpenNode,
   onMatchesChange,
+  onContentLoaded,
   initialContent,
 }: LondonOpeningsEntryProps) {
   const [content, setContent] = useState<LondonContent | null>(
@@ -69,8 +75,10 @@ export function LondonOpeningsEntry({
     loadLondonContent()
       .then((result) => {
         if (!active) return;
-        if (result.ok) setContent(result.content);
-        else setError(true);
+        if (result.ok) {
+          setContent(result.content);
+          onContentLoaded?.();
+        } else setError(true);
       })
       .catch(() => {
         if (active) setError(true);
@@ -78,12 +86,31 @@ export function LondonOpeningsEntry({
     return () => {
       active = false;
     };
-  }, [initialContent, retryNonce]);
+  }, [initialContent, retryNonce, onContentLoaded]);
 
   const matches = content ? londonEntryMatches(content, query) : null;
   useEffect(() => {
     if (matches !== null) onMatchesChange?.(matches);
   }, [matches, onMatchesChange]);
+
+  const cards = progress?.cards ?? {};
+  const masteredIn = (nodeIds: string[]) => {
+    const seen = new Set<string>();
+    let count = 0;
+    for (const id of nodeIds) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const card = cards[`london:${id}`];
+      if (card && card.intervalDays >= 21) count += 1;
+    }
+    return count;
+  };
+  const headerSummary = content
+    ? (() => {
+        const all = Object.keys(content.tree.nodes);
+        return `Answer Black from one setup · ${all.length} positions · ${masteredIn(all)}/${all.length} mastered`;
+      })()
+    : "";
 
   const header = (
     <div className="px-4 py-3">
@@ -95,9 +122,7 @@ export function LondonOpeningsEntry({
           London System · one setup
         </span>
         <span className="mt-1 block text-sm leading-snug text-ink-soft">
-          {content
-            ? `Answer Black from one setup · ${content.tree.counts.nodes ?? Object.keys(content.tree.nodes).length} positions`
-            : "Answer Black from one setup"}
+          {content ? headerSummary : "Answer Black from one setup"}
         </span>
       </span>
     </div>
@@ -168,46 +193,49 @@ export function LondonOpeningsEntry({
     <>
       <div>
         <ul>
-          {families.map((family) => (
-            <li key={family.id} data-london-family={family.id}>
-              <button
-                type="button"
-                onClick={() => onOpenNode(family.rootNode)}
-                aria-label={`1...${family.firstMove}, ${family.nodeCount} positions${family.ownCount > 0 ? `, ${family.ownCount} of your games` : ""}`}
-                className="flex min-h-11 w-full items-start gap-2 px-4 py-2 text-left"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="text-base font-semibold leading-snug text-ink">
-                      1...{family.firstMove}
-                    </span>
-                    <span className="text-sm leading-snug text-ink-soft">
-                      {family.nodeCount} positions
-                    </span>
-                    {family.ownCount > 0 ? (
-                      <span className="text-sm leading-snug text-ink-soft">
-                        · {family.ownCount} of your games
+          {families.map((family) => {
+            const mastered = masteredIn(family.nodes);
+            return (
+              <li key={family.id} data-london-family={family.id}>
+                <button
+                  type="button"
+                  onClick={() => onOpenNode(family.rootNode)}
+                  aria-label={`1...${family.firstMove}, ${family.nodeCount} positions${family.ownCount > 0 ? `, ${family.ownCount} of your games` : ""}`}
+                  className="flex min-h-11 w-full items-start gap-2 px-4 py-2 text-left"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="text-base font-semibold leading-snug text-ink">
+                        1...{family.firstMove}
                       </span>
-                    ) : null}
-                  </span>
-                  <span className="mt-1 block text-sm leading-snug text-ink-soft">
-                    {family.label}
-                  </span>
-                  <span className="mt-1 block">
-                    <MasteryBar
-                      label={`1...${family.firstMove}`}
-                      mastered={0}
-                      total={family.nodeCount}
-                    />
-                    <span className="mt-0.5 block text-sm text-ink-soft">
-                      0/{family.nodeCount} mastered
+                      <span className="text-sm leading-snug text-ink-soft">
+                        {family.nodeCount} positions
+                      </span>
+                      {family.ownCount > 0 ? (
+                        <span className="text-sm leading-snug text-ink-soft">
+                          · {family.ownCount} of your games
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="mt-1 block text-sm leading-snug text-ink-soft">
+                      {family.label}
+                    </span>
+                    <span className="mt-1 block">
+                      <MasteryBar
+                        label={`1...${family.firstMove}`}
+                        mastered={mastered}
+                        total={family.nodeCount}
+                      />
+                      <span className="mt-0.5 block text-sm text-ink-soft">
+                        {mastered}/{family.nodeCount} mastered
+                      </span>
                     </span>
                   </span>
-                </span>
-                <ChevronRightIcon className="mt-1 h-5 w-5 shrink-0 text-ink-soft" />
-              </button>
-            </li>
-          ))}
+                  <ChevronRightIcon className="mt-1 h-5 w-5 shrink-0 text-ink-soft" />
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </div>
       {(!isSearching || legacy.length > 0) && (

@@ -6,6 +6,8 @@ import {
   type LondonContent,
 } from "../lib/londonContent";
 import { missMessage, missNote } from "../lib/londonTree";
+import type { ProgressData } from "../lib/types";
+import { newCard } from "../lib/srs";
 import {
   LondonTrainerScreen,
   LondonTrainerView,
@@ -18,12 +20,25 @@ import {
   applyTrainerTryIt,
   initialTrainerState,
   openTrainerNode,
+  type LondonTrainerViewProps,
   type TrainerState,
 } from "./LondonTrainerScreen";
 
-const { boardProps } = vi.hoisted(() => ({
+const { boardProps, uiButtons } = vi.hoisted(() => ({
   boardProps: { current: null as Record<string, unknown> | null },
+  uiButtons: [] as Record<string, unknown>[],
 }));
+
+vi.mock("../components/ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../components/ui")>();
+  return {
+    ...actual,
+    Button: (props: Record<string, unknown>) => {
+      uiButtons.push(props);
+      return actual.Button(props as never);
+    },
+  };
+});
 
 vi.mock("../components/ChessBoard", () => ({
   ChessBoard: (props: Record<string, unknown>) => {
@@ -61,13 +76,16 @@ function decoded(markup: string) {
 function renderView(
   state: TrainerState,
   contentOverride: LondonContent = content,
+  overrides: Partial<LondonTrainerViewProps> = {},
 ) {
   boardProps.current = null;
+  uiButtons.length = 0;
   return renderToStaticMarkup(
     <LondonTrainerView
       content={contentOverride}
       initialState={state}
       onExit={noop}
+      {...overrides}
     />,
   );
 }
@@ -155,6 +173,39 @@ describe("London trainer state transitions", () => {
     expect(applyTrainerForward(base, tree).browsePly).toBeNull();
     expect(applyTrainerBack({ ...base, nodeId: "root" }, tree).browsePly).toBeNull();
     expect(applyTrainerBack({ ...base, mode: "leaf" }, tree).browsePly).toBeNull();
+  });
+
+  it("marks failed on hint/miss for the rest of the node visit", () => {
+    const base = { ...initialTrainerState(tree, "d5"), mode: "recall" as const };
+    const missed = applyTrainerMiss(base, "Bf4");
+    expect(missed.failed).toBe(true);
+    expect(missed.failed).toBe(true);
+    const retried = applyTrainerRetry(missed);
+    expect(retried.failed).toBe(true);
+    const hinted = applyTrainerHint(base);
+    expect(hinted.failed).toBe(true);
+    const child = applyTrainerCorrect(tree, retried);
+    expect(child.failed).toBe(false);
+  });
+
+  it("opens known nodes from progress as recall and new nodes as walkthrough", () => {
+    const progress: ProgressData = {
+      cards: {
+        "london:root": newCard("london:root", "2026-12-23"),
+      },
+      reviews: [],
+      streak: { current: 0, longest: 0, lastReviewDate: null },
+      introduced: {},
+    };
+    expect(initialTrainerState(tree, "root", progress).mode).toBe("recall");
+    expect(initialTrainerState(tree, "d5", progress).mode).toBe(
+      "walkthrough",
+    );
+    const state = initialTrainerState(tree, "d5", progress);
+    expect(openTrainerNode(tree, state, "root", progress).mode).toBe("recall");
+    expect(openTrainerNode(tree, state, "d5-e6", progress).mode).toBe(
+      "walkthrough",
+    );
   });
 });
 
@@ -362,5 +413,43 @@ describe("LondonTrainerView", () => {
     const out = renderToStaticMarkup(<LondonTrainerScreen onExit={noop} />);
     expect(out).toContain("London System");
     expect(out).toContain("Loading London…");
+  });
+
+  it("calls onIntroduce once on Try it and grades the completed node from failed state", () => {
+    const onIntroduce = vi.fn();
+    renderView(initialTrainerState(tree, "root"), content, { onIntroduce });
+    const tryButton = uiButtons.find((button) => button.children === "Try it");
+    expect(tryButton).toBeTruthy();
+    (tryButton!.onClick as () => void)();
+    expect(onIntroduce).toHaveBeenCalledTimes(1);
+    expect(onIntroduce).toHaveBeenCalledWith("root");
+
+    const onGrade = vi.fn();
+    renderView(
+      { ...initialTrainerState(tree, "root"), mode: "recall", failed: false },
+      content,
+      { onGrade },
+    );
+    const attempt = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(attempt("e2", "e4")).toBe("wrong");
+    expect(onGrade).not.toHaveBeenCalled();
+    expect(attempt("d2", "d4")).toBe("correct");
+    expect(onGrade).toHaveBeenCalledWith("root", true);
+
+    onGrade.mockClear();
+    renderView(
+      { ...initialTrainerState(tree, "root"), mode: "recall", failed: true },
+      content,
+      { onGrade },
+    );
+    const failedAttempt = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(failedAttempt("d2", "d4")).toBe("correct");
+    expect(onGrade).toHaveBeenCalledWith("root", false);
   });
 });

@@ -554,3 +554,44 @@ describe("import summary pluralisation", () => {
     );
   });
 });
+
+describe("London queue integration", () => {
+  it("hides legacy London lines while including london:* node cards", () => {
+    const rep: Repertoire = {
+      source: "test",
+      generated: "2026-12-19T00:00:00.000Z",
+      openings: [
+        {
+          id: "legacy-london",
+          name: "London System",
+          eco: "A48",
+          color: "white",
+          group: "London System",
+          moves: ["d4", "Nf6"],
+        },
+        line("italian", "white"),
+      ],
+    };
+    const progress = emptyProgress();
+    progress.cards["london:root"] = {
+      ...newCard("london:root", TODAY),
+      due: TODAY,
+    };
+    progress.cards["london:d5"] = {
+      ...newCard("london:d5", TODAY),
+      due: "2026-12-25",
+    };
+    progress.cards["legacy-london"] = {
+      ...newCard("legacy-london", TODAY),
+      due: TODAY,
+    };
+    expect(dueLineIds(rep, progress, TODAY)).toEqual(["london:root"]);
+    expect(buildReviewQueue(rep, progress, TODAY)).toEqual(["london:root"]);
+    expect(unintroducedLineIds(rep, progress)).toEqual(["italian"]);
+    expect(learningOrder(rep, null)).toEqual(["italian"]);
+    expect(buildTodayQueue(rep, progress, TODAY)).toEqual([
+      "london:root",
+      "italian",
+    ]);
+  });
+});

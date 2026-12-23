@@ -176,28 +176,6 @@ export function StatusLine({
   );
 }
 
-export interface CardProps {
-  padding?: "none" | "sm" | "md";
-  className?: string;
-  children: ReactNode;
-}
-
-export function Card({
-  padding = "none",
-  className,
-  children,
-}: CardProps) {
-  return (
-    <section
-      className={`overflow-hidden rounded-3xl border border-paper-deep bg-card shadow-sm${
-        padding === "sm" ? " p-4" : padding === "md" ? " p-6" : ""
-      }${className ? ` ${className}` : ""}`}
-    >
-      {children}
-    </section>
-  );
-}
-
 export interface CoachBubbleProps {
   heading: ReactNode;
   side?: "white" | "black";
@@ -539,28 +517,39 @@ export function PlayerHeader({
   className,
 }: PlayerHeaderProps) {
   if (layout === "compact") {
-    return (
+    const body = (
+      <div className={centerTitle ? "min-w-0 max-w-full text-center" : "min-w-0 flex-1"}>
+        <h1
+          className={`truncate font-display text-section font-semibold leading-tight text-ink${hideTitle ? " sr-only" : ""}`}
+        >
+          {title}
+        </h1>
+        {caption ? (
+          <p className="truncate text-body leading-tight text-ink-soft">
+            {caption}
+          </p>
+        ) : null}
+        {meta ? (
+          <p className="truncate text-body leading-tight text-ink-soft">{meta}</p>
+        ) : null}
+      </div>
+    );
+    return centerTitle ? (
+      <header
+        className={`grid min-h-12 shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,max-content)_minmax(0,1fr)] items-center gap-2${className ? ` ${className}` : ""}`}
+      >
+        <div className="flex min-w-0 items-center">
+          {back && <BackButton {...back} />}
+        </div>
+        {body}
+        <div className="flex min-w-0 items-center justify-end">{right}</div>
+      </header>
+    ) : (
       <header
         className={`flex min-h-12 shrink-0 items-center gap-2${className ? ` ${className}` : ""}`}
       >
         {back && <BackButton {...back} />}
-        <div
-          className={`min-w-0 flex-1${centerTitle ? " text-center" : ""}`}
-        >
-          <h1
-            className={`truncate font-display text-section font-semibold leading-tight text-ink${hideTitle ? " sr-only" : ""}`}
-          >
-            {title}
-          </h1>
-          {caption ? (
-            <p className="truncate text-body leading-tight text-ink-soft">
-              {caption}
-            </p>
-          ) : null}
-          {meta ? (
-            <p className="truncate text-body leading-tight text-ink-soft">{meta}</p>
-          ) : null}
-        </div>
+        {body}
         {right}
       </header>
     );

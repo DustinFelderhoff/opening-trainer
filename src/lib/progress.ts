@@ -64,10 +64,14 @@ export function lineStatus(progress: ProgressData, lineId: string): LineStatus {
 }
 
 export function knownLineIds(repertoire: Repertoire): Set<string> {
-  return new Set(repertoire.openings.map((opening) => opening.id));
+  return new Set(
+    repertoire.openings
+      .filter((opening) => opening.group !== "London System")
+      .map((opening) => opening.id),
+  );
 }
 
-/** Line ids of due cards that still exist in the repertoire, most overdue first. */
+/** Line ids of due cards (repertoire + London tree nodes), most overdue first. */
 export function dueLineIds(
   repertoire: Repertoire,
   progress: ProgressData,
@@ -75,7 +79,11 @@ export function dueLineIds(
 ): string[] {
   const known = knownLineIds(repertoire);
   return Object.values(progress.cards)
-    .filter((card) => known.has(card.lineId) && isDue(card, today))
+    .filter(
+      (card) =>
+        (known.has(card.lineId) || card.lineId.startsWith("london:")) &&
+        isDue(card, today),
+    )
     .sort(
       (a, b) =>
         a.due.localeCompare(b.due) ||
@@ -147,8 +155,9 @@ export function unintroducedLineIds(
   repertoire: Repertoire,
   progress: ProgressData,
 ): string[] {
+  const known = knownLineIds(repertoire);
   return repertoire.openings
-    .filter((opening) => !progress.cards[opening.id])
+    .filter((opening) => known.has(opening.id) && !progress.cards[opening.id])
     .map((opening) => opening.id);
 }
 

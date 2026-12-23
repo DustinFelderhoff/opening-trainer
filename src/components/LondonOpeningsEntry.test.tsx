@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { parseLondonContent } from "../lib/londonContent";
 import { orderedFamilies } from "../lib/londonTree";
+import { emptyProgress } from "../lib/progress";
+import { newCard } from "../lib/srs";
 import {
   LondonOpeningsEntry,
   type LondonOpeningsEntryProps,
@@ -25,10 +27,11 @@ const content = parseLondonContent(
 
 const noop = () => {};
 
-function render(query = "") {
+function render(query = "", progress?: ReturnType<typeof emptyProgress>) {
   return renderToStaticMarkup(
     <LondonOpeningsEntry
       query={query}
+      progress={progress}
       onOpenNode={noop}
       initialContent={content}
     />,
@@ -103,6 +106,27 @@ describe("LondonOpeningsEntry", () => {
     expect(legacy).not.toContain("1...d5");
 
     expect(render("no-such-variation-xyz")).toBe("");
+  });
+
+  it("renders overall and per-family mastered counts from saved node cards", () => {
+    const progress = emptyProgress();
+    const family = orderedFamilies(content.tree)[0];
+    const familyNode = family.nodes.find((id) => id !== "d5")!;
+    progress.cards["london:root"] = {
+      ...newCard("london:root", "2026-12-01"),
+      intervalDays: 21,
+    };
+    progress.cards[`london:${familyNode}`] = {
+      ...newCard(`london:${familyNode}`, "2026-12-01"),
+      intervalDays: 25,
+    };
+    progress.cards["london:d5"] = {
+      ...newCard("london:d5", "2026-12-01"),
+      intervalDays: 20,
+    };
+    const out = render("", progress);
+    expect(out).toContain("2/153 mastered");
+    expect(out).toContain(`1/${family.nodeCount} mastered`);
   });
 
   it("shows a loading line until the lazy content resolves", () => {

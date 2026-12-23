@@ -382,8 +382,8 @@ export function sessionDoneLine(
 
 export type PrimaryAction =
   | { kind: "focus"; label: FocusFlowLabel }
-  | { kind: "learn"; label: "Learn next line" }
-  | { kind: "review"; label: "Review due lines" }
+  | { kind: "learn"; label: "Learn next line" | "Next London position" }
+  | { kind: "review"; label: "Review due lines" | "Review due positions" }
   | { kind: "none"; label: "" };
 
 /**
@@ -396,6 +396,8 @@ export function pickPrimaryAction(input: {
   hasFocusSummary: boolean;
   hasUnintroduced?: boolean;
   hasDue?: boolean;
+  londonNext?: boolean;
+  londonDue?: boolean;
 }): PrimaryAction {
   if (input.hasFocusFlow && (input.hasUnintroduced || input.hasFocusSummary)) {
     return {
@@ -404,10 +406,16 @@ export function pickPrimaryAction(input: {
     };
   }
   if (input.hasUnintroduced) {
-    return { kind: "learn", label: "Learn next line" };
+    return {
+      kind: "learn",
+      label: input.londonNext ? "Next London position" : "Learn next line",
+    };
   }
   if (input.hasDue) {
-    return { kind: "review", label: "Review due lines" };
+    return {
+      kind: "review",
+      label: input.londonDue ? "Review due positions" : "Review due lines",
+    };
   }
   if (input.hasFocusFlow) {
     return { kind: "focus", label: focusFlowLabel(false) };
@@ -419,17 +427,26 @@ export function pickPrimaryAction(input: {
 export function upNextStatusLine(input: {
   nextLineName: string | null;
   nextLineIsGeneric?: boolean;
+  nextLondon?: boolean;
   dueCount: number;
   learnedToday: number;
   goal: number;
 }): string {
-  const { nextLineName, nextLineIsGeneric = false, dueCount, learnedToday, goal } =
-    input;
-  const next = nextLineIsGeneric
-    ? "Next line"
-    : nextLineName
-      ? `Next line: ${nextLineName}`
-      : "No new line left";
+  const {
+    nextLineName,
+    nextLineIsGeneric = false,
+    nextLondon = false,
+    dueCount,
+    learnedToday,
+    goal,
+  } = input;
+  const next = nextLondon
+    ? "Next London position"
+    : nextLineIsGeneric
+      ? "Next line"
+      : nextLineName
+        ? `Next line: ${nextLineName}`
+        : "No new line left";
   return `${next} · ${dueCount} due to review · ${learnedToday} learned today (goal ${goal})`;
 }
 

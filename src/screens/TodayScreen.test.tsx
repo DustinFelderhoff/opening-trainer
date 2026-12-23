@@ -51,7 +51,10 @@ function dueOnlyProgress(): ProgressData {
       due: "2099-01-01",
     };
   }
-  progress.cards[repertoire.openings[0].id].due = TODAY;
+  const first = repertoire.openings.find(
+    (opening) => opening.group !== "London System",
+  )!;
+  progress.cards[first.id].due = TODAY;
   return progress;
 }
 
@@ -146,5 +149,28 @@ describe("TodayScreen review primary", () => {
     });
     expect(out).toContain("Next line · 0 due to review");
     expect(out).not.toContain("Next line: Next line");
+  });
+
+  it("uses London hero labels for next position and due positions only when London is the step", () => {
+    buttons.length = 0;
+    const progress = emptyProgress();
+    progress.cards["london:root"] = {
+      ...newCard("london:root", TODAY),
+      due: TODAY,
+    };
+    progress.introduced["london:root"] = TODAY;
+    const out = renderScreen({
+      progress,
+      londonNext: true,
+      newLineLimit: 1,
+      onStartLearning: noop,
+      onStartReview: noop,
+      onLearnMoreNewLines: noop,
+    });
+    expect(out).toContain("Next London position");
+    expect(out).toContain("Review due positions");
+    expect(out).not.toContain("Learn next line");
+    expect(out).not.toContain("Review due lines");
+    expect(out).toContain("Learn 5 more");
   });
 });
