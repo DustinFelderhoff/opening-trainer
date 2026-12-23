@@ -6,7 +6,7 @@ import {
   type BoardArrow,
   type BoardMarker,
 } from "../components/ChessBoard";
-import { Button, PlayerHeader, ProgressBar } from "../components/ui";
+import { Button, Pill, PlayerHeader, ProgressBar } from "../components/ui";
 import {
   drillLabels,
   drillResultLabels,
@@ -16,14 +16,23 @@ import { sideToMoveName } from "../lib/chessText";
 import {
   createDrill,
   currentFen,
-  expectedMove,
+  fenAfterMoves,
   isOwnPieceAt,
   isUserTurn,
   playUserMove,
+  retryMissedMove,
   userMoveProgress,
   type DrillState,
-  type ExpectedMove,
 } from "../lib/drill";
+import {
+  MISS_REPLAY_MS,
+  advanceReplay,
+  onWrongMove,
+  startDrill,
+  startRetry,
+  startWalkthrough,
+  type DrillSessionView,
+} from "../lib/drillSession";
 import { formatMoveLabel, formatMoveSequence } from "../lib/moveText";
 import type { OpeningLine } from "../lib/types";
 
@@ -56,6 +65,7 @@ interface DrillScreenProps {
 interface DrillResult {
   passed: boolean;
   mistakes: number;
+  missPly: number | null;
 }
 
 function welcomeMessage(state: DrillState): string {
@@ -81,17 +91,25 @@ export function DrillScreen({
 }: DrillScreenProps) {
   const [drill, setDrill] = useState<DrillState>(() => createDrill(line, line.color));
   const drillRef = useRef(drill);
-  const [fen, setFen] = useState(() => currentFen(drill));
+  const [flow, setFlow] = useState<DrillSessionView>(() => startDrill());
+  const flowRef = useRef(flow);
   const [message, setMessage] = useState(() => welcomeMessage(drill));
-  const [hint, setHint] = useState<ExpectedMove | null>(null);
+  const [retryFeedback, setRetryFeedback] = useState<{
+    text: string;
+    announcement: string;
+  } | null>(null);
   const [result, setResult] = useState<DrillResult | null>(null);
-  const resultRef = useRef<DrillResult | null>(null);
   const [gradeOutcome, setGradeOutcome] = useState<GradeOutcome | null>(null);
   const gradedRef = useRef(false);
   const onGradeRef = useRef(onGrade);
   onGradeRef.current = onGrade;
 
-  // Grade exactly once when the line-complete panel appears.
+  const updateFlow = (next: DrillSessionView) => {
+    flowRef.current = next;
+    setFlow(next);
+  };
+
+  // Grade exactly once when the first line-complete panel appears.
   useEffect(() => {
     if (result && !gradedRef.current) {
       gradedRef.current = true;
@@ -102,22 +120,52 @@ export function DrillScreen({
     }
   }, [result]);
 
-  const resetDrill = () => {
-    const fresh = createDrill(line, line.color);
-    drillRef.current = fresh;
-    resultRef.current = null;
-    gradedRef.current = false;
-    setDrill(fresh);
-    setFen(currentFen(fresh));
-    setHint(null);
+  // Replay ticks (miss replay and full walkthrough) while in the replay phase.
+  useEffect(() => {
+    if (flow.phase !== "replay") return;
+    const timer = window.setTimeout(() => {
+      const next = advanceReplay(flowRef.current, drillRef.current);
+      updateFlow(next);
+      if (next.phase === "retry") setRetryFeedback(null);
+    }, MISS_REPLAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [flow]);
+
+  const resetForRetry = () => {
+    const retried = startRetry(drillRef.current);
+    drillRef.current = retried.drill;
+    setDrill(retried.drill);
+    updateFlow(retried.view);
     setResult(null);
     setGradeOutcome(null);
-    setMessage(welcomeMessage(fresh));
+    setRetryFeedback(null);
+    setMessage(welcomeMessage(retried.drill));
+    // gradedRef stays true: retries are ungraded and earn no XP.
+  };
+
+  const completeLine = (state: DrillState, missPly: number | null) => {
+    const outcome: DrillResult = {
+      passed: state.complete && state.mistakes === 0,
+      mistakes: state.mistakes,
+      missPly,
+    };
+    setResult(outcome);
+    updateFlow({ ...startDrill(), phase: "result" });
+    setMessage(outcome.passed ? "Line complete — clean sheet." : "Line complete with a slip.");
+  };
+
+  const startWalkthroughReplay = () => {
+    updateFlow(startWalkthrough(flowRef.current, line, result));
+    setRetryFeedback(null);
   };
 
   const attemptMove = (from: string, to: string): AttemptOutcome => {
+    const currentFlow = flowRef.current;
+    if (currentFlow.phase === "replay" || currentFlow.phase === "result") {
+      return "ignored";
+    }
     const state = drillRef.current;
-    if (resultRef.current || !isUserTurn(state)) {
+    if (!isUserTurn(state)) {
       return "ignored";
     }
     // Clicking/dropping onto another of the user's pieces only changes the selection.
@@ -125,22 +173,42 @@ export function DrillScreen({
       return "ignored";
     }
 
+    if (currentFlow.phase === "retry") {
+      const moveResult = retryMissedMove(state, { from, to });
+      if (moveResult.correct) {
+        drillRef.current = moveResult.state;
+        setDrill(moveResult.state);
+        setRetryFeedback(null);
+        updateFlow(startDrill());
+        if (moveResult.lineComplete) {
+          completeLine(moveResult.state, currentFlow.missPly);
+        } else {
+          setMessage("Correct. Continuing.");
+        }
+        return "correct";
+      }
+      const san = currentFlow.retryExpected?.san ?? moveResult.expectedSan ?? "the line move";
+      if (moveResult.illegal) {
+        setRetryFeedback({
+          text: "That move isn't legal — try again.",
+          announcement: "That move isn't legal — try again.",
+        });
+        return "ignored";
+      }
+      setRetryFeedback({
+        text: `Not quite — play ${san}.`,
+        announcement: `Not quite. Play ${san}.`,
+      });
+      return "wrong";
+    }
+
     const moveResult = playUserMove(state, { from, to });
 
     if (moveResult.correct) {
       drillRef.current = moveResult.state;
       setDrill(moveResult.state);
-      setFen(currentFen(moveResult.state));
-      setHint(null);
-
       if (moveResult.lineComplete) {
-        const outcome: DrillResult = {
-          passed: moveResult.passed,
-          mistakes: moveResult.state.mistakes,
-        };
-        resultRef.current = outcome;
-        setResult(outcome);
-        setMessage(outcome.passed ? "Line complete — clean sheet." : "Line complete with a slip.");
+        completeLine(moveResult.state, null);
       } else if (moveResult.opponentMove) {
         setMessage(`Correct. Opponent played ${moveResult.opponentMove}.`);
       } else {
@@ -150,30 +218,30 @@ export function DrillScreen({
     }
 
     if (moveResult.illegal) {
-      setHint(null);
       setMessage("That move isn't legal — try again.");
       return "ignored";
     }
 
+    // Legal wrong move: increment mistakes (playUserMove), then replay to the miss.
     drillRef.current = moveResult.state;
     setDrill(moveResult.state);
-    const expected = expectedMove(moveResult.state);
-    setHint(expected);
-    setMessage(
-      `Not in the line. The book move is ${moveResult.expectedSan ?? "the line move"}. Try again.`,
-    );
+    setRetryFeedback(null);
+    updateFlow(onWrongMove(currentFlow, moveResult.state));
     return "wrong";
   };
 
+  const fen =
+    flow.phase === "replay" ? fenAfterMoves(line.moves, flow.replayPly) : currentFen(drill);
   const progress = userMoveProgress(drill);
-  const markers: BoardMarker[] = hint
+  const retryExpected = flow.phase === "retry" ? flow.retryExpected : null;
+  const markers: BoardMarker[] = retryExpected
     ? [
-        { square: hint.from, kind: "danger" },
-        { square: hint.to, kind: "target" },
+        { square: retryExpected.from, kind: "danger" },
+        { square: retryExpected.to, kind: "target" },
       ]
     : [];
-  const arrows: BoardArrow[] = hint
-    ? [{ from: hint.from, to: hint.to, kind: "warning" }]
+  const arrows: BoardArrow[] = retryExpected
+    ? [{ from: retryExpected.from, to: retryExpected.to, kind: "warning" }]
     : [];
 
   const playerName = line.color === "white" ? "White" : "Black";
@@ -189,37 +257,62 @@ export function DrillScreen({
   const boardLabel = `Chessboard for ${line.name}. ${sideToMove} to move. ${
     lastMovePlayed ? `Last move ${lastMovePlayed}.` : "Starting position."
   }`;
-  const boardDescription = `Drill mode. You play ${playerName}. Side to move: ${sideToMove}. ${
-    lastMovePlayed ? `Last move ${lastMovePlayed}.` : "No moves played yet."
-  }${
-    drill.lastOpponentMove && !result
-      ? ` Opponent auto-played ${drill.lastOpponentMove}.`
-      : ""
-  } ${result ? "Line complete." : "Your move — play the line from memory."} Moves played: ${playedMoves}.`;
+  const boardDescription =
+    flow.phase === "replay"
+      ? `Drill mode. You play ${playerName}. Replaying the line${
+          flow.missPly !== null ? " to the missed move" : ""
+        }.`
+      : flow.phase === "retry" && flow.retryExpected
+        ? `Drill mode. You play ${playerName}. Your missed move: play ${flow.retryExpected.san}.`
+        : `Drill mode. You play ${playerName}. Side to move: ${sideToMove}. ${
+            lastMovePlayed ? `Last move ${lastMovePlayed}.` : "No moves played yet."
+          }${
+            drill.lastOpponentMove && !result
+              ? ` Opponent auto-played ${drill.lastOpponentMove}.`
+              : ""
+          } ${result ? "Line complete." : "Your move — play the line from memory."} Moves played: ${playedMoves}.`;
 
-  const announcement = result
-    ? `${
-        result.passed
-          ? "Line complete — clean sheet."
-          : `Line complete with ${result.mistakes} ${
-              result.mistakes === 1 ? "mistake" : "mistakes"
-            }.`
-      }${
-        gradeOutcome && gradeOutcome.xpGained > 0
-          ? ` +${gradeOutcome.xpGained} XP${
-              gradeOutcome.masteryBonus ? " · Mastered" : ""
-            }.`
-          : ""
-      }`
-    : hint
-      ? `Not in the line (${drill.mistakes} ${
-          drill.mistakes === 1 ? "mistake" : "mistakes"
-        }). The line move is ${hint.san}. Try again.`
-      : message;
+  let instruction = message;
+  if (flow.phase === "replay") {
+    const moveIndex =
+      flow.replayTo > 0 ? Math.min(flow.replayPly + 1, flow.replayTo) : 0;
+    instruction = `Watching the line — move ${moveIndex} of ${flow.replayTo}${
+      flow.missSan ? `. The line move was ${flow.missSan}` : ""
+    }.`;
+  } else if (flow.phase === "retry" && flow.retryExpected) {
+    const expected = flow.retryExpected;
+    instruction =
+      retryFeedback?.text ??
+      `Missed move ${(flow.missPly ?? 0) + 1}. Play ${expected.san} (${expected.from} → ${expected.to}) to continue.`;
+  }
 
-  const boardInstruction = hint
-    ? `Not in the line — play ${hint.san} (${hint.from} → ${hint.to}). Try again.`
-    : message;
+  let announcement = message;
+  if (flow.phase === "result" && result) {
+    announcement = `${
+      result.passed
+        ? "Line complete — clean sheet."
+        : `Line complete with ${result.mistakes} ${
+            result.mistakes === 1 ? "mistake" : "mistakes"
+          }.`
+    }${
+      gradeOutcome && gradeOutcome.xpGained > 0
+        ? ` +${gradeOutcome.xpGained} XP${
+            gradeOutcome.masteryBonus ? " · Mastered" : ""
+          }.`
+        : ""
+    }`;
+  } else if (flow.phase === "replay") {
+    announcement =
+      flow.replayReturn === "retry" && flow.missPly !== null
+        ? `Missed move ${flow.missPly + 1}. Watching the line from move 1.`
+        : "Watching the line from move 1.";
+  } else if (flow.phase === "retry" && flow.retryExpected) {
+    const expected = flow.retryExpected;
+    announcement =
+      retryFeedback?.announcement ??
+      `Now play ${expected.san}. From ${expected.from} to ${expected.to}.`;
+  }
+
   const isSession = Boolean(session);
   const labels = drillLabels({
     session: isSession,
@@ -232,18 +325,21 @@ export function DrillScreen({
     : exitLabel !== undefined &&
       doneLabel !== undefined &&
       doneLabel !== exitLabel;
-  const resultActions = result
-    ? drillResultLabels({
-        session: isSession,
-        passed: result.passed,
-        hasNext,
-        doneLabel,
-        exitLabel,
-      })
-    : null;
+  const resultActions =
+    flow.phase === "result" && result
+      ? drillResultLabels({
+          session: isSession,
+          passed: result.passed,
+          hasNext,
+          doneLabel,
+          exitLabel,
+        })
+      : null;
   const runAction = (action: DrillResultAction) => {
     if (action.role === "retry") {
-      resetDrill();
+      resetForRetry();
+    } else if (action.role === "walkthrough") {
+      startWalkthroughReplay();
     } else if (action.role === "exit") {
       onExit();
     } else if (isSession) {
@@ -269,9 +365,9 @@ export function DrillScreen({
             layout="compact"
             back={{ label: labels.headerBack, onClick: onExit }}
             right={
-              <span className="shrink-0 rounded-full bg-sand px-2.5 py-1 text-sm font-semibold tabular-nums text-ink-soft">
+              <Pill tone="neutral" className="shrink-0">
                 Line {session.index + 1} of {session.total}
-              </span>
+              </Pill>
             }
             title={line.name}
             meta={`Drill · You play ${playerName} · Move ${Math.min(
@@ -302,7 +398,11 @@ export function DrillScreen({
         <ChessBoard
           fen={fen}
           orientation={line.color}
-          interactiveColor={result ? undefined : line.color}
+          interactiveColor={
+            flow.phase === "drilling" || flow.phase === "retry"
+              ? line.color
+              : undefined
+          }
           markers={markers}
           arrows={arrows}
           animatePosition
@@ -322,14 +422,18 @@ export function DrillScreen({
             }`}
           >
             <h2 className="font-display text-section font-semibold leading-tight text-ink">
-              {result.passed ? "Passed — clean line!" : "Completed with a slip"}
+              {result.passed
+                ? "Passed — clean line!"
+                : result.missPly !== null
+                  ? `Missed on move ${result.missPly + 1}`
+                  : "Completed with a miss"}
             </h2>
             <p className="mt-1 text-sm leading-snug text-ink-soft">
               {result.passed
                 ? "You recalled every move. The next review is scheduled further out."
                 : `You made ${result.mistakes} ${
                     result.mistakes === 1 ? "mistake" : "mistakes"
-                  }. Interval reset to today — due again for extra practice.`}
+                  }. Drill this line again to lock it in.`}
             </p>
             {result.passed && gradeOutcome && gradeOutcome.xpGained > 0 && (
               <p className="mt-1 text-sm font-bold text-pine">
@@ -370,8 +474,11 @@ export function DrillScreen({
             </div>
           </section>
         ) : (
-          <BoardInstruction tone={hint ? "warning" : "calm"} announce={false}>
-            {boardInstruction}
+          <BoardInstruction
+            tone={flow.phase === "drilling" ? "calm" : "warning"}
+            announce={false}
+          >
+            {instruction}
           </BoardInstruction>
         )}
       </div>
