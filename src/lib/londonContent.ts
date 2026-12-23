@@ -500,9 +500,9 @@ async function doLoad(baseHref?: string): Promise<LondonContentResult> {
       }
     }
   }
-  if (content.tree.legacyLines) {
-    repertoire.l = content.tree.legacyLines.map((line) => line.lineId);
-  }
+  repertoire.l = Array.isArray(content.tree.legacyLines)
+    ? content.tree.legacyLines.map((line) => line.lineId)
+    : [];
   return { ok: true, content };
 }
 

@@ -186,6 +186,7 @@ describe("London trainer state transitions", () => {
     expect(retried.failed).toBe(true);
     const hinted = applyTrainerHint(base);
     expect(hinted.failed).toBe(true);
+    expect(hinted.graded).toBe(true);
     const child = applyTrainerCorrect(tree, retried);
     expect(child.failed).toBe(false);
   });
@@ -469,6 +470,21 @@ describe("LondonTrainerView", () => {
 
     onGrade.mockClear();
     renderView(
+      {
+        ...initialTrainerState(tree, "root"),
+        mode: "recall",
+        failed: false,
+      },
+      content,
+      { onGrade },
+    );
+    const hintButton = uiButtons.find((button) => button.children === "Hint");
+    expect(hintButton).toBeTruthy();
+    (hintButton!.onClick as () => void)();
+    expect(onGrade).toHaveBeenCalledTimes(1);
+    expect(onGrade).toHaveBeenCalledWith("root", false);
+    onGrade.mockClear();
+    renderView(
       applyTrainerHint({
         ...initialTrainerState(tree, "root"),
         mode: "recall",
@@ -481,8 +497,7 @@ describe("LondonTrainerView", () => {
       to: string,
     ) => string;
     expect(hinted("d2", "d4")).toBe("correct");
-    expect(onGrade).toHaveBeenCalledTimes(1);
-    expect(onGrade).toHaveBeenCalledWith("root", false);
+    expect(onGrade).not.toHaveBeenCalled();
 
     let progress = introduceLondonNode(emptyProgress(), "root", "2026-12-23");
     const gradeOnce = (nodeId: string, passed: boolean) => {
@@ -525,5 +540,24 @@ describe("LondonTrainerView", () => {
     expect(retryAttempt("d2", "d4")).toBe("correct");
     expect(progress.reviews).toHaveLength(1);
     expect(progress.reviews[0].passed).toBe(false);
+
+    progress = introduceLondonNode(emptyProgress(), "root", "2026-12-23");
+    renderView(
+      { ...initialTrainerState(tree, "root"), mode: "recall" },
+      content,
+      { onGrade: gradeOnce },
+    );
+    const hintThenExit = uiButtons.find(
+      (button) => button.children === "Hint",
+    );
+    expect(hintThenExit).toBeTruthy();
+    (hintThenExit!.onClick as () => void)();
+    expect(progress.reviews).toHaveLength(1);
+    expect(progress.reviews[0]).toMatchObject({
+      lineId: "london:root",
+      passed: false,
+      mode: "session",
+    });
+    expect(progress.cards["london:root"].lapses).toBe(1);
   });
 });

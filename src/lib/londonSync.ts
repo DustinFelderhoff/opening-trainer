@@ -6,6 +6,7 @@ import {
 } from "./londonContent";
 import { planLondonMigration } from "./londonMigration";
 import {
+  londonCardId,
   londonDueNodeIds,
   londonNewNodeId,
   londonNextNodeId,
@@ -42,6 +43,18 @@ export interface LondonSyncDeps {
   getCurrent?: () => ProgressData;
 }
 
+export function allDueAreLondonCards(
+  allDue: readonly string[],
+  dueNodeIds: readonly string[],
+): boolean {
+  const londonIds = new Set(dueNodeIds.map(londonCardId));
+  return (
+    allDue.length > 0 &&
+    allDue.length === londonIds.size &&
+    allDue.every((id) => londonIds.has(id))
+  );
+}
+
 export function computeLondonTodayInfo(
   progress: ProgressData,
   tree: LondonContent["tree"] | null | undefined,
@@ -54,7 +67,7 @@ export function computeLondonTodayInfo(
     nextNew !== null &&
     allDue.length === 0 &&
     unintroducedLineIds(repertoire, progress).length === 0;
-  const allDueLondon = allDue.length > 0 && allDue.length === due.length;
+  const allDueLondon = allDueAreLondonCards(allDue, due);
   return {
     due,
     nextNodeId: londonNextNodeId(progress, tree),
@@ -130,6 +143,8 @@ export async function syncLondon(
   const tree = loaded.content.tree;
   if (Array.isArray(tree.legacyLines)) {
     repertoire.l = tree.legacyLines.map((line) => line.lineId);
+  } else {
+    repertoire.l = [];
   }
   let base = current();
   let plan = planLondonMigration(base, tree);

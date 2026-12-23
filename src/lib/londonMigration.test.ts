@@ -314,25 +314,31 @@ describe("planLondonMigration", () => {
     expect(second.progress).toBe(first.progress);
   });
 
-  it("ignores legacy cards that fail Card invariants", () => {
+  it("repairs legacy cards failing Card invariants deterministically", () => {
     const legacyId = "a48-london-system";
     const valid = card(legacyId, 22);
-    const invalid: Array<Partial<Card>> = [
-      { ease: 1.2 },
-      { intervalDays: -1 },
-      { intervalDays: 1.5 },
-      { reps: -1 },
-      { reps: 1.5 },
-      { lapses: -1 },
-      { lapses: 0.5 },
-      { due: "tomorrow" },
+    const cases: Array<[Partial<Card>, Partial<Card>]> = [
+      [{ ease: 1.2 }, { ease: 1.3 }],
+      [{ intervalDays: -1 }, { intervalDays: 0 }],
+      [{ intervalDays: 1.5 }, { intervalDays: 0 }],
+      [{ reps: -1 }, { reps: 0 }],
+      [{ reps: 1.5 }, { reps: 0 }],
+      [{ lapses: -1 }, { lapses: 0 }],
+      [{ lapses: 0.5 }, { lapses: 0 }],
+      [{ due: "tomorrow" }, { due: "1970-01-01" }],
     ];
-    for (const override of invalid) {
+    for (const [override, expected] of cases) {
       const progress = emptyProgress();
-      progress.cards[legacyId] = { ...valid, ...override } as Card;
+      const stored = { ...valid, ...override } as Card;
+      progress.cards[legacyId] = stored;
       const plan = planLondonMigration(progress, tree);
-      expect(plan.changed, JSON.stringify(override)).toBe(false);
-      expect(plan.progress.cards["london:nf6-g6"]).toBeUndefined();
+      expect(plan.changed, JSON.stringify(override)).toBe(true);
+      expect(plan.progress.cards["london:nf6-g6"]).toEqual({
+        ...stored,
+        lineId: "london:nf6-g6",
+        ...expected,
+      });
+      expect(plan.progress.cards[legacyId]).toBe(stored);
     }
   });
 });

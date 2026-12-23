@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { repertoire } from "../data";
 import { parseLondonContent, type LondonContent } from "./londonContent";
-import { syncLondon } from "./londonSync";
+import { allDueAreLondonCards, syncLondon } from "./londonSync";
 import {
   commitGrade,
   emptyProgress,
@@ -26,6 +26,10 @@ const content = parseLondonContent(
   ),
 ) as LondonContent;
 const TODAY = "2026-12-23";
+
+afterEach(() => {
+  delete repertoire.l;
+});
 
 function ok() {
   return Promise.resolve({ ok: true as const, content });
@@ -218,6 +222,119 @@ describe("syncLondon", () => {
     expect(save).not.toHaveBeenCalled();
     expect(result.changed).toBe(false);
     expect(result.progress).toBe(p0);
+  });
+
+  it("compares prefixed due line ids against unprefixed London node ids explicitly", () => {
+    expect(allDueAreLondonCards(["london:root"], ["root"])).toBe(true);
+    expect(
+      allDueAreLondonCards(
+        ["london:root", "b10-caro-kann-defense"],
+        ["root"],
+      ),
+    ).toBe(false);
+    expect(allDueAreLondonCards(["root"], ["root"])).toBe(false);
+    expect(allDueAreLondonCards(["london:root"], ["london:root"])).toBe(false);
+    expect(allDueAreLondonCards([], [])).toBe(false);
+  });
+
+  it("reports t/a/l sentinels for London-only, all-London-due, mixed and nothing due", async () => {
+    const nonLondon = repertoire.openings.filter(
+      (opening) => opening.group !== "London System",
+    );
+    const base = () => {
+      const progress = emptyProgress();
+      for (const opening of nonLondon) {
+        progress.cards[opening.id] = {
+          ...newCard(opening.id, TODAY),
+          due: "2099-01-01",
+        };
+      }
+      return progress;
+    };
+    const farLondon = Object.keys(content.tree.nodes).find(
+      (id) => id !== content.tree.root,
+    )!;
+    const withLondonEvidence = () => {
+      const progress = base();
+      progress.cards[`london:${farLondon}`] = {
+        ...newCard(`london:${farLondon}`, TODAY),
+        due: "2099-01-01",
+      };
+      return progress;
+    };
+    const save = vi.fn(async () => {});
+
+    const londonNew = await syncLondon(withLondonEvidence(), TODAY, {
+      load: ok,
+      save,
+    });
+    expect(londonNew.info).toMatchObject({
+      due: [],
+      t: content.tree.root,
+      a: false,
+      l: content.tree.root,
+    });
+
+    const allLondonDue = withLondonEvidence();
+    allLondonDue.cards["london:root"] = {
+      ...newCard("london:root", TODAY),
+      due: TODAY,
+    };
+    const dueResult = await syncLondon(allLondonDue, TODAY, { load: ok, save });
+    expect(dueResult.info.due).toEqual(["root"]);
+    expect(dueResult.info).toMatchObject({ t: null, a: true, l: "" });
+
+    const mixed = withLondonEvidence();
+    mixed.cards[nonLondon[0].id].due = TODAY;
+    mixed.cards["london:root"] = {
+      ...newCard("london:root", TODAY),
+      due: TODAY,
+    };
+    const mixedResult = await syncLondon(mixed, TODAY, { load: ok, save });
+    expect(mixedResult.info.due).toEqual(["root"]);
+    expect(mixedResult.info).toMatchObject({ t: null, a: false, l: null });
+
+    const nothing = base();
+    for (const id of Object.keys(content.tree.nodes)) {
+      nothing.cards[`london:${id}`] = {
+        ...newCard(`london:${id}`, TODAY),
+        due: "2099-01-01",
+      };
+    }
+    const nothingResult = await syncLondon(nothing, TODAY, {
+      load: ok,
+      save,
+    });
+    expect(nothingResult.info).toMatchObject({
+      due: [],
+      t: null,
+      a: false,
+      l: null,
+    });
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("clears a stale legacy id set when the loaded tree has no legacy lines", async () => {
+    const progress = emptyProgress();
+    progress.cards["london:root"] = {
+      ...newCard("london:root", TODAY),
+      due: TODAY,
+    };
+    repertoire.l = ["stale-id"];
+    const treeWithoutLegacy = {
+      ok: true as const,
+      content: {
+        ...content,
+        tree: { ...content.tree, legacyLines: [] },
+      },
+    };
+    const result = await syncLondon(progress, TODAY, {
+      load: async () => treeWithoutLegacy,
+      save: async () => {},
+    });
+    expect(repertoire.l).toEqual([]);
+    expect(legacyLondonLineIds(repertoire)).toEqual([]);
+    expect(result.info.a).toBe(true);
   });
 
   it("does not write when the tree is unavailable or invalid", async () => {

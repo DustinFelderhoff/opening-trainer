@@ -12,7 +12,10 @@ import {
   moreSummary,
   openingCardActions,
   pickPrimaryAction,
+  recordSessionGrade,
   sessionDoneLine,
+  sessionExitOutcome,
+  summarizeSession,
   tabForView,
   upNextStatusLine,
 } from "./todayModel";
@@ -764,5 +767,90 @@ describe("London Today labels", () => {
         goal: 5,
       }),
     ).toBe("Next line: London System · 0 due to review · 0 learned today (goal 5)");
+  });
+});
+
+describe("review session bookkeeping", () => {
+  const base = {
+    kind: "review" as const,
+    queue: ["london:root", "b10-caro-kann-defense"],
+    index: 0,
+    passed: 0,
+    failed: 0,
+    xp: 0,
+  };
+
+  it("advances London once per graded node and offers the next queued item", () => {
+    const afterPass = recordSessionGrade(
+      base,
+      "london:root",
+      true,
+      6,
+      true,
+    );
+    expect(afterPass).toMatchObject({
+      index: 1,
+      passed: 1,
+      failed: 0,
+      xp: 6,
+    });
+    expect(
+      recordSessionGrade(afterPass, "london:root", true, 6, true),
+    ).toBe(afterPass);
+    expect(
+      recordSessionGrade(afterPass, "other-line", false, 0, true),
+    ).toBe(afterPass);
+    expect(sessionExitOutcome(afterPass, "london", "root")).toEqual({
+      nextLineId: "b10-caro-kann-defense",
+    });
+    const afterFail = recordSessionGrade(
+      afterPass,
+      "b10-caro-kann-defense",
+      false,
+      0,
+      true,
+    );
+    expect(afterFail).toMatchObject({
+      index: 2,
+      passed: 1,
+      failed: 1,
+      xp: 6,
+    });
+    expect(sessionExitOutcome(afterFail, "london", "root")).toEqual({
+      endedEarly: false,
+    });
+    expect(summarizeSession(afterFail, false)).toEqual({
+      total: 2,
+      passed: 1,
+      failed: 1,
+      processed: 2,
+      endedEarly: false,
+      xp: 6,
+    });
+    expect(
+      formatSessionSummary(summarizeSession(afterFail, false)),
+    ).toContain("2 lines");
+  });
+
+  it("summarises ungraded London exit early while Drill early exit stays ended early", () => {
+    expect(sessionExitOutcome(base, "london", "root")).toEqual({
+      endedEarly: true,
+    });
+    expect(sessionExitOutcome(base, "drill", undefined)).toEqual({
+      endedEarly: true,
+    });
+    const drillSession = { ...base, index: 1, passed: 1, failed: 0, xp: 10 };
+    const drillSummary = summarizeSession(drillSession, true);
+    expect(drillSummary).toEqual({
+      total: 2,
+      passed: 1,
+      failed: 0,
+      processed: 1,
+      endedEarly: true,
+      xp: 10,
+    });
+    expect(formatSessionSummary(drillSummary)).toContain(
+      "ended after 1 of 2",
+    );
   });
 });

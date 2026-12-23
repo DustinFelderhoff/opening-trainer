@@ -1,11 +1,33 @@
+import { readFileSync } from "node:fs";
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { repertoire } from "../data";
+import { parseLondonContent } from "../lib/londonContent";
+import { syncLondon } from "../lib/londonSync";
 import { emptyProgress } from "../lib/progress";
 import { newCard } from "../lib/srs";
 import type { ProgressData } from "../lib/types";
 import { initialTodayUi, TodayScreen } from "./TodayScreen";
+
+const londonContent = parseLondonContent(
+  JSON.parse(
+    readFileSync(
+      new URL("../../content/london/tree.json", import.meta.url),
+      "utf8",
+    ),
+  ),
+  JSON.parse(
+    readFileSync(
+      new URL("../../content/london/patterns.json", import.meta.url),
+      "utf8",
+    ),
+  ),
+)!;
+
+afterEach(() => {
+  delete repertoire.l;
+});
 
 const { buttons } = vi.hoisted(() => ({
   buttons: [] as { label: unknown; onClick?: () => void }[],
@@ -272,5 +294,102 @@ describe("TodayScreen review primary", () => {
     expect(
       renderScreen({ progress: mixedDue, london: null }),
     ).toContain("One line at a time");
+  });
+
+  it("derives Today hero/sticky London sentinels end to end from syncLondon and App state", async () => {
+    const nonLondon = repertoire.openings.filter(
+      (opening) => opening.group !== "London System",
+    );
+    const base = () => {
+      const progress = emptyProgress();
+      for (const opening of nonLondon) {
+        progress.cards[opening.id] = {
+          ...newCard(opening.id, TODAY),
+          due: "2099-01-01",
+        };
+      }
+      return progress;
+    };
+    const farLondon = Object.keys(londonContent.tree.nodes).find(
+      (id) => id !== londonContent.tree.root,
+    )!;
+    const withLondon = () => {
+      const progress = base();
+      progress.cards[`london:${farLondon}`] = {
+        ...newCard(`london:${farLondon}`, TODAY),
+        due: "2099-01-01",
+      };
+      return progress;
+    };
+    const run = async (progress: ProgressData) => {
+      const result = await syncLondon(progress, TODAY, {
+        load: async () => ({ ok: true as const, content: londonContent }),
+        save: async () => {},
+      });
+      // App stores result.info.l directly as londonToday and passes it as TodayScreen london.
+      const londonToday = result.info.l;
+      return {
+        info: result.info,
+        out: renderScreen({
+          progress: result.progress,
+          london: londonToday,
+          newLineLimit: 5,
+          onStartLearning: noop,
+          onStartReview: noop,
+          onLearnMoreNewLines: noop,
+          onOpenFocusFlow: undefined,
+        }),
+      };
+    };
+
+    const newResult = await run(withLondon());
+    expect(newResult.info).toMatchObject({
+      t: londonContent.tree.root,
+      a: false,
+      l: londonContent.tree.root,
+    });
+    expect(newResult.out.match(/>Next London position<\/button>/g)?.length).toBe(2);
+    expect(newResult.out.slice(newResult.out.indexOf('aria-label="Today next step"'))).toContain(
+      "Next London position",
+    );
+
+    const dueProgress = withLondon();
+    dueProgress.cards["london:root"] = {
+      ...newCard("london:root", TODAY),
+      due: TODAY,
+    };
+    const dueResult = await run(dueProgress);
+    expect(dueResult.info).toMatchObject({ t: null, a: true, l: "" });
+    expect(dueResult.out.match(/>Review due positions<\/button>/g)?.length).toBe(2);
+    expect(dueResult.out.slice(dueResult.out.indexOf('aria-label="Today next step"'))).toContain(
+      "Review due positions",
+    );
+
+    const mixedProgress = withLondon();
+    mixedProgress.cards["london:root"] = {
+      ...newCard("london:root", TODAY),
+      due: TODAY,
+    };
+    mixedProgress.cards[nonLondon[0].id].due = TODAY;
+    const mixedResult = await run(mixedProgress);
+    expect(mixedResult.info).toMatchObject({ t: null, a: false, l: null });
+    expect(mixedResult.out.match(/>Review due lines<\/button>/g)?.length).toBe(2);
+    expect(mixedResult.out.slice(mixedResult.out.indexOf('aria-label="Today next step"'))).toContain(
+      "Review due lines",
+    );
+    expect(mixedResult.out).not.toContain("Review due positions");
+
+    const nothingProgress = base();
+    for (const id of Object.keys(londonContent.tree.nodes)) {
+      nothingProgress.cards[`london:${id}`] = {
+        ...newCard(`london:${id}`, TODAY),
+        due: "2099-01-01",
+      };
+    }
+    const nothingResult = await run(nothingProgress);
+    expect(nothingResult.info).toMatchObject({ t: null, a: false, l: null });
+    expect(nothingResult.out).toContain("All caught up");
+    expect(nothingResult.out).not.toContain("Next London position");
+    expect(nothingResult.out).not.toContain("Review due positions");
   });
 });

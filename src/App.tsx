@@ -14,6 +14,9 @@ import {
   initialOpeningsUi,
   initialPuzzlesUi,
   learnBackLabel,
+  recordSessionGrade,
+  sessionExitOutcome,
+  summarizeSession,
   tabForView,
   type BoardPlayerMode,
   type LastSetSummary,
@@ -21,6 +24,7 @@ import {
   type OpeningsUiState,
   type PendingScroll,
   type PuzzlesUiState,
+  type ReviewSessionState,
   type SessionSummary,
   type ShowLineContext,
 } from "./components/todayModel";
@@ -192,7 +196,7 @@ type View =
       nodeId?: string;
       patternId?: string;
       scheduled?: boolean;
-      returnTo: Tab;
+      returnTo: "today" | "openings";
     }
   | { kind: "review"; gameId: string }
   | { kind: "plan"; returnTab: Tab }
@@ -207,14 +211,7 @@ export interface CoachRunView {
   kind: CoachOutcome | null;
 }
 
-interface ReviewSession {
-  kind: "learn" | "review";
-  queue: string[];
-  index: number;
-  passed: number;
-  failed: number;
-  xp: number;
-}
+type ReviewSession = ReviewSessionState;
 
 interface PendingCardReturn {
   returnTo: LearnReturnTo;
@@ -610,6 +607,11 @@ export default function App() {
     learningStart.start(() => loadLearningStart(progressRef), apply);
   };
 
+  const londonScheduled = (nodeId: string) => {
+    const due = progressRef.current?.cards[`london:${nodeId}`]?.due;
+    return Boolean(due && due <= now);
+  };
+
   const handleStartLearning = () => {
     setNotice(null);
     setPendingCardReturn(null);
@@ -618,7 +620,7 @@ export default function App() {
       setView({
         kind: "london",
         nodeId: londonToday,
-        scheduled: true,
+        scheduled: londonScheduled(londonToday),
         returnTo: "today",
       });
       return;
@@ -642,8 +644,7 @@ export default function App() {
       ? {
           kind: "london",
           nodeId: lineId.slice(7),
-          scheduled:
-            (progressRef.current?.cards[lineId]?.due as string) <= now,
+          scheduled: londonScheduled(lineId.slice(7)),
           returnTo,
         }
       : { kind: "drill", lineId, returnTo };
@@ -754,14 +755,15 @@ export default function App() {
   ): GradeOutcome | null => {
     const outcome = gradeLine(lineId, passed, mode);
     const active = sessionRef.current;
-    if (outcome && active && (!advance || active.queue[active.index] === lineId)) {
-      setSession({
-        ...active,
-        passed: active.passed + +passed,
-        failed: active.failed + +!passed,
-        xp: active.xp + outcome.xpGained,
-        ...(advance ? { index: active.index + 1 } : {}),
-      });
+    if (outcome && active) {
+      const next = recordSessionGrade(
+        active,
+        lineId,
+        passed,
+        outcome.xpGained,
+        advance,
+      );
+      if (next !== active) setSession(next);
     }
     return outcome;
   };
@@ -774,18 +776,6 @@ export default function App() {
           session ? "session" : "practice",
         )
       : null;
-
-  const summarizeSession = (
-    current: ReviewSession,
-    endedEarly: boolean,
-  ): SessionSummary => ({
-    total: current.queue.length,
-    passed: current.passed,
-    failed: current.failed,
-    processed: current.passed + current.failed,
-    endedEarly,
-    xp: current.xp,
-  });
 
   const endReview = (endedEarly: boolean) => {
     if (!session) return;
@@ -893,21 +883,23 @@ export default function App() {
 
   const handleDrillExit = () => {
     if (session) {
-      const nodeId = view.kind === "london" ? view.nodeId : undefined;
-      const next =
-        view.kind === "london" ? session.queue[session.index] : undefined;
-      if (next && next !== `london:${nodeId}`) {
-        setView(queueView(next, "today"));
+      const exit = sessionExitOutcome(
+        session,
+        view.kind,
+        view.kind === "london" ? view.nodeId : undefined,
+      );
+      if ("nextLineId" in exit) {
+        setView(
+          queueView(
+            exit.nextLineId,
+            view.kind === "london" ? view.returnTo : "today",
+          ),
+        );
         return;
       }
-      setLastSummary(
-        summarizeSession(
-          session,
-          view.kind === "london" ? Boolean(next) : true,
-        ),
-      );
+      setLastSummary(summarizeSession(session, exit.endedEarly));
       setSession(null);
-      finishLearnOrDrill("today");
+      finishLearnOrDrill(view.kind === "london" ? view.returnTo : "today");
       return;
     }
     if (view.kind === "drill") {

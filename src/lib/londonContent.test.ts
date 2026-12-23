@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { repertoire } from "../data";
 import {
   LONDON_CACHE_NAME,
   LONDON_INVALID_MESSAGE,
@@ -167,6 +168,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   clearLondonContentCacheForTests();
+  delete repertoire.l;
 });
 
 describe("londonContent parsing", () => {
@@ -239,6 +241,7 @@ describe("londonContent parsing", () => {
 describe("loadLondonContent", () => {
   it("fetches the .json path first, validates, memoises and caches both files", async () => {
     const fixture = minimalFixture();
+    repertoire.l = ["stale-id"];
     const cache = new MemoryCache();
     vi.stubGlobal("caches", cacheStorage(cache));
     const fetchMock = vi.fn(async (url: string) => {
@@ -255,6 +258,7 @@ describe("loadLondonContent", () => {
       ok: true,
       content: { tree: fixture.tree, patterns: fixture.patterns },
     });
+    expect(repertoire.l).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
       "https://example.test/app/content/london/tree.json",

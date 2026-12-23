@@ -1,4 +1,5 @@
 import { londonCardId } from "./londonSrs";
+import { INITIAL_EASE, MIN_EASE } from "./srs";
 import type { LondonTree } from "./londonContent";
 import type { Card, ProgressData } from "./types";
 
@@ -46,6 +47,29 @@ function isStoredCard(value: unknown, legacyId: string): value is Card {
     typeof due === "string" &&
     /^\d{4}-\d{2}-\d{2}$/.test(due)
   );
+}
+
+function repairStoredCard(value: unknown, legacyId: string): Card | null {
+  if (typeof value !== "object" || value === null) return null;
+  const card = value as Partial<Card>;
+  const nonNegativeInt = (input: unknown) =>
+    typeof input === "number" && Number.isInteger(input) && input >= 0
+      ? input
+      : 0;
+  return {
+    lineId: legacyId,
+    ease:
+      typeof card.ease === "number" && Number.isFinite(card.ease)
+        ? Math.max(MIN_EASE, card.ease)
+        : INITIAL_EASE,
+    intervalDays: nonNegativeInt(card.intervalDays),
+    reps: nonNegativeInt(card.reps),
+    lapses: nonNegativeInt(card.lapses),
+    due:
+      typeof card.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(card.due)
+        ? card.due
+        : "1970-01-01",
+  };
 }
 
 function compareBest(
@@ -115,6 +139,12 @@ export function planLondonMigration(
     };
     const card = progress.cards?.[line.lineId];
     if (isStoredCard(card, line.lineId)) entry.card = card;
+    else {
+      // Malformed legacy records degrade deterministically to a restart card
+      // (epoch due = due immediately, no clock read) instead of vanishing.
+      const repaired = repairStoredCard(card, line.lineId);
+      if (repaired) entry.card = repaired;
+    }
     const intro = progress.introduced?.[line.lineId];
     if (isValidIsoDate(intro)) entry.introduced = intro;
     const list = byTarget.get(line.mappedTo);

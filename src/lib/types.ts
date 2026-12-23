@@ -15,7 +15,7 @@ export interface Repertoire {
   source: string;
   generated: string;
   openings: OpeningLine[];
-  /** Session-only validated tree legacy ids; never persisted. */
+  /** Session-only validated tree legacy ids; [] when the loaded tree has none; never persisted. */
   l?: string[];
 }
 

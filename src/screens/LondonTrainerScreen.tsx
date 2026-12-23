@@ -170,7 +170,13 @@ export function applyTrainerMiss(state: TrainerState, played: string): TrainerSt
 }
 
 export function applyTrainerHint(state: TrainerState): TrainerState {
-  return { ...state, hintShown: true, hintUsed: true, failed: true };
+  return {
+    ...state,
+    hintShown: true,
+    hintUsed: true,
+    failed: true,
+    graded: true,
+  };
 }
 
 export function applyTrainerRetry(state: TrainerState): TrainerState {
@@ -405,8 +411,11 @@ export function LondonTrainerView({
     setState((current) => applyTrainerBack(current, tree));
   const handleForward = () =>
     setState((current) => applyTrainerForward(current, tree));
-  const handleHint = () =>
-    setState((current) => (canHint ? applyTrainerHint(current) : current));
+  const handleHint = () => {
+    if (!canHint) return;
+    if (!state.graded) onGrade?.(state.nodeId, false);
+    setState((current) => applyTrainerHint(current));
+  };
   const handleTryIt = () => {
     if (state.mode === "walkthrough") onIntroduce?.(state.nodeId);
     setState((current) => applyTrainerTryIt(current));

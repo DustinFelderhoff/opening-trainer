@@ -344,6 +344,62 @@ export interface SessionSummary {
   xp: number;
 }
 
+export interface ReviewSessionState {
+  kind: "learn" | "review";
+  queue: string[];
+  index: number;
+  passed: number;
+  failed: number;
+  xp: number;
+}
+
+export function recordSessionGrade<T extends ReviewSessionState>(
+  session: T,
+  lineId: string,
+  passed: boolean,
+  xpGained: number,
+  advance = false,
+): T {
+  if (advance && session.queue[session.index] !== lineId) return session;
+  return {
+    ...session,
+    passed: session.passed + +passed,
+    failed: session.failed + +!passed,
+    xp: session.xp + xpGained,
+    ...(advance ? { index: session.index + 1 } : {}),
+  };
+}
+
+export function summarizeSession(
+  session: Pick<ReviewSessionState, "queue" | "passed" | "failed" | "xp">,
+  endedEarly: boolean,
+): SessionSummary {
+  return {
+    total: session.queue.length,
+    passed: session.passed,
+    failed: session.failed,
+    processed: session.passed + session.failed,
+    endedEarly,
+    xp: session.xp,
+  };
+}
+
+export type SessionExitOutcome =
+  | { nextLineId: string }
+  | { endedEarly: boolean };
+
+/** London review items advance to the next queued line; drill keeps ended-early. */
+export function sessionExitOutcome(
+  session: Pick<ReviewSessionState, "queue" | "index">,
+  viewKind: string,
+  londonNodeId?: string,
+): SessionExitOutcome {
+  if (viewKind !== "london") return { endedEarly: true };
+  const next = session.queue[session.index];
+  if (next && next !== `london:${londonNodeId}`) return { nextLineId: next };
+  return { endedEarly: Boolean(next) };
+}
+
 export function formatSessionSummary(summary: SessionSummary): string {
   const scope = summary.endedEarly
     ? `ended after ${summary.processed} of ${summary.total}`
