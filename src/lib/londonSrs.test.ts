@@ -147,7 +147,105 @@ describe("London SRS helpers", () => {
     expect(result.card.intervalDays).toBe(1);
   });
 
-  it("non-due scheduled passes do not pay XP", () => {
+  it("solo Openings pass on a due node is practice: no XP, no streak day, no rewards", () => {
+    const base = introduceLondonNode(emptyProgress(), "d5~Bf4", TODAY);
+    base.streak = { current: 2, longest: 4, lastReviewDate: "2026-12-22" };
+    const result = commitLondonNodeGrade(
+      base,
+      "d5~Bf4",
+      true,
+      false,
+      TODAY,
+      "2026-12-23T12:00:00.000Z",
+    );
+    expect(result.review).toMatchObject({
+      lineId: "london:d5~Bf4",
+      date: TODAY,
+      passed: true,
+      mode: "practice",
+    });
+    expect(result.xpGained).toBe(0);
+    expect(result.progress.rewards).toBe(base.rewards);
+    expect(
+      result.progress.rewards?.granted[`review:london:d5~Bf4:${TODAY}`],
+    ).toBeUndefined();
+    expect(result.progress.rewards?.bestInterval["london:d5~Bf4"]).toBeUndefined();
+    expect(result.bestInterval).toBeNull();
+    expect(result.progress.streak).toEqual(base.streak);
+    expect(result.progress.streakMeta).toEqual(base.streakMeta);
+    expect(result.card.intervalDays).toBe(1);
+  });
+
+  it("failed or hinted solo practice lapses the card without keeping a streak day", () => {
+    const base = introduceLondonNode(emptyProgress(), "d5~Bf4", TODAY);
+    base.streak = { current: 2, longest: 4, lastReviewDate: "2026-12-22" };
+    const result = commitLondonNodeGrade(
+      base,
+      "d5~Bf4",
+      false,
+      false,
+      TODAY,
+      "2026-12-23T12:00:00.000Z",
+    );
+    expect(result.review).toMatchObject({
+      lineId: "london:d5~Bf4",
+      date: TODAY,
+      passed: false,
+      mode: "practice",
+    });
+    expect(result.card).toMatchObject({
+      lineId: "london:d5~Bf4",
+      intervalDays: 0,
+      reps: 0,
+      lapses: 1,
+      due: TODAY,
+    });
+    expect(result.xpGained).toBe(0);
+    expect(result.progress.rewards).toBe(base.rewards);
+    expect(result.progress.streak).toEqual(base.streak);
+    expect(result.progress.streakMeta).toEqual(base.streakMeta);
+  });
+
+  it("queue pass on a due node is a session and earns XP once", () => {
+    const base = introduceLondonNode(emptyProgress(), "d5~Bf4", TODAY);
+    const first = commitLondonNodeGrade(
+      base,
+      "d5~Bf4",
+      true,
+      true,
+      TODAY,
+      "2026-12-23T12:00:00.000Z",
+      { white: ["d5~Bf4"], black: [] },
+    );
+    expect(first.review.mode).toBe("session");
+    expect(first.xpGained).toBeGreaterThan(0);
+    expect(
+      first.progress.rewards?.granted[`review:london:d5~Bf4:${TODAY}`],
+    ).toBe(TODAY);
+    expect(first.progress.rewards?.bestInterval["london:d5~Bf4"]).toBe(1);
+    expect(first.progress.streak.current).toBe(1);
+
+    const second = commitLondonNodeGrade(
+      first.progress,
+      "d5~Bf4",
+      true,
+      true,
+      TODAY,
+      "2026-12-23T12:05:00.000Z",
+      { white: ["d5~Bf4"], black: [] },
+    );
+    expect(second.review.mode).toBe("practice");
+    expect(second.xpGained).toBe(0);
+    expect(second.progress.rewards).toBe(first.progress.rewards);
+    expect(second.progress.streak).toEqual(first.progress.streak);
+    expect(
+      Object.keys(second.progress.rewards?.granted ?? {}).filter((key) =>
+        key.startsWith("review:london:d5~Bf4:"),
+      ),
+    ).toEqual([`review:london:d5~Bf4:${TODAY}`]);
+  });
+
+  it("non-due queue entry grades as practice and never pays XP or a streak day", () => {
     const base = emptyProgress();
     base.cards["london:d5~Bf4"] = {
       lineId: "london:d5~Bf4",
@@ -159,9 +257,33 @@ describe("London SRS helpers", () => {
     };
     base.introduced["london:d5~Bf4"] = TODAY;
     const result = commitLondonNodeGrade(base, "d5~Bf4", true, true, TODAY);
-    expect(result.review.mode).toBe("session");
+    expect(result.review.mode).toBe("practice");
     expect(result.xpGained).toBe(0);
+    expect(result.progress.rewards).toBe(base.rewards);
+    expect(result.progress.streak).toEqual(base.streak);
     expect(result.card.intervalDays).toBeGreaterThan(1);
+  });
+
+  it("side lessons are practice and never earn rewards even if marked scheduled", () => {
+    const base = emptyProgress();
+    const result = commitLondonNodeGrade(
+      base,
+      "side:side-365-setup-order-alt",
+      true,
+      true,
+      TODAY,
+      "2026-12-23T12:00:00.000Z",
+      { white: ["side:side-365-setup-order-alt"], black: [] },
+    );
+    expect(result.review).toMatchObject({
+      lineId: "london:side:side-365-setup-order-alt",
+      passed: true,
+      mode: "practice",
+    });
+    expect(result.xpGained).toBe(0);
+    expect(result.progress.rewards).toBe(base.rewards);
+    expect(result.progress.streak).toEqual(base.streak);
+    expect(result.bestInterval).toBeNull();
   });
 
   it("derives node, family, pattern and tree mastery from cards at 21 days", () => {

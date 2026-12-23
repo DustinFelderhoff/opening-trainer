@@ -13,7 +13,7 @@ import type {
   LondonPattern,
   LondonTree,
 } from "./londonContent";
-import type { ProgressData } from "./types";
+import type { ProgressData, ReviewMode } from "./types";
 
 export const LONDON_CARD_PREFIX = "london:";
 
@@ -56,12 +56,18 @@ export function commitLondonNodeGrade(
   timestamp?: string,
   lineIdsByColor?: LineIdsByColor,
 ): GradedResult {
+  const existing = progress.cards[londonCardId(nodeId)];
+  const dueBeforeAttempt = existing ? existing.due <= today : true;
+  const mode: ReviewMode =
+    scheduled && dueBeforeAttempt && !nodeId.startsWith("side:")
+      ? "session"
+      : "practice";
   return commitGrade(
     progress,
     londonCardId(nodeId),
     passed,
     today,
-    scheduled ? "session" : "practice",
+    mode,
     timestamp,
     lineIdsByColor,
   );

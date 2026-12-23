@@ -826,6 +826,24 @@ describe("LondonTrainerView", () => {
       mode: "session",
       advance: true,
     });
+    expect(londonGradeTarget("root", true, false)).toEqual({
+      lineId: "london:root",
+      passed: true,
+      mode: "practice",
+      advance: true,
+    });
+    expect(londonGradeTarget("root", true)).toEqual({
+      lineId: "london:root",
+      passed: true,
+      mode: "practice",
+      advance: true,
+    });
+    expect(londonGradeTarget("root", false, true)).toEqual({
+      lineId: "london:root",
+      passed: false,
+      mode: "session",
+      advance: true,
+    });
 
     const lesson = tree.sideLessons![0];
     const attachId = lesson.attachNode;

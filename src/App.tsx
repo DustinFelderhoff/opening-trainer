@@ -195,7 +195,7 @@ type View =
       kind: "london";
       nodeId?: string;
       patternId?: string;
-      scheduled?: boolean;
+      scheduled: boolean;
       returnTo: "today" | "openings";
     }
   | { kind: "review"; gameId: string }
@@ -620,7 +620,7 @@ export default function App() {
       setView({
         kind: "london",
         nodeId: londonToday,
-        scheduled: londonScheduled(londonToday),
+        scheduled: false,
         returnTo: "today",
       });
       return;
@@ -644,7 +644,7 @@ export default function App() {
       ? {
           kind: "london",
           nodeId: lineId.slice(7),
-          scheduled: londonScheduled(lineId.slice(7)),
+          scheduled: returnTo === "today" && londonScheduled(lineId.slice(7)),
           returnTo,
         }
       : { kind: "drill", lineId, returnTo };
@@ -692,7 +692,12 @@ export default function App() {
     setNotice(null);
     setPendingCardReturn(null);
     setSession(null);
-    setView({ kind: "london", nodeId, returnTo: "openings" });
+    setView({
+      kind: "london",
+      nodeId,
+      scheduled: false,
+      returnTo: "openings",
+    });
   };
 
   const handleLearned = (lineId: string) => {

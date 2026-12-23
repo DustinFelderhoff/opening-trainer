@@ -52,7 +52,7 @@ export type TrainerMode = "walkthrough" | "recall" | "miss" | "leaf";
 export function londonGradeTarget(
   id: string,
   passed: boolean,
-  scheduled: boolean,
+  scheduled = false,
 ): { lineId: string; passed: boolean; mode: ReviewMode; advance: boolean } {
   const side = id.startsWith("side:");
   return {
@@ -819,7 +819,7 @@ type LoadState =
 export function LondonTrainerScreen({
   nodeId,
   progress,
-  scheduled = true,
+  scheduled = false,
   onIntroduce,
   onGrade,
   onContentLoaded,
