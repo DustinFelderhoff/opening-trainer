@@ -311,7 +311,7 @@ export default defineConfig({
     contentAssetsPlugin(),
     VitePWA({
       registerType: "autoUpdate",
-      injectRegister: "auto",
+      injectRegister: null,
       // globPatterns below already precaches favicon, icons and board assets.
       // Listing them again via includeAssets creates duplicate precache URLs
       // with conflicting revisions, which makes Workbox reject the install
