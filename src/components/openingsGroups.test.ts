@@ -208,6 +208,20 @@ describe("filterOpeningFamilies", () => {
     expect(other.map((family) => family.id)).toEqual(["other-white"]);
     expect(other[0].lines.map((item) => item.id)).toEqual(["qg-main"]);
   });
+
+  it("normalises family-name matches with the same punctuation-insensitive helper as lines", () => {
+    const other = filterOpeningFamilies(families, "other-white");
+    expect(other.map((family) => family.id)).toEqual(["other-white"]);
+    expect(other[0].lines.map((item) => item.id)).toEqual(["qg-main"]);
+    expect(
+      filterOpeningFamilies(families, "carokann").map((family) => family.id),
+    ).toEqual(["caro"]);
+    expect(
+      filterOpeningLines([line({ id: "qg", name: "Queen's Gambit Accepted" })], "queens gambit").map(
+        (item) => item.id,
+      ),
+    ).toEqual(["qg"]);
+  });
 });
 
 describe("pickContinueLine", () => {
@@ -271,6 +285,39 @@ describe("pickContinueLine", () => {
         "london-v2": mastered,
       }), today)?.id,
     ).toBe("london-main");
+  });
+
+  it("does not offer lines with saved cards and no introduced date as new", () => {
+    const mastered = {
+      ...newCard("london-main", "2026-12-01"),
+      reps: 3,
+      intervalDays: 30,
+      due: "2026-12-31",
+    };
+    const learning = {
+      ...newCard("london-v1", "2026-12-10"),
+      reps: 1,
+      intervalDays: 3,
+      due: "2026-12-30",
+    };
+    const legacy: ProgressData = {
+      ...emptyProgress(),
+      cards: { "london-main": mastered, "london-v1": learning },
+      introduced: {},
+    };
+    // london-v2 has no card yet, so it is the only genuinely new line.
+    expect(pickContinueLine(london, legacy, today)?.id).toBe("london-v2");
+    const allCards: ProgressData = {
+      ...emptyProgress(),
+      cards: {
+        "london-main": mastered,
+        "london-v1": learning,
+        "london-v2": learning,
+      },
+      introduced: {},
+    };
+    // With no new line left, skip the mastered main line and prefer a learning line.
+    expect(pickContinueLine(london, allCards, today)?.id).toBe("london-v1");
   });
 
   it("returns null for an empty family", () => {

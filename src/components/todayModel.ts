@@ -361,9 +361,12 @@ export function upNextStatusLine(input: {
   goal: number;
 }): string {
   const { nextLineName, dueCount, learnedToday, goal } = input;
-  return `${
-    nextLineName ? `Next line: ${nextLineName}` : "No new line left"
-  } · ${dueCount} due to review · ${learnedToday} learned today (goal ${goal})`;
+  const next = nextLineName
+    ? nextLineName === "Next line"
+      ? "Next line"
+      : `Next line: ${nextLineName}`
+    : "No new line left";
+  return `${next} · ${dueCount} due to review · ${learnedToday} learned today (goal ${goal})`;
 }
 
 /** Summary line on the collapsed "From your games" row. */

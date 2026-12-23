@@ -44,19 +44,30 @@ export function summarizeOpeningGroup(
   };
 }
 
+/** Shared name/ECO search normalisation (case, punctuation and space tolerant). */
+export function normalizeOpeningSearch(value: string): string {
+  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
+}
+
+/** True when a family name matches the shared opening-search normalisation. */
+export function openingFamilyNameMatches(name: string, query: string): boolean {
+  const normalized = normalizeOpeningSearch(query);
+  return normalized.length > 0 && normalizeOpeningSearch(name).includes(normalized);
+}
+
 /** Case-insensitive name/ECO filter; an empty/whitespace query returns all lines. */
 export function filterOpeningLines(
   lines: OpeningLine[],
   query: string,
 ): OpeningLine[] {
-  const normalized = query.trim().toLowerCase();
+  const normalized = normalizeOpeningSearch(query);
   if (!normalized) {
     return lines;
   }
   return lines.filter(
     (line) =>
-      line.name.toLowerCase().includes(normalized) ||
-      line.eco.toLowerCase().includes(normalized),
+      normalizeOpeningSearch(line.name).includes(normalized) ||
+      normalizeOpeningSearch(line.eco).includes(normalized),
   );
 }
 
@@ -107,12 +118,12 @@ export function filterOpeningFamilies(
   families: OpeningFamily[],
   query: string,
 ): OpeningFamily[] {
-  const normalized = query.trim().toLowerCase();
+  const normalized = normalizeOpeningSearch(query);
   if (!normalized) return families;
   return families
     .map((family) => ({
       ...family,
-      lines: family.name.toLowerCase().includes(normalized)
+      lines: openingFamilyNameMatches(family.name, query)
         ? family.lines
         : filterOpeningLines(family.lines, query),
     }))
@@ -139,7 +150,9 @@ export function pickContinueLine(
     )[0];
   return (
     family.lines.find((line) => line.id === due?.lineId) ??
-    family.lines.find((line) => !progress.introduced[line.id]) ??
+    family.lines.find(
+      (line) => !progress.introduced[line.id] && !progress.cards[line.id],
+    ) ??
     family.lines.find(
       (line) => lineStatus(progress, line.id) !== "mastered",
     ) ??

@@ -167,6 +167,17 @@ describe("upNextStatusLine", () => {
       }),
     ).toBe("No new line left · 0 due to review · 5 learned today (goal 5)");
   });
+
+  it("does not repeat the generic Next line placeholder", () => {
+    expect(
+      upNextStatusLine({
+        nextLineName: "Next line",
+        dueCount: 1,
+        learnedToday: 0,
+        goal: 5,
+      }),
+    ).toBe("Next line · 1 due to review · 0 learned today (goal 5)");
+  });
 });
 
 describe("fromGamesSummary", () => {

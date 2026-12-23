@@ -386,6 +386,7 @@ export function Disclosure({
 }: DisclosureProps) {
   const generatedId = useId();
   const panelId = id ?? generatedId;
+  const hintId = `${panelId}-hint`;
   return (
     <>
       <button
@@ -393,11 +394,16 @@ export function Disclosure({
         aria-expanded={open}
         aria-controls={panelId}
         aria-disabled={disabled || undefined}
+        aria-describedby={disabled ? hintId : undefined}
         onClick={disabled ? undefined : onToggle}
         className={
           variant === "row"
-            ? "flex min-h-11 w-full items-center justify-between gap-2 text-left transition-colors hover:bg-paper/60"
-            : "flex min-h-11 w-full items-center justify-between gap-2 rounded-panel border border-paper-deep bg-card px-3 text-left text-sm font-semibold text-ink transition-colors hover:bg-paper"
+            ? `flex min-h-11 w-full items-center justify-between gap-2 text-left transition-colors${
+                disabled ? "" : " hover:bg-paper/60"
+              }`
+            : `flex min-h-11 w-full items-center justify-between gap-2 rounded-panel border border-paper-deep bg-card px-3 text-left text-sm font-semibold text-ink transition-colors${
+                disabled ? "" : " hover:bg-paper"
+              }`
         }
       >
         <span className="min-w-0 flex-1">{trigger}</span>
@@ -408,6 +414,11 @@ export function Disclosure({
           aria-hidden="true"
         />
       </button>
+      {disabled && (
+        <span id={hintId} className="sr-only">
+          Expanded while searching
+        </span>
+      )}
       <div id={panelId} hidden={!open}>
         {children}
       </div>

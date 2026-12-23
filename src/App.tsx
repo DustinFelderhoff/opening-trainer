@@ -227,13 +227,15 @@ export default function App() {
   const pendingScrollRef = useRef<PendingScroll | null>(null);
   const skipScrollResetRef = useRef(false);
   const sessionRef = useRef<ReviewSession | null>(null);
-  sessionRef.current = session;
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
   const learningRunRef = useRef(0);
   useEffect(
     () => () => {
       learningRunRef.current += 1;
     },
-    [view, boardPlayer, session],
+    [view],
   );
   useEffect(() => {
     let active = true;
@@ -543,7 +545,14 @@ export default function App() {
   ) => {
     const run = ++learningRunRef.current;
     void loadLearningStart(progressRef).then((start) => {
-      if (run === learningRunRef.current) apply(start);
+      if (run === learningRunRef.current) {
+        apply(start);
+      } else {
+        setNotice({
+          tone: "success",
+          text: "Still loading your lines — tap again",
+        });
+      }
     });
   };
 
@@ -668,14 +677,12 @@ export default function App() {
     if (inSession && outcome) {
       setSession((previous) => {
         if (!previous) return previous;
-        const next = {
+        return {
           ...previous,
           passed: previous.passed + (passed ? 1 : 0),
           failed: previous.failed + (passed ? 0 : 1),
           xp: previous.xp + outcome.xpGained,
         };
-        sessionRef.current = next;
-        return next;
       });
     }
     return outcome;

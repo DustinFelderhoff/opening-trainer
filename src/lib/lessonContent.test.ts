@@ -188,14 +188,52 @@ describe("readMainLines", () => {
     };
     const parsed = readMainLines(documented, rep);
     expect(readMainLines({ schema: 1, openings: [1, 2] }, rep)).toEqual(parsed);
-    expect(readMainLines({ openings: [3] }, rep)).toEqual({ openings: [] });
-    expect(readMainLines({ openings: [-1] }, rep)).toEqual({ openings: [] });
-    expect(readMainLines({ openings: [1.5] }, rep)).toEqual({ openings: [] });
-    expect(readMainLines({ openings: [1, 1] }, rep)).toEqual({ openings: [] });
+    const fallbackIds = ["other-white", "other-black"];
+    expect(
+      readMainLines({ openings: [3] }, rep).openings.map((item) => item.id),
+    ).toEqual(fallbackIds);
+    expect(
+      readMainLines({ openings: [-1] }, rep).openings.map((item) => item.id),
+    ).toEqual(fallbackIds);
+    expect(
+      readMainLines({ openings: [1.5] }, rep).openings.map((item) => item.id),
+    ).toEqual(fallbackIds);
+    expect(
+      readMainLines({ openings: [1, 1] }, rep).openings.map((item) => item.id),
+    ).toEqual(fallbackIds);
     expect(readMainLines({ openings: [1] }, null)).toEqual({ openings: [] });
-    expect(readMainLines({ openings: [{}] }, rep)).toEqual({ openings: [] });
-    expect(readMainLines({ openings: ["1"] }, rep)).toEqual({ openings: [] });
-    expect(readMainLines("garbage", rep)).toEqual({ openings: [] });
+    expect(
+      readMainLines({ openings: [{}] }, rep).openings.map((item) => item.id),
+    ).toEqual(fallbackIds);
+    expect(
+      readMainLines({ openings: ["1"] }, rep).openings.map((item) => item.id),
+    ).toEqual(fallbackIds);
+    expect(
+      readMainLines("garbage", rep).openings.map((item) => item.id),
+    ).toEqual(fallbackIds);
+  });
+
+  it("still builds repertoire fallback families when the payload parses to zero entries", () => {
+    const rep: Repertoire = {
+      source: "test",
+      generated: "2026-12-22T00:00:00.000Z",
+      openings: [line("w1", "white"), line("b1", "black")],
+    };
+    for (const raw of [
+      { openings: [] },
+      {},
+      { lines: [] },
+      undefined,
+    ]) {
+      const parsed = readMainLines(raw, rep);
+      expect(parsed.openings.map((item) => item.id)).toEqual([
+        "other-white",
+        "other-black",
+      ]);
+      expect(parsed.openings[0].lineIds).toEqual(["w1"]);
+      expect(parsed.openings[1].lineIds).toEqual(["b1"]);
+    }
+    expect(readMainLines({ openings: [] }, null)).toEqual({ openings: [] });
   });
 
   it("hydrates the shipped main-lines to the same families from documented and compact shapes", () => {

@@ -171,6 +171,26 @@ describe("OpeningsScreen", () => {
       `${target!.lines.length} of ${full.lines.length} lines match “${query}”`,
     );
   });
+
+  it("announces a family-name hit distinctly instead of claiming every line matched", () => {
+    const first = repertoire.openings[0];
+    const mainLines = {
+      openings: [
+        {
+          id: "alpha",
+          name: "Alpha Family",
+          color: first.color,
+          mainLineId: first.id,
+          lineIds: [first.id],
+        },
+      ],
+    };
+    const out = renderScreen({ query: "alpha", mainLines });
+    expect(out).toContain(
+      `Family name matches “alpha” · 1 lines`,
+    );
+    expect(out).not.toContain(`1 of 1 lines match “alpha”`);
+  });
 });
 
 describe("applyOpeningsPendingScroll", () => {

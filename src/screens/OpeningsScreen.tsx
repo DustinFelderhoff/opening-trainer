@@ -20,6 +20,7 @@ import {
 import {
   filterOpeningFamilies,
   openingFamilies,
+  openingFamilyNameMatches,
   pickContinueLine,
   summarizeOpeningGroup,
 } from "../components/openingsGroups";
@@ -269,7 +270,9 @@ export function OpeningsScreen({
                   <div className="border-t border-paper-deep">
                     {isSearching && (
                       <p className="px-4 pt-3 text-sm text-ink-soft">
-                        {family.lines.length} of {allTotal} lines match “{trimmedQuery}”
+                        {openingFamilyNameMatches(family.name, query)
+                          ? `Family name matches “${trimmedQuery}” · ${family.lines.length} lines`
+                          : `${family.lines.length} of ${allTotal} lines match “${trimmedQuery}”`}
                       </p>
                     )}
                     <ul className="divide-y divide-paper-deep">

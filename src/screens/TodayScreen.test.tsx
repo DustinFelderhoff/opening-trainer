@@ -1,0 +1,112 @@
+import type { ComponentProps } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { repertoire } from "../data";
+import { emptyProgress } from "../lib/progress";
+import { newCard } from "../lib/srs";
+import type { ProgressData } from "../lib/types";
+import { initialTodayUi, TodayScreen } from "./TodayScreen";
+
+const { buttons } = vi.hoisted(() => ({
+  buttons: [] as { label: unknown; onClick?: () => void }[],
+}));
+
+vi.mock("../components/ChessBoard", () => ({
+  ChessBoard: () => null,
+}));
+
+vi.mock("../components/InstallRow", () => ({
+  InstallRow: () => null,
+}));
+
+vi.mock("../components/ui", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../components/ui")>();
+  return {
+    ...actual,
+    Button: (props: ComponentProps<typeof actual.Button>) => {
+      buttons.push({
+        label: props.children,
+        onClick: props.onClick
+          ? () => (props.onClick as unknown as () => void)()
+          : undefined,
+      });
+      return (
+        <button type="button" onClick={props.onClick}>
+          {props.children}
+        </button>
+      );
+    },
+  };
+});
+
+const noop = () => {};
+const TODAY = "2026-12-22";
+type Props = ComponentProps<typeof TodayScreen>;
+
+function dueOnlyProgress(): ProgressData {
+  const progress = emptyProgress();
+  for (const opening of repertoire.openings) {
+    progress.cards[opening.id] = {
+      ...newCard(opening.id, TODAY),
+      due: "2099-01-01",
+    };
+  }
+  progress.cards[repertoire.openings[0].id].due = TODAY;
+  return progress;
+}
+
+function renderScreen(overrides: Partial<Props> = {}) {
+  return renderToStaticMarkup(
+    <TodayScreen
+      progress={dueOnlyProgress()}
+      repertoire={repertoire}
+      today={TODAY}
+      lastSummary={null}
+      lastSet={null}
+      notice={null}
+      onClearNotice={noop}
+      todayUi={initialTodayUi}
+      onTodayUiChange={noop}
+      corePack={null}
+      coreError={null}
+      onRetryCore={noop}
+      onPuzzleAttempt={noop as unknown as Props["onPuzzleAttempt"]}
+      onOpeningCardAttempt={noop}
+      onShowLine={noop}
+      onReviewGame={noop}
+      newLineLimit={5}
+      onCheckpointAttempt={noop}
+      onStartReview={noop}
+      {...overrides}
+    />,
+  );
+}
+
+describe("TodayScreen review primary", () => {
+  it("mirrors Review due lines in the hero and sticky, suppresses the secondary, and calls onStartReview", () => {
+    buttons.length = 0;
+    const onStartReview = vi.fn();
+    const out = renderScreen({ onStartReview });
+    expect(out).toContain("Review due lines");
+    expect(out.match(/>Review due lines<\/button>/g)?.length).toBe(2);
+    const stickyStart = out.indexOf('aria-label="Today next step"');
+    expect(stickyStart).toBeGreaterThan(-1);
+    expect(out.slice(stickyStart)).toContain("Review due lines");
+    expect(out).not.toContain("Learn next line");
+    const reviewButtons = buttons.filter(
+      (button) => button.label === "Review due lines",
+    );
+    expect(reviewButtons).toHaveLength(2);
+    for (const button of reviewButtons) button.onClick?.();
+    expect(onStartReview).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not render the generic Next line placeholder twice in the status line", () => {
+    const out = renderScreen({
+      progress: emptyProgress(),
+      onStartLearning: noop,
+    });
+    expect(out).toContain("Next line · 0 due to review");
+    expect(out).not.toContain("Next line: Next line");
+  });
+});

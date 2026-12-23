@@ -48,53 +48,59 @@ export function readMainLines(
   rep?: Repertoire | null,
 ): MainLinesContent {
   const openings: MainLineOpening[] = [];
-  if (!isRecord(raw)) return { openings };
-  let source: unknown[];
-  if (Array.isArray(raw.openings)) {
-    if (
-      raw.openings.length > 0 &&
-      raw.openings.every((item) => typeof item === "number")
-    ) {
-      if (!rep) return { openings };
-      const used = new Set<number>();
-      const compact: unknown[] = [];
-      for (const index of raw.openings as number[]) {
-        if (
-          !Number.isInteger(index) ||
-          index < 0 ||
-          index >= rep.openings.length ||
-          used.has(index)
-        ) {
-          return { openings };
-        }
-        used.add(index);
-        const main = rep.openings[index];
-        const name = main.group ?? main.name;
-        const id = slug(name);
-        if (!id) return { openings };
-        compact.push({
-          id,
-          name,
-          color: main.color,
-          mainLineId: main.id,
-        });
-      }
-      source = compact;
-    } else {
-      source = raw.openings;
-    }
-  } else if (Array.isArray(raw.lines)) {
-    source = raw.lines.map((item) =>
-      isRecord(item)
-        ? {
-            id: typeof item.opening === "string" ? slug(item.opening) : "",
-            name: item.opening,
-            color: item.color,
-            mainLineId: item.lineId,
+  let source: unknown[] = [];
+  if (isRecord(raw)) {
+    if (Array.isArray(raw.openings)) {
+      if (
+        raw.openings.length > 0 &&
+        raw.openings.every((item) => typeof item === "number")
+      ) {
+        if (rep) {
+          const used = new Set<number>();
+          const compact: unknown[] = [];
+          for (const index of raw.openings as number[]) {
+            if (
+              !Number.isInteger(index) ||
+              index < 0 ||
+              index >= rep.openings.length ||
+              used.has(index)
+            ) {
+              compact.length = 0;
+              break;
+            }
+            used.add(index);
+            const main = rep.openings[index];
+            const name = main.group ?? main.name;
+            const id = slug(name);
+            if (!id) {
+              compact.length = 0;
+              break;
+            }
+            compact.push({
+              id,
+              name,
+              color: main.color,
+              mainLineId: main.id,
+            });
           }
-        : item,
-    );
-  } else {
+          source = compact;
+        }
+      } else {
+        source = raw.openings;
+      }
+    } else if (Array.isArray(raw.lines)) {
+      source = raw.lines.map((item) =>
+        isRecord(item)
+          ? {
+              id: typeof item.opening === "string" ? slug(item.opening) : "",
+              name: item.opening,
+              color: item.color,
+              mainLineId: item.lineId,
+            }
+          : item,
+      );
+    }
+  } else if (!rep) {
     return { openings };
   }
   const seen = new Set<string>();
@@ -127,7 +133,7 @@ export function readMainLines(
     }
     openings.push({ id, name, color, mainLineId, lineIds });
   }
-  if (openings.length === 0) return { openings };
+  if (openings.length === 0 && !rep) return { openings };
   if (!rep) {
     return {
       openings: openings.map((opening) => ({

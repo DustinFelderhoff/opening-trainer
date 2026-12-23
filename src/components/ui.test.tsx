@@ -54,6 +54,27 @@ describe("Disclosure", () => {
     expect(out).toContain("rounded-panel");
     expect(out).toContain("border-paper-deep");
   });
+
+  it("suppresses hover and adds an accessible hint when disabled", () => {
+    const enabled = html(
+      <Disclosure id="p1" open onToggle={() => {}} trigger="London">
+        Body
+      </Disclosure>,
+    );
+    expect(enabled).toContain("hover:bg-paper/60");
+    expect(enabled).not.toContain("aria-describedby");
+    expect(enabled).not.toContain("Expanded while searching");
+
+    const disabled = html(
+      <Disclosure id="p2" open disabled onToggle={() => {}} trigger="London">
+        Body
+      </Disclosure>,
+    );
+    expect(disabled).toContain('aria-disabled="true"');
+    expect(disabled).toContain('aria-describedby="p2-hint"');
+    expect(disabled).toContain("Expanded while searching");
+    expect(disabled).not.toContain("hover:bg-paper/60");
+  });
 });
 
 describe("Pill", () => {
