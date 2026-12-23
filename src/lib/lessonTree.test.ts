@@ -3,9 +3,11 @@ import { repertoire } from "../data";
 import {
   branchAlternatives,
   buildLessonTree,
+  exactLessonIdentity,
   extendToLeaf,
   guideIdentity,
   hasMoreBelow,
+  initialLessonGuide,
   nodeAtPath,
   plyMoveHeading,
   preferredChild,
@@ -464,5 +466,23 @@ describe("resolveGuideLine and guideIdentity", () => {
     expect(identity.drillId).toBe(longest.id);
     expect(identity.learnedId).toBe(identity.drillId);
     expect(identity.learnedIds).toContain(identity.drillId);
+  });
+
+  it("walks the exact line for named lessons and keeps tree walking for study guides", () => {
+    const named = {
+      id: "short",
+      name: "Short Line",
+      moves: ["d4", "d5"],
+    };
+    const tree = buildLessonTree(lines);
+    expect(initialLessonGuide(named, tree)).toEqual(named.moves);
+    expect(initialLessonGuide(named, tree)).toHaveLength(named.moves.length);
+    expect(initialLessonGuide(named, tree, "Guide").length).toBeGreaterThan(2);
+    expect(exactLessonIdentity(named)).toEqual({
+      title: "Short Line",
+      learnedId: "short",
+      drillId: "short",
+      learnedIds: ["short"],
+    });
   });
 });

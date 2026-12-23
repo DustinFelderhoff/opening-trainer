@@ -29,20 +29,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function slug(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
 
-function readStringList(value: unknown): string[] | null {
-  if (!Array.isArray(value)) return null;
-  const out: string[] = [];
-  for (const item of value) {
-    if (typeof item !== "string" || item.length === 0) return null;
-    out.push(item);
-  }
-  return out;
+function text(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
 }
 
 /**
@@ -61,33 +52,33 @@ export function readMainLines(
   const source: unknown[] = Array.isArray(raw.openings)
     ? raw.openings
     : Array.isArray(raw.lines)
-      ? raw.lines.map((item) => {
-          if (!isRecord(item)) return item;
-          const opening = item.opening ?? item.name;
-          const color =
-            item.color === "black" || item.color === "white" ? item.color : null;
-          return {
-            id: typeof opening === "string" ? slug(opening) : "",
-            name: opening,
-            color,
-            mainLineId: item.lineId,
-            lineIds: item.lineIds,
-          };
-        })
+      ? raw.lines.map((item) =>
+          isRecord(item)
+            ? {
+                id: typeof item.opening === "string" ? slug(item.opening) : "",
+                name: item.opening,
+                color: item.color,
+                mainLineId: item.lineId,
+              }
+            : item,
+        )
       : [];
-  const seenIds = new Set<string>();
+  const seen = new Set<string>();
   for (const item of source) {
     if (!isRecord(item)) continue;
-    const id = typeof item.id === "string" && item.id.trim().length > 0 ? item.id.trim() : "";
-    const name =
-      typeof item.name === "string" && item.name.trim().length > 0 ? item.name.trim() : "";
+    const id = text(item.id);
+    const mainLineId = text(item.mainLineId);
     const color =
-      item.color === "black" || item.color === "white" ? (item.color as Color) : null;
-    const mainLineId =
-      typeof item.mainLineId === "string" && item.mainLineId.trim().length > 0
-        ? item.mainLineId.trim()
-        : "";
-    if (!id || !name || !color || !mainLineId || seenIds.has(id)) continue;
+      item.color === "black" || item.color === "white"
+        ? (item.color as Color)
+        : null;
+    let name = text(item.name);
+    if (!name && rep && mainLineId) {
+      const main = rep.openings.find((line) => line.id === mainLineId);
+      name = main?.group ?? main?.name ?? "";
+    }
+    if (!id || !name || !color || !mainLineId || seen.has(id)) continue;
+    seen.add(id);
     const lineIds: string[] = [];
     if (Array.isArray(item.lineIds)) {
       for (const lineId of item.lineIds) {
@@ -100,19 +91,15 @@ export function readMainLines(
         }
       }
     }
-    seenIds.add(id);
     openings.push({ id, name, color, mainLineId, lineIds });
   }
   if (!rep) {
     return {
       openings: openings.map((opening) => ({
         ...opening,
-        lineIds:
-          opening.lineIds.length === 0
-            ? [opening.mainLineId]
-            : opening.lineIds.includes(opening.mainLineId)
-              ? opening.lineIds
-              : [opening.mainLineId, ...opening.lineIds],
+        lineIds: opening.lineIds.includes(opening.mainLineId)
+          ? opening.lineIds
+          : [opening.mainLineId, ...opening.lineIds],
       })),
     };
   }
@@ -126,9 +113,7 @@ export function readMainLines(
         .filter((line) => line.group === opening.name || line.group === opening.id)
         .map((line) => line.id);
     }
-    if (!lineIds.includes(opening.mainLineId)) {
-      lineIds = [opening.mainLineId, ...lineIds];
-    } else if (lineIds[0] !== opening.mainLineId) {
+    if (lineIds[0] !== opening.mainLineId) {
       lineIds = [
         opening.mainLineId,
         ...lineIds.filter((lineId) => lineId !== opening.mainLineId),
@@ -142,9 +127,10 @@ export function readMainLines(
     const lineIds = unlisted
       .filter((line) => line.color === color)
       .map((line) => line.id);
-    if (lineIds.length === 0) continue;
     const id = `other-${color}`;
-    if (enriched.some((opening) => opening.id === id)) continue;
+    if (lineIds.length === 0 || enriched.some((opening) => opening.id === id)) {
+      continue;
+    }
     enriched.push({
       id,
       name: `Other ${color === "white" ? "White" : "Black"} openings`,
@@ -168,17 +154,23 @@ export function readExplanations(raw: unknown): ExplanationsContent {
   if (!source) return { lines };
   for (const [lineId, value] of Object.entries(source)) {
     if (!lineId || !isRecord(value)) continue;
-    const moves = readStringList(value.moves);
-    if (!moves || moves.length === 0) continue;
-    const textSource = Array.isArray(value.why)
+    const moves = value.moves;
+    if (
+      !Array.isArray(moves) ||
+      moves.length === 0 ||
+      !moves.every((move) => typeof move === "string" && move.length > 0)
+    ) {
+      continue;
+    }
+    const why = Array.isArray(value.why)
       ? value.why
       : Array.isArray(value.reasons)
         ? value.reasons
         : null;
-    if (!textSource) continue;
+    if (!why) continue;
     lines[lineId] = {
-      moves,
-      why: textSource.map((text) => (typeof text === "string" ? text : "")),
+      moves: moves as string[],
+      why: why.map((item) => (typeof item === "string" ? item : "")),
     };
   }
   return { lines };
@@ -196,8 +188,10 @@ export function whyForMove(
   ply: number,
 ): string | null {
   const record = content?.lines?.[lineId];
-  if (!record || !Number.isInteger(ply) || ply < 0) return null;
   if (
+    !record ||
+    !Number.isInteger(ply) ||
+    ply < 0 ||
     ply >= record.moves.length ||
     ply >= record.why.length ||
     ply >= guideMoves.length
@@ -207,8 +201,8 @@ export function whyForMove(
   for (let i = 0; i <= ply; i += 1) {
     if (record.moves[i] !== guideMoves[i]) return null;
   }
-  const text = record.why[ply];
-  return typeof text === "string" && text.trim().length > 0 ? text : null;
+  const reason = record.why[ply];
+  return typeof reason === "string" && reason.trim().length > 0 ? reason : null;
 }
 
 /** Authored why text with the geometry explainMove fallback. */
@@ -220,64 +214,43 @@ export function reasonForMove(
 ): string | null {
   return (
     whyForMove(content, lineId, guideMoves, ply) ??
-    explainMove([...guideMoves], ply)
+    explainMove(guideMoves, ply)
   );
 }
 
-const EXPLANATIONS_PATH = "content/lessons/explanations.json";
-const EXPLANATIONS_FALLBACK_PATH = "content/lessons/explanations";
-let explanationsPromise: Promise<ExplanationsContent> | null = null;
-
-async function tryFetchJson(url: string): Promise<unknown> {
-  let response: Response;
-  try {
-    response = await fetch(url);
-  } catch {
-    return "offline";
-  }
-  if (!response.ok) return null;
-  try {
-    return (await response.json()) as unknown;
-  } catch {
-    return "invalid";
-  }
+/** Explain moves defaults ON for a line's first walkthrough until the user toggles it. */
+export function explainEnabled(lineIntroduced: boolean, stored: unknown): boolean {
+  return !lineIntroduced || stored === true;
 }
+
+const EXPLANATIONS_PATH = "content/lessons/explanations";
+const EXPLANATIONS_PATHS = [`${EXPLANATIONS_PATH}.json`, EXPLANATIONS_PATH];
+let explanationsPromise: Promise<ExplanationsContent> | null = null;
 
 /**
  * Loads authored explanations once (module memo). Tries the canonical .json URL
- * first (served by the dev/preview content middleware or a host rewrite), then
- * the extensionless runtime asset; any failure/offline miss returns empty content
- * so callers fall back to explainMove geometry.
+ * first (dev/preview middleware or a host rewrite), then the extensionless
+ * runtime asset; failures are not memoized and return empty content so callers
+ * fall back to explainMove geometry and a later call can retry.
  */
 export function loadExplanations(baseHref?: string): Promise<ExplanationsContent> {
   if (!explanationsPromise) {
-    const base =
-      baseHref ??
-      (typeof document !== "undefined" ? document.baseURI : "http://localhost/");
     explanationsPromise = (async () => {
-      const settle = (content: ExplanationsContent): ExplanationsContent => {
-        // Failures/empty results must not be memoized for the whole session.
-        if (Object.keys(content.lines).length === 0) {
-          explanationsPromise = null;
+      for (const path of EXPLANATIONS_PATHS) {
+        try {
+          const response = await fetch(
+            baseHref ? new URL(path, baseHref).href : path,
+          );
+          if (!response.ok) continue;
+          // Served/emitted explanations are normalized by the content plugin.
+          const { lines } = (await response.json()) as ExplanationsContent;
+          if (lines && Object.keys(lines).length > 0) return { lines };
+        } catch {
+          break;
         }
-        return content;
-      };
-      const primary = await tryFetchJson(new URL(EXPLANATIONS_PATH, base).href);
-      if (primary !== null && primary !== "invalid" && primary !== "offline") {
-        return settle(readExplanations(primary));
       }
-      if (primary === "offline") return settle(emptyExplanations());
-      const fallback = await tryFetchJson(
-        new URL(EXPLANATIONS_FALLBACK_PATH, base).href,
-      );
-      if (
-        fallback !== null &&
-        fallback !== "invalid" &&
-        fallback !== "offline"
-      ) {
-        return settle(readExplanations(fallback));
-      }
-      return settle(emptyExplanations());
+      explanationsPromise = null;
+      return emptyExplanations();
     })();
   }
   return explanationsPromise;
@@ -287,7 +260,58 @@ export function clearExplanationsCacheForTests(): void {
   explanationsPromise = null;
 }
 
-export const mainLines: MainLinesContent = readMainLines(
-  rawMainLines as unknown,
-  repertoire,
-);
+const RAW_MAIN_LINES = rawMainLines as unknown as {
+  openings: number[];
+};
+
+/**
+ * Bundled main-lines, hydrated against the repertoire groups (the build plugin
+ * emits compact repertoire indices for the main lines; `readMainLines` is the
+ * lenient public parser used for arbitrary input and tests).
+ */
+export const mainLines: MainLinesContent = (() => {
+  const openings: MainLineOpening[] = [];
+  const listed = new Set<string>();
+  for (const index of RAW_MAIN_LINES.openings) {
+    const main = repertoire.openings[index];
+    if (!main) continue;
+    const name = main.group ?? main.name;
+    const id = name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
+    const mainLineId = main.id;
+    const lineIds = [
+      mainLineId,
+      ...repertoire.openings
+        .filter(
+          (line) =>
+            line.id !== mainLineId &&
+            (line.group === name || line.group === id),
+        )
+        .map((line) => line.id),
+    ];
+    for (const lineId of lineIds) listed.add(lineId);
+    openings.push({
+      id,
+      name,
+      color: main.color,
+      mainLineId,
+      lineIds,
+    });
+  }
+  for (const color of ["white", "black"] as const) {
+    const lineIds = repertoire.openings
+      .filter((line) => line.color === color && !listed.has(line.id))
+      .map((line) => line.id);
+    if (lineIds.length === 0) continue;
+    openings.push({
+      id: `other-${color}`,
+      name: `Other ${color === "white" ? "White" : "Black"} openings`,
+      color,
+      mainLineId: lineIds[0],
+      lineIds,
+    });
+  }
+  return { openings };
+})();

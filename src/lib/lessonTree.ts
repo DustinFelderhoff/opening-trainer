@@ -136,6 +136,27 @@ export interface GuideIdentity {
   learnedIds: string[];
 }
 
+/** Exact-line walkthrough: the line's own moves (study guides keep tree walking). */
+export function initialLessonGuide<T extends LessonLine>(
+  line: T,
+  tree: LessonNode,
+  guideTitle?: string,
+): string[] {
+  return guideTitle === undefined ? [...line.moves] : extendToLeaf(tree, []);
+}
+
+/** Identity for an exact-line lesson: the named line itself is learned and drilled. */
+export function exactLessonIdentity<T extends NamedLessonLine>(
+  line: T,
+): GuideIdentity {
+  return {
+    title: line.name,
+    learnedId: line.id,
+    drillId: line.id,
+    learnedIds: [line.id],
+  };
+}
+
 /**
  * Single identity for a lesson header, learned card and drill target, derived
  * from the current walked guide. Study guides keep their own title and mark

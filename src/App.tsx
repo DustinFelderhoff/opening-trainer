@@ -11,6 +11,7 @@ import { LazyScreen } from "./components/LazyScreen";
 import { Alert, Button } from "./components/ui";
 import { LONDON_GUIDE_TITLE } from "./components/openingsGroups";
 import {
+  BACK_TO_PATH,
   initialOpeningsUi,
   initialPuzzlesUi,
   learnBackLabel,
@@ -51,10 +52,11 @@ import {
   type FocusFlowState,
 } from "./lib/focusFlow";
 import { loadFocusFlowState } from "./lib/focusFlowStorage";
+import type { MainLinesContent } from "./lib/lessonContent";
 import { buildDailyPlan } from "./lib/plan";
 import {
   applyRestDayIfNeeded,
-  buildTodayQueue,
+  buildReviewQueue,
   commitCheckpointAttempt,
   commitCoachOpeningCardAttempt,
   commitCoachPuzzleAttempt,
@@ -70,7 +72,9 @@ import {
   PROGRESS_RESET_SUMMARY,
   readNewLinesBoost,
   readNewLinesPerDay,
+  startLearningSession,
   unintroducedLineIds,
+  type LearningSessionStart,
 } from "./lib/progress";
 import {
   emptyProfile,
@@ -137,6 +141,29 @@ const loadGameReview = () =>
     default: module.GameReview,
   }));
 
+let mainLinesPromise: Promise<MainLinesContent | null> | undefined;
+function loadMainLines(): Promise<MainLinesContent | null> {
+  return (mainLinesPromise ??= import("./lib/lessonContent")
+    .then((module) => module.mainLines)
+    .catch(() => null));
+}
+
+function learningView(start: LearningSessionStart): View {
+  return start.openLearn
+    ? { kind: "learn", lineId: start.lineId, returnTo: "today" }
+    : { kind: "drill", lineId: start.lineId, returnTo: "today" };
+}
+
+function loadLearningStart(
+  ref: { current: ProgressData | null },
+  apply: (start: LearningSessionStart | null) => void,
+): void {
+  void loadMainLines().then((mainLines) => {
+    const current = ref.current;
+    if (current) apply(startLearningSession(repertoire, current, mainLines));
+  });
+}
+
 const GAMES_PER_COLOR = 50;
 
 type View =
@@ -157,6 +184,7 @@ export interface CoachRunView {
 }
 
 interface ReviewSession {
+  kind: "learn" | "review";
   queue: string[];
   index: number;
   passed: number;
@@ -176,6 +204,7 @@ const STORAGE_FALLBACK_MESSAGE =
 export default function App() {
   const [progress, setProgress] = useState<ProgressData | null>(null);
   const progressRef = useRef<ProgressData | null>(null);
+  const [mainLines, setMainLines] = useState<MainLinesContent | null>(null);
   const [view, setView] = useState<View>({ kind: "tabs", tab: "today" });
   const previousTabRef = useRef<Tab>("today");
   const [session, setSession] = useState<ReviewSession | null>(null);
@@ -201,6 +230,15 @@ export default function App() {
   }, []);
   const pendingScrollRef = useRef<PendingScroll | null>(null);
   const skipScrollResetRef = useRef(false);
+  useEffect(() => {
+    let active = true;
+    void loadMainLines().then((loaded) => {
+      if (active) setMainLines(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [updateAvailable, setUpdateAvailable] = useState(() =>
     Boolean((window as Window & { __openingTrainerUpdate?: boolean }).__openingTrainerUpdate),
   );
@@ -495,18 +533,36 @@ export default function App() {
     return next;
   };
 
-  const handleStartReview = () => {
+  const handleStartLearning = () => {
+    setNotice(null);
+    setPendingCardReturn(null);
+    loadLearningStart(progressRef, (start) => {
+      if (!start) return;
+      setSession({
+        kind: "learn",
+        queue: start.queue,
+        index: 0,
+        passed: 0,
+        failed: 0,
+        xp: 0,
+      });
+      setView(learningView(start));
+    });
+  };
+
+  const handleReviewDue = () => {
     const current = progressRef.current;
     if (!current) {
       return;
     }
-    const queue = buildTodayQueue(repertoire, current, todayISO(), limitToday);
+    const queue = buildReviewQueue(repertoire, current, todayISO());
     const firstLineId = queue[0];
     if (!firstLineId) {
       return;
     }
     setNotice(null);
-    setSession({ queue, index: 0, passed: 0, failed: 0, xp: 0 });
+    setPendingCardReturn(null);
+    setSession({ kind: "review", queue, index: 0, passed: 0, failed: 0, xp: 0 });
     setView({ kind: "drill", lineId: firstLineId, returnTo: "today" });
   };
 
@@ -643,6 +699,19 @@ export default function App() {
     if (!session) {
       return;
     }
+    if (session.kind === "learn") {
+      loadLearningStart(progressRef, (start) => {
+        if (!start) {
+          setLastSummary(summarizeSession(session, false));
+          setSession(null);
+          openToday();
+          return;
+        }
+        setSession({ ...session, queue: start.queue, index: 0 });
+        setView(learningView(start));
+      });
+      return;
+    }
     const nextIndex = session.index + 1;
     const nextLineId = session.queue[nextIndex];
     if (nextLineId) {
@@ -699,6 +768,7 @@ export default function App() {
   };
 
   const handleLearnExit = () => {
+    if (session) endReview(true);
     if (view.kind === "learn") {
       finishLearnOrDrill(view.returnTo);
     } else {
@@ -710,14 +780,13 @@ export default function App() {
     if (view.kind !== "learn") {
       return;
     }
-    if (session) {
+    const targetId = lineId ?? view.lineId;
+    if (session && !(session.kind === "learn" && session.queue[0] === targetId)) {
       endReview(true);
-    } else {
-      setSession(null);
     }
     setView({
       kind: "drill",
-      lineId: lineId ?? view.lineId,
+      lineId: targetId,
       returnTo: view.returnTo,
     });
   };
@@ -1212,9 +1281,11 @@ export default function App() {
             setView({ kind: "tabs", tab: "puzzles" });
           }}
           plan={dailyPlan}
+          mainLines={mainLines}
           gateRunning={gateRunning}
           onCheckpointAttempt={handleCheckpointAttempt}
-          onStartReview={handleStartReview}
+          onStartReview={handleReviewDue}
+          onStartLearning={handleStartLearning}
           coachRun={coachRun}
           onAnalyseGames={() => {
             void handleAnalyseGames();
@@ -1497,6 +1568,9 @@ export default function App() {
             <Screen
               key={`${line.id}${view.studyGuide ? "-guide" : ""}`}
               line={line}
+              lineIntroduced={Boolean(
+                progress.introduced[line.id] || progress.cards[line.id],
+              )}
               guideTitle={view.studyGuide ? LONDON_GUIDE_TITLE : undefined}
               backLabel={learnBackLabel(view.returnTo)}
               onExit={handleLearnExit}
@@ -1512,9 +1586,20 @@ export default function App() {
           key={`${line.id}-${session ? session.index : "solo"}`}
           line={line}
           session={
-            session ? { index: session.index, total: session.queue.length } : null
+            session
+              ? {
+                  index: session.index,
+                  total: session.queue.length,
+                  hasNext:
+                    session.kind === "learn"
+                      ? unintroducedLineIds(repertoire, progress).some(
+                          (id) => id !== line.id,
+                        )
+                      : undefined,
+                }
+              : null
           }
-          backLabel={view.returnTo === "path" ? "Back to path" : undefined}
+          backLabel={view.returnTo === "path" ? BACK_TO_PATH : undefined}
           onExit={handleDrillExit}
           onGrade={handleGrade}
           onContinue={handleContinueSession}

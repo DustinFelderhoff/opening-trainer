@@ -44,6 +44,8 @@ export interface DrillSessionInfo {
   /** Zero-based position of this line in the session queue. */
   index: number;
   total: number;
+  /** Overrides whether a clean result offers Next line (learn sessions). */
+  hasNext?: boolean;
 }
 
 export interface GradeOutcome {
@@ -65,6 +67,8 @@ interface DrillScreenProps {
   onContinue: () => void;
   onDone: () => void;
 }
+
+const ILLEGAL_MOVE = "That move isn't legal — try again.";
 
 function welcomeMessage(state: DrillState): string {
   if (state.complete) {
@@ -147,7 +151,6 @@ export function DrillScreen({
     const outcome = drillResultSummary(state, missPly);
     setResult(outcome);
     updateFlow({ ...startDrill(), phase: "result" });
-    setMessage(outcome.passed ? "Line complete — clean sheet." : "Line complete with a slip.");
   };
 
   const startWalkthroughReplay = () => {
@@ -188,10 +191,7 @@ export function DrillScreen({
       }
       const san = currentFlow.retryExpected?.san ?? moveResult.expectedSan ?? "the line move";
       if (moveResult.illegal) {
-        setRetryFeedback({
-          text: "That move isn't legal — try again.",
-          announcement: "That move isn't legal — try again.",
-        });
+        setRetryFeedback({ text: ILLEGAL_MOVE, announcement: ILLEGAL_MOVE });
         return "ignored";
       }
       setRetryFeedback({
@@ -217,7 +217,7 @@ export function DrillScreen({
     }
 
     if (moveResult.illegal) {
-      setMessage("That move isn't legal — try again.");
+      setMessage(ILLEGAL_MOVE);
       return "ignored";
     }
 
@@ -259,14 +259,15 @@ export function DrillScreen({
   const boardLabel = `Chessboard for ${line.name}. ${sideToMove} to move. ${
     lastMovePlayed ? `Last move ${lastMovePlayed}.` : "Starting position."
   }`;
+  const boardPrefix = `Drill mode. You play ${playerName}. `;
   const boardDescription =
     flow.phase === "replay"
-      ? `Drill mode. You play ${playerName}. Replaying the line${
+      ? `${boardPrefix}Replaying the line${
           flow.missPly !== null ? " to the missed move" : ""
         }.`
       : flow.phase === "retry" && flow.retryExpected
-        ? `Drill mode. You play ${playerName}. Your missed move: play ${flow.retryExpected.san}.`
-        : `Drill mode. You play ${playerName}. Side to move: ${sideToMove}. ${
+        ? `${boardPrefix}Your missed move: play ${flow.retryExpected.san}.`
+        : `${boardPrefix}Side to move: ${sideToMove}. ${
             lastMovePlayed ? `Last move ${lastMovePlayed}.` : "No moves played yet."
           }${
             drill.lastOpponentMove && !result
@@ -323,7 +324,7 @@ export function DrillScreen({
     exitLabel,
   });
   const hasNext = session
-    ? session.index + 1 < session.total
+    ? (session.hasNext ?? session.index + 1 < session.total)
     : exitLabel !== undefined &&
       doneLabel !== undefined &&
       doneLabel !== exitLabel;

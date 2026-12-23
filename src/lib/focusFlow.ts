@@ -445,6 +445,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isText(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0;
+}
+
 export function isFocusId(value: unknown): value is FocusId {
   return typeof value === "string" && (FOCUS_ORDER as readonly string[]).includes(value);
 }
@@ -556,28 +560,19 @@ export function readFocusFlowState(value: unknown): FocusFlowState {
       if (!isRecord(raw) || !Array.isArray(raw.completed)) continue;
       const completed: string[] = [];
       for (const nodeId of raw.completed) {
-        if (
-          typeof nodeId === "string" &&
-          nodeId.length > 0 &&
-          !completed.includes(nodeId)
-        ) {
+        if (isText(nodeId) && !completed.includes(nodeId)) {
           completed.push(nodeId);
         }
       }
       const entry: FocusProgressEntry = { completed };
-      if (typeof raw.updatedAt === "string" && raw.updatedAt.length > 0) {
-        entry.updatedAt = raw.updatedAt;
-      }
+      if (isText(raw.updatedAt)) entry.updatedAt = raw.updatedAt;
       const setProgress = raw.setProgress;
       if (
         isRecord(setProgress) &&
-        typeof setProgress.nodeId === "string" &&
-        setProgress.nodeId.length > 0 &&
+        isText(setProgress.nodeId) &&
         Array.isArray(setProgress.ids) &&
         setProgress.ids.length > 0 &&
-        setProgress.ids.every(
-          (id): id is string => typeof id === "string" && id.length > 0,
-        ) &&
+        setProgress.ids.every(isText) &&
         typeof setProgress.index === "number" &&
         Number.isInteger(setProgress.index) &&
         setProgress.index >= 0 &&

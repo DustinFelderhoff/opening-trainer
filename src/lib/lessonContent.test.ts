@@ -3,6 +3,7 @@ import { repertoire } from "../data";
 import {
   clearExplanationsCacheForTests,
   emptyExplanations,
+  explainEnabled,
   loadExplanations,
   mainLines,
   readExplanations,
@@ -129,6 +130,30 @@ describe("readMainLines", () => {
     ]);
   });
 
+  it("derives a missing opening name from the main line's repertoire group", () => {
+    const rep: Repertoire = {
+      source: "test",
+      generated: "2026-12-22T00:00:00.000Z",
+      openings: [line("a1", "white", { group: "Alpha" })],
+    };
+    expect(
+      readMainLines(
+        { openings: [{ id: "alpha", color: "white", mainLineId: "a1" }] },
+        rep,
+      ),
+    ).toEqual({
+      openings: [
+        {
+          id: "alpha",
+          name: "Alpha",
+          color: "white",
+          mainLineId: "a1",
+          lineIds: ["a1"],
+        },
+      ],
+    });
+  });
+
   it("exposes the bundled 7-opening main-lines content covering all 172 lines", () => {
     expect(mainLines.openings.map((opening) => opening.name)).toEqual([
       "London System",
@@ -147,6 +172,17 @@ describe("readMainLines", () => {
     );
     expect(mainLines.openings[0].lineIds).toHaveLength(22);
     expect(mainLines.openings[3].lineIds).toHaveLength(110);
+  });
+});
+
+describe("explainEnabled", () => {
+  it("defaults Explain moves on for first walkthrough and respects stored choice afterwards", () => {
+    expect(explainEnabled(false, undefined)).toBe(true);
+    expect(explainEnabled(false, false)).toBe(true);
+    expect(explainEnabled(false, true)).toBe(true);
+    expect(explainEnabled(true, undefined)).toBe(false);
+    expect(explainEnabled(true, false)).toBe(false);
+    expect(explainEnabled(true, true)).toBe(true);
   });
 });
 
@@ -218,9 +254,8 @@ describe("explanations and whyForMove", () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        schema: 1,
-        explanations: {
-          demo: { moves: ["d4"], reasons: ["Takes the centre."] },
+        lines: {
+          demo: { moves: ["d4"], why: ["Takes the centre."] },
         },
       }),
     });
@@ -241,6 +276,21 @@ describe("explanations and whyForMove", () => {
     await expect(loadExplanations()).resolves.toEqual(emptyExplanations());
   });
 
+  it("fetches the canonical relative URL when no base is supplied", async () => {
+    clearExplanationsCacheForTests();
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        lines: { demo: { moves: ["d4"], why: ["Centre."] } },
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(loadExplanations()).resolves.toEqual({
+      lines: { demo: { moves: ["d4"], why: ["Centre."] } },
+    });
+    expect(fetchMock.mock.calls[0][0]).toBe("content/lessons/explanations.json");
+  });
+
   it("clears the memo on failure so a later call can retry", async () => {
     const failing = vi.fn().mockRejectedValue(new Error("offline"));
     vi.stubGlobal("fetch", failing);
@@ -251,8 +301,7 @@ describe("explanations and whyForMove", () => {
     const succeeding = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
-        schema: 1,
-        explanations: { demo: { moves: ["d4"], reasons: ["Centre."] } },
+        lines: { demo: { moves: ["d4"], why: ["Centre."] } },
       }),
     });
     vi.stubGlobal("fetch", succeeding);
@@ -269,8 +318,7 @@ describe("explanations and whyForMove", () => {
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
-          schema: 1,
-          explanations: { demo: { moves: ["d4"], reasons: ["Centre."] } },
+          lines: { demo: { moves: ["d4"], why: ["Centre."] } },
         }),
       });
     vi.stubGlobal("fetch", fetchMock);

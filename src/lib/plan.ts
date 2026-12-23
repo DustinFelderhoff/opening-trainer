@@ -4,7 +4,6 @@ import {
   type CheckpointRecord,
 } from "./checkpointGate";
 import {
-  buildTodayQueue,
   dueLineIds,
   remainingNewAllowance,
   unintroducedLineIds,
@@ -99,12 +98,7 @@ export function buildDailyPlan(input: DailyPlanInput): DailyPlan {
     repertoire as never,
     progress,
   ).slice(0, remainingNewAllowance(progress, today, input.newLineLimit));
-  const queue = buildTodayQueue(
-    repertoire as never,
-    progress,
-    today,
-    input.newLineLimit,
-  );
+  const queue = [...due, ...newLines];
 
   const band = plannedPuzzleBand(profile, rewards);
   const bandSource: "chesscom" | "default" = profile?.chesscom ? "chesscom" : "default";

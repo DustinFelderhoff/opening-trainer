@@ -199,6 +199,27 @@ export function nextLearningLineId(
   return null;
 }
 
+export interface LearningSessionStart {
+  lineId: string;
+  queue: [string];
+  openLearn: boolean;
+}
+
+/** Starts the single-line learning session for the next unintroduced line. */
+export function startLearningSession(
+  repertoire: Repertoire,
+  progress: ProgressData,
+  mainLines?: MainLinesContent | null,
+): LearningSessionStart | null {
+  const lineId = nextLearningLineId(repertoire, progress, mainLines);
+  if (!lineId) return null;
+  return {
+    lineId,
+    queue: [lineId],
+    openLearn: !progress.introduced[lineId] && !progress.cards[lineId],
+  };
+}
+
 /**
  * Today's review queue: every due line first, then unintroduced lines up to the
  * remaining daily allowance (at most 5 new lines introduced per day by this queue).
@@ -570,7 +591,9 @@ export function applyRestDayIfNeeded(
   const meta = progress.streakMeta ?? emptyStreakMeta();
   const queueIsEmpty =
     !hasDuePersonal &&
-    buildTodayQueue(repertoire, progress, today, limit).length === 0;
+    dueLineIds(repertoire, progress, today).length === 0 &&
+    (unintroducedLineIds(repertoire, progress).length === 0 ||
+      remainingNewAllowance(progress, today, limit) === 0);
   const result = recordRestDayIfEmpty(progress.streak, meta, today, queueIsEmpty);
   if (result.streak === progress.streak && result.meta === meta) {
     return progress;

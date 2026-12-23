@@ -93,79 +93,64 @@ describe("gamesSummaryLine", () => {
 });
 
 describe("pickPrimaryAction", () => {
-  it("prefers the review queue when it has lines", () => {
+  it("picks focus flow when available and Learn next line without focus flow", () => {
     expect(
       pickPrimaryAction({
-        queueLength: 5,
-        hasFocusFlow: true,
-        hasFocusSummary: true,
-      }),
-    ).toEqual({ kind: "review", label: "Start review" });
-  });
-
-  it("falls back to the focus flow when the queue is empty", () => {
-    expect(
-      pickPrimaryAction({
-        queueLength: 0,
         hasFocusFlow: true,
         hasFocusSummary: false,
+        hasUnintroduced: true,
       }),
     ).toEqual({ kind: "focus", label: "Start focus flow" });
     expect(
       pickPrimaryAction({
-        queueLength: 0,
         hasFocusFlow: true,
         hasFocusSummary: true,
+        hasUnintroduced: false,
       }),
     ).toEqual({ kind: "focus", label: "Continue learning" });
+    expect(
+      pickPrimaryAction({
+        hasFocusFlow: false,
+        hasFocusSummary: false,
+        hasUnintroduced: true,
+      }),
+    ).toEqual({ kind: "learn", label: "Learn next line" });
   });
 
   it("returns no action when there is nothing to start", () => {
     expect(
       pickPrimaryAction({
-        queueLength: 0,
         hasFocusFlow: false,
         hasFocusSummary: false,
+        hasUnintroduced: false,
       }),
     ).toEqual({ kind: "none", label: "" });
   });
 });
 
 describe("upNextStatusLine", () => {
-  it("shows queue, due/new split and remaining new-line slots", () => {
+  it("shows the next line, due reviews and learned-today goal progress", () => {
     expect(
       upNextStatusLine({
-        queueLength: 5,
-        dueCount: 0,
-        newPlanned: 5,
-        remainingNew: 5,
-        newLinesPerDay: 5,
+        nextLineName: "London System",
+        dueCount: 2,
+        learnedToday: 1,
+        goal: 5,
       }),
-    ).toBe("5 lines ready · 0 due + 5 new · 5/5 new slots left");
+    ).toBe(
+      "Next line: London System · 2 due to review · 1 learned today (goal 5)",
+    );
   });
 
-  it("handles a single line and a used-up allowance", () => {
+  it("reports no new line left and zero due reviews", () => {
     expect(
       upNextStatusLine({
-        queueLength: 1,
-        dueCount: 1,
-        newPlanned: 0,
-        remainingNew: 0,
-        newLinesPerDay: 5,
-      }),
-    ).toBe("1 line ready · 1 due + 0 new · daily new-line goal reached");
-  });
-
-  it("reports an empty queue", () => {
-    expect(
-      upNextStatusLine({
-        queueLength: 0,
+        nextLineName: null,
         dueCount: 0,
-        newPlanned: 0,
-        remainingNew: 5,
-        newLinesPerDay: 5,
+        learnedToday: 5,
+        goal: 5,
       }),
-    ).toBe("Nothing scheduled right now");
+    ).toBe("No new line left · 0 due to review · 5 learned today (goal 5)");
   });
 });
 
@@ -314,22 +299,14 @@ describe("session and set summaries", () => {
     ).toBe("Back to path");
   });
 
-  it("prefers focus flow over review on a fresh profile and review once cards exist", () => {
-    const fresh = pickPrimaryAction({
-      queueLength: 5,
-      hasFocusFlow: true,
-      hasFocusSummary: false,
-      hasCards: false,
-    });
-    expect(fresh).toEqual({ kind: "focus", label: "Start focus flow" });
+  it("keeps the focus flow as the hero primary regardless of due cards", () => {
     expect(
       pickPrimaryAction({
-        queueLength: 5,
         hasFocusFlow: true,
         hasFocusSummary: false,
-        hasCards: true,
-      }).kind,
-    ).toBe("review");
+        hasUnintroduced: false,
+      }),
+    ).toEqual({ kind: "focus", label: "Start focus flow" });
   });
 });
 

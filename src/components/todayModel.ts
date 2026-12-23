@@ -60,6 +60,10 @@ export function tabForView(view: ViewTabInput): Tab {
   return view.returnTab;
 }
 
+/** Shared navigation labels (single copy across entry and lazy screens). */
+export const BACK_TO_PATH = "Back to path";
+export const CONTINUE_NEXT_STEP = "Continue to next step";
+
 export interface DrillLabelInput {
   session: boolean;
   backLabel?: string;
@@ -155,7 +159,7 @@ export function drillResultLabels({
   }
   if (hasNext) {
     return pair(
-      { label: doneLabel ?? "Continue to next step", role: "continue" },
+      { label: doneLabel ?? CONTINUE_NEXT_STEP, role: "continue" },
       { label: exitLabel, role: "exit" },
     );
   }
@@ -259,7 +263,7 @@ const LEARN_BACK_LABELS: Record<LearnReturnTo, string> = {
   openings: "Openings",
   today: "Back to Today",
   puzzles: "Back to puzzles",
-  path: "Back to path",
+  path: BACK_TO_PATH,
 };
 
 export function learnBackLabel(returnTo: LearnReturnTo): string {
@@ -318,55 +322,42 @@ export function sessionDoneLine(
 }
 
 export type PrimaryAction =
-  | { kind: "review"; label: "Start review" }
   | { kind: "focus"; label: FocusFlowLabel }
+  | { kind: "learn"; label: "Learn next line" }
   | { kind: "none"; label: "" };
 
 /**
- * The single filled primary action for the Today hero: the review queue wins
- * when it has lines, otherwise the guided Focus flow takes over.
+ * The single filled primary action for the Today hero: the guided Focus flow
+ * wins; Review due lines is a separate secondary action, never the hero.
  */
 export function pickPrimaryAction(input: {
-  queueLength: number;
   hasFocusFlow: boolean;
   hasFocusSummary: boolean;
-  hasCards?: boolean;
+  hasUnintroduced?: boolean;
 }): PrimaryAction {
-  if (
-    input.hasFocusFlow &&
-    (input.queueLength <= 0 || input.hasCards === false)
-  ) {
+  if (input.hasFocusFlow) {
     return {
       kind: "focus",
       label: focusFlowLabel(input.hasFocusSummary),
     };
   }
-  if (input.queueLength > 0) {
-    return { kind: "review", label: "Start review" };
+  if (input.hasUnintroduced) {
+    return { kind: "learn", label: "Learn next line" };
   }
   return { kind: "none", label: "" };
 }
 
 /** Status line at the top of the "Up next" hero. */
 export function upNextStatusLine(input: {
-  queueLength: number;
+  nextLineName: string | null;
   dueCount: number;
-  newPlanned: number;
-  remainingNew: number;
-  newLinesPerDay: number;
+  learnedToday: number;
+  goal: number;
 }): string {
-  const { queueLength, dueCount, newPlanned, remainingNew, newLinesPerDay } =
-    input;
-  if (queueLength <= 0) {
-    return "Nothing scheduled right now";
-  }
-  const lines = `${queueLength} ${queueLength === 1 ? "line" : "lines"} ready`;
-  const split = `${dueCount} due + ${newPlanned} new`;
-  const slots =
-    remainingNew <= 0
-      ? "daily new-line goal reached"
-      : `${remainingNew}/${newLinesPerDay} new slots left`;
-  return `${lines} · ${split} · ${slots}`;
+  const { nextLineName, dueCount, learnedToday, goal } = input;
+  return `${
+    nextLineName ? `Next line: ${nextLineName}` : "No new line left"
+  } · ${dueCount} due to review · ${learnedToday} learned today (goal ${goal})`;
 }
 
 /** Summary line on the collapsed "From your games" row. */

@@ -19,6 +19,7 @@ import {
   dueLineIds,
   introducedTodayCount,
   lineStatus,
+  nextLearningLineId,
   remainingNewAllowance,
   unintroducedLineIds,
 } from "../lib/progress";
@@ -52,7 +53,6 @@ import {
 } from "../components/ui";
 import { summarizeOpeningGroup } from "../components/openingsGroups";
 import {
-  focusFlowLabel,
   formatSessionSummary,
   fromGamesSummary,
   moreSummary,
@@ -66,6 +66,7 @@ import {
   type ShowLineContext,
 } from "../components/todayModel";
 import type { CoachOutcome } from "../lib/coachErrors";
+import type { MainLinesContent } from "../lib/lessonContent";
 import { CheckpointPlayer } from "./CheckpointPlayer";
 import { PuzzlePlayer } from "./PuzzlePlayer";
 
@@ -135,9 +136,11 @@ interface TodayScreenProps {
   onLearnMoreNewLines?: () => void;
   onStartPuzzleSet?: () => void;
   plan?: DailyPlan | null;
+  mainLines?: MainLinesContent | null;
   gateRunning?: boolean;
   onCheckpointAttempt: (checkpointId: string, correct: boolean) => void;
   onStartReview: () => void;
+  onStartLearning?: () => void;
   coachRun?: {
     kind?: CoachOutcome | null;
     running: boolean;
@@ -194,9 +197,11 @@ export function TodayScreen({
   onLearnMoreNewLines,
   onStartPuzzleSet,
   plan = null,
+  mainLines = null,
   gateRunning = false,
   onCheckpointAttempt,
   onStartReview,
+  onStartLearning,
   coachRun,
   onAnalyseGames,
   onCancelAnalysis,
@@ -255,12 +260,13 @@ export function TodayScreen({
           ? "Middlegame tactics"
           : "London";
   const dueCount = plan?.lineReview.due.length ?? dueLineIds(repertoire, progress, today).length;
-  const remainingNew = remainingNewAllowance(progress, today, newLineLimit);
   const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
-  const newPlanned =
-    plan?.lineReview.newLines.length ?? Math.min(remainingNew, unintroducedCount);
-  const queueLength = plan?.lineReview.queue.length ?? dueCount + newPlanned;
   const introducedToday = introducedTodayCount(progress, today);
+  const remainingNew = remainingNewAllowance(progress, today, newLineLimit);
+  const nextLineId = nextLearningLineId(repertoire, progress, mainLines);
+  const nextLineName =
+    repertoire.openings.find((opening) => opening.id === nextLineId)?.name ??
+    null;
   const activeCheckpoint = showCheckpointId
     ? CHECKPOINT_BY_ID.get(showCheckpointId)
     : undefined;
@@ -499,25 +505,21 @@ export function TodayScreen({
           : "Keep the habit alive with one due item from Today.";
 
   const primary = pickPrimaryAction({
-    queueLength,
     hasFocusFlow: Boolean(onOpenFocusFlow),
     hasFocusSummary: Boolean(focusSummary),
-    hasCards: Object.keys(progress.cards).length > 0,
+    hasUnintroduced: unintroducedCount > 0,
   });
   const upNextLine = upNextStatusLine({
-    queueLength,
+    nextLineName,
     dueCount,
-    newPlanned,
-    remainingNew,
-    newLinesPerDay: newLineLimit,
+    learnedToday: introducedToday,
+    goal: newLineLimit,
   });
   const canPrimary =
-    primary.kind !== "none" &&
-    (primary.kind === "review"
-      ? Boolean(onStartReview)
-      : Boolean(onOpenFocusFlow));
+    primary.kind === "focus" ||
+    (primary.kind === "learn" && Boolean(onStartLearning));
   const primaryOnClick =
-    primary.kind === "review" ? onStartReview : onOpenFocusFlow;
+    primary.kind === "learn" ? onStartLearning : onOpenFocusFlow;
   const showFromGames = Boolean(
     coachPack && (mappedPersonal.length > 0 || validOpeningCards.length > 0),
   );
@@ -578,30 +580,25 @@ export function TodayScreen({
             {primary.label}
           </Button>
         )}
-        {primary.kind !== "review" && queueLength > 0 && (
-          <Button variant="secondary" block onClick={onStartReview} className="mt-2">
-            Start review
+        {primary.kind === "focus" && unintroducedCount > 0 && onStartLearning && (
+          <Button
+            variant="secondary"
+            block
+            onClick={onStartLearning}
+            className="mt-2"
+          >
+            Learn next line
           </Button>
         )}
-
-        {primary.kind === "review" && queueLength > 0 && onOpenFocusFlow && (
-          <button
-            type="button"
-            onClick={onOpenFocusFlow}
-            className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-1 text-left text-sm font-semibold text-pine hover:underline"
+        {dueCount > 0 && (
+          <Button
+            variant="secondary"
+            block
+            onClick={onStartReview}
+            className="mt-2"
           >
-            <span className="min-w-0">
-              {focusFlowLabel(Boolean(focusSummary))}
-              <span className="font-normal text-ink-soft">
-                {" "}
-                ·{" "}
-                {focusSummary
-                  ? `${focusSummary.title} · ${focusSummary.done} of ${focusSummary.total} steps`
-                  : "guided lessons, drills and puzzles"}
-              </span>
-            </span>
-            <ChevronRightIcon className="h-5 w-5 shrink-0" />
-          </button>
+            Review due lines
+          </Button>
         )}
 
         {focusSummary && onOpenFocusFlow && (
@@ -613,12 +610,10 @@ export function TodayScreen({
           />
         )}
 
-        {queueLength > 0 ? (
+        {unintroducedCount > 0 || dueCount > 0 ? (
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-            {primary.kind === "focus"
-              ? "Guided lessons, drills and puzzles. "
-              : ""}
-            Clean drill = longer interval; slip = due today.
+            One line at a time: walkthrough, then drill. A miss replays the line
+            and you drill the same line again.
           </p>
         ) : (
           <p className="mt-1 rounded-xl bg-sage/70 px-3 py-2 text-sm leading-relaxed text-pine">
@@ -633,7 +628,7 @@ export function TodayScreen({
           </p>
         ) : (
           onLearnMoreNewLines &&
-          newPlanned === 0 && (
+          remainingNew === 0 && (
             <Button
               variant="secondary"
               block

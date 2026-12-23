@@ -20,6 +20,7 @@ import {
   readNewLinesBoost,
   readNewLinesPerDay,
   remainingNewAllowance,
+  startLearningSession,
   unintroducedLineIds,
 } from "./progress";
 import { emptyRewards } from "./rewards";
@@ -483,6 +484,49 @@ describe("learning and review queues", () => {
     }
     expect(remainingNewAllowance(partial, TODAY)).toBe(0);
     expect(nextLearningLineId(REPERTOIRE, partial, MAIN)).toBe("l7");
+  });
+
+  it("startLearningSession queues one line, opens Learn first, and advances after a clean pass", () => {
+    const fresh = emptyProgress();
+    expect(startLearningSession(REPERTOIRE, fresh, MAIN)).toEqual({
+      lineId: "l4",
+      queue: ["l4"],
+      openLearn: true,
+    });
+    const learned = markLineLearned(fresh, "l4", TODAY);
+    expect(startLearningSession(REPERTOIRE, learned, MAIN)).toEqual({
+      lineId: "l6",
+      queue: ["l6"],
+      openLearn: true,
+    });
+    // An introduced line without a card still opens with explain/skip per introduced flag.
+    expect(
+      startLearningSession(
+        REPERTOIRE,
+        { ...emptyProgress(), introduced: { l4: TODAY } },
+        MAIN,
+      ),
+    ).toEqual({ lineId: "l4", queue: ["l4"], openLearn: false });
+    // A clean graded pass advances the same session to the next unintroduced line.
+    const passed = commitGrade(learned, "l6", true, TODAY).progress;
+    expect(startLearningSession(REPERTOIRE, passed, MAIN)?.lineId).toBe("l2");
+  });
+
+  it("review sessions contain due lines only, never fresh learning lines", () => {
+    const progress = emptyProgress();
+    progress.cards.l2 = { ...newCard("l2", TODAY), due: TODAY };
+    const review = buildReviewQueue(REPERTOIRE, progress, TODAY);
+    expect(review).toEqual(["l2"]);
+    expect(review).not.toContain("l1");
+    expect(startLearningSession(REPERTOIRE, progress, MAIN)?.lineId).toBe("l4");
+  });
+
+  it("returns no learning session when every line is introduced", () => {
+    const all = emptyProgress();
+    for (const item of REPERTOIRE.openings) {
+      all.cards[item.id] = newCard(item.id, TODAY);
+    }
+    expect(startLearningSession(REPERTOIRE, all, MAIN)).toBeNull();
   });
 });
 

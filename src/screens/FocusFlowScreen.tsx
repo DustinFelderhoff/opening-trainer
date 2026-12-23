@@ -10,6 +10,7 @@ import { BookIcon, CheckIcon, PlayIcon, PuzzleIcon } from "../components/Icons";
 import {
   Button,
   Eyebrow,
+  Pill,
   ProgressBar,
   ScreenHeader,
   StickyNext,
@@ -42,11 +43,16 @@ import {
   type FocusNode,
 } from "../lib/focusFlow";
 import { loadFocusFlowState, saveFocusFlowState } from "../lib/focusFlowStorage";
+import { mainLines } from "../lib/lessonContent";
 import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "../lib/puzzle";
 import { loadPuzzlesForFilter } from "../lib/puzzleContent";
 import { emptyRewards, pickPuzzleSet } from "../lib/rewards";
 import type { BandId, ProgressData, Repertoire } from "../lib/types";
-import type { BoardPlayerMode } from "../components/todayModel";
+import {
+  BACK_TO_PATH,
+  CONTINUE_NEXT_STEP,
+  type BoardPlayerMode,
+} from "../components/todayModel";
 import { DrillScreen, type GradeOutcome } from "./DrillScreen";
 import { LearnScreen } from "./LearnScreen";
 import { PuzzlePlayer } from "./PuzzlePlayer";
@@ -101,7 +107,7 @@ function StepMessage({
         {body}
       </p>
       <Button variant="primary" className="mt-4" onClick={onBack}>
-        Back to path
+        {BACK_TO_PATH}
       </Button>
     </div>
   );
@@ -163,7 +169,7 @@ export function FocusFlowScreen({
   }, []);
 
   const paths = useMemo(
-    () => buildFocusPaths({ repertoire, band, coachPack }),
+    () => buildFocusPaths({ repertoire, band, coachPack, mainLines }),
     [repertoire, band, coachPack],
   );
   const currentFocus = flowState ? pickCurrentFocus(flowState, paths) : null;
@@ -329,7 +335,6 @@ export function FocusFlowScreen({
       .then((loaded) => {
         if (cancelled) return;
         const rewards = progressRef.current.rewards ?? emptyRewards();
-        const unitCount = activeUnitCount > 0 ? activeUnitCount : 1;
         const saved =
           activeFocusId && flowStateRef.current
             ? focusSetProgressFor(
@@ -342,7 +347,6 @@ export function FocusFlowScreen({
         let resumeIndex = 0;
         if (
           saved &&
-          saved.nodeId === activeNodeKey &&
           saved.ids.length > 0 &&
           saved.index >= 0 &&
           saved.index < saved.ids.length
@@ -357,7 +361,11 @@ export function FocusFlowScreen({
           }
         }
         if (!picked) {
-          const sliced = slicePuzzlesForUnit(loaded, activeNodeKey, unitCount);
+          const sliced = slicePuzzlesForUnit(
+            loaded,
+            activeNodeKey,
+            activeUnitCount,
+          );
           picked = pickPuzzleSet(
             sliced,
             rewards,
@@ -444,7 +452,7 @@ export function FocusFlowScreen({
           back={{ label: "Back", onClick: closePicker }}
           eyebrow="Focus flow"
           title="Choose a focus"
-          subtitle="Pick a guided path. Lessons, drills and puzzles unlock one step at a time."
+          subtitle="Pick a guided path. Lessons, drills and puzzles unlock in order."
         />
 
         <ul className="space-y-3">
@@ -553,7 +561,10 @@ export function FocusFlowScreen({
           <LearnScreen
             key={`${activeNode.id}-${line.id}`}
             line={line}
-            backLabel="Back to path"
+            lineIntroduced={Boolean(
+              progress.introduced[line.id] || progress.cards[line.id],
+            )}
+            backLabel={BACK_TO_PATH}
             onExit={backToPath}
             onDrill={(lineId) => startDrillStepFor(lineId)}
             onLearned={(lineId) => {
@@ -571,9 +582,9 @@ export function FocusFlowScreen({
           key={`${activeNode.id}-${line.id}`}
           line={line}
           session={null}
-          backLabel="Back to path"
-          exitLabel="Back to path"
-          doneLabel={nextStep ? "Continue to next step" : "Back to path"}
+          backLabel={BACK_TO_PATH}
+          exitLabel={BACK_TO_PATH}
+          doneLabel={nextStep ? CONTINUE_NEXT_STEP : BACK_TO_PATH}
           onExit={backToPath}
           onGrade={(passed) => {
             const outcome = onGradeLine(line.id, passed);
@@ -602,7 +613,7 @@ export function FocusFlowScreen({
               Loading puzzles…
             </p>
             <Button variant="secondary" className="mt-4" onClick={backToPath}>
-              Back to path
+              {BACK_TO_PATH}
             </Button>
           </div>
         );
@@ -638,7 +649,7 @@ export function FocusFlowScreen({
           puzzle={currentPuzzle}
           onRecordAttempt={onPuzzleAttempt}
           onExit={backToPath}
-          exitLabel="Back to path"
+          exitLabel={BACK_TO_PATH}
           sessionInfo={{ index, total: puzzles.length }}
           nextLabel={
             hasNext
@@ -700,7 +711,7 @@ export function FocusFlowScreen({
         coachPuzzle={mapped.puzzle}
         onRecordAttempt={onPuzzleAttempt}
         onExit={backToPath}
-        exitLabel="Back to path"
+        exitLabel={BACK_TO_PATH}
         sessionInfo={null}
         nextLabel="Finish"
         onNext={() => {
@@ -758,9 +769,16 @@ export function FocusFlowScreen({
       <div className="space-y-6">
         {currentFocus.units.map((unit) => (
           <section key={unit.id} aria-labelledby={`${unit.id}-heading`}>
-            <Eyebrow as="p" id={`${unit.id}-heading`} className="mb-3 text-center">
-              {unit.title}
-            </Eyebrow>
+            <div className="mb-3 flex items-center justify-center gap-2">
+              <Eyebrow as="p" id={`${unit.id}-heading`} className="text-center">
+                {unit.title}
+              </Eyebrow>
+              {unit.mainLine && (
+                <Pill tone="accent" uppercase>
+                  Main line
+                </Pill>
+              )}
+            </div>
             <ol className="flex flex-col gap-4">
               {unit.nodes.map((node) => {
                 const index = nodeIndexById.get(node.id) ?? 0;

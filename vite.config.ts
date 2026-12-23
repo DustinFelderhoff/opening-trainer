@@ -46,7 +46,11 @@ function compactLessonMainLines(raw: unknown): unknown {
   const record = raw as Record<string, unknown>;
   if (Array.isArray(record.openings)) return record;
   if (!Array.isArray(record.lines)) return raw;
-  const openings: Array<Record<string, unknown>> = [];
+  const rep = JSON.parse(
+    readFileSync(join(APP_ROOT, "src", "data", "repertoire.json"), "utf8"),
+  ) as { openings: Array<{ id: string }> };
+  const order = rep.openings.map((line) => line.id);
+  const openings: number[] = [];
   const seen = new Set<string>();
   for (const item of record.lines) {
     if (typeof item !== "object" || item === null) continue;
@@ -56,11 +60,57 @@ function compactLessonMainLines(raw: unknown): unknown {
     const color = line.color === "black" ? "black" : line.color === "white" ? "white" : null;
     if (typeof opening !== "string" || typeof lineId !== "string" || !color) continue;
     const id = opening.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
-    if (!id || seen.has(id)) continue;
+    const index = order.indexOf(lineId);
+    if (!id || index < 0 || seen.has(id)) continue;
     seen.add(id);
-    openings.push({ id, name: opening, color, mainLineId: lineId });
+    // T4: name/colour/lineIds are derived from the repertoire entry at runtime.
+    openings.push(index);
   }
   return { schema: record.schema ?? 1, openings };
+}
+
+/** Emits the documented `{ lines: { [lineId]: { moves, why } } }` lesson shape. */
+function normalizeExplanations(raw: unknown): {
+  schema: 1;
+  lines: Record<string, { moves: string[]; why: string[] }>;
+} {
+  const lines: Record<string, { moves: string[]; why: string[] }> = {};
+  if (typeof raw !== "object" || raw === null) return { schema: 1, lines };
+  const record = raw as Record<string, unknown>;
+  const source =
+    typeof record.lines === "object" && record.lines !== null
+      ? record.lines
+      : typeof record.explanations === "object" && record.explanations !== null
+        ? record.explanations
+        : null;
+  if (!source) return { schema: 1, lines };
+  for (const [lineId, value] of Object.entries(source as Record<string, unknown>)) {
+    if (!lineId || typeof value !== "object" || value === null) continue;
+    const item = value as Record<string, unknown>;
+    const moves = item.moves;
+    const why = Array.isArray(item.why) ? item.why : item.reasons;
+    if (
+      !Array.isArray(moves) ||
+      moves.length === 0 ||
+      !moves.every((move) => typeof move === "string" && move.length > 0) ||
+      !Array.isArray(why)
+    ) {
+      continue;
+    }
+    lines[lineId] = {
+      moves: moves as string[],
+      why: why.map((text) => (typeof text === "string" ? text : "")),
+    };
+  }
+  return { schema: 1, lines };
+}
+
+function readNormalizedExplanations(file: string): string {
+  return JSON.stringify(normalizeExplanations(JSON.parse(readFileSync(file, "utf8"))));
+}
+
+function readCompactJson(file: string): string {
+  return JSON.stringify(JSON.parse(readFileSync(file, "utf8")));
 }
 
 function lessonMainLinesPlugin(): Plugin {
@@ -127,7 +177,13 @@ function contentAssetsPlugin(): Plugin {
         ? "no-cache"
         : "public, max-age=31536000, immutable",
     );
-    res.end(readFileSync(file));
+    if (rel === "lessons/explanations.json") {
+      res.end(readNormalizedExplanations(file));
+      return;
+    }
+    res.end(
+      rel === "plans/checkpoints.json" ? readCompactJson(file) : readFileSync(file),
+    );
   };
   return {
     name: "opening-trainer-content-assets",
@@ -152,7 +208,7 @@ function contentAssetsPlugin(): Plugin {
         this.emitFile({
           type: "asset",
           fileName: "content/plans/checkpoints.json",
-          source: readFileSync(checkpoints),
+          source: readCompactJson(checkpoints),
         });
       }
       // Lesson explanations are a runtime-cached static asset (never precached).
@@ -164,7 +220,7 @@ function contentAssetsPlugin(): Plugin {
         this.emitFile({
           type: "asset",
           fileName: "content/lessons/explanations",
-          source: readFileSync(explanations),
+          source: readNormalizedExplanations(explanations),
         });
       }
       // Stockfish lite-single is emitted as lazy runtime assets (never precached):

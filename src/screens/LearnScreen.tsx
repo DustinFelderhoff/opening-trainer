@@ -12,15 +12,21 @@ import { fenAfterMoves, moveColorAt } from "../lib/drill";
 import {
   branchAlternatives,
   buildLessonTree,
+  exactLessonIdentity,
   extendToLeaf,
   guideIdentity,
   hasMoreBelow,
+  initialLessonGuide,
   nodeAtPath,
   plyMoveHeading,
-  resolveLessonLine,
   type LessonNode,
 } from "../lib/lessonTree";
-import { explainMove } from "../lib/moveExplain";
+import {
+  explainEnabled,
+  loadExplanations,
+  reasonForMove,
+  type ExplanationsContent,
+} from "../lib/lessonContent";
 import { formatMoveLabel, formatMoveSequence } from "../lib/moveText";
 import { getMetaValue, setMetaValue } from "../lib/storage";
 import type { Color, OpeningLine } from "../lib/types";
@@ -39,6 +45,7 @@ const LESSON_TREES: Record<Color, LessonNode> = {
 
 interface LearnScreenProps {
   line: OpeningLine;
+  lineIntroduced: boolean;
   guideTitle?: string;
   backLabel?: string;
   onExit: () => void;
@@ -82,6 +89,7 @@ function buildRows(moves: string[], userColor: Color): MoveRow[] {
 
 export function LearnScreen({
   line,
+  lineIntroduced,
   guideTitle,
   backLabel = "Openings",
   onExit,
@@ -90,32 +98,52 @@ export function LearnScreen({
 }: LearnScreenProps) {
   const tree = LESSON_TREES[line.color];
   const colorLines = LINES_BY_COLOR[line.color];
+  const exact = guideTitle === undefined;
   const [guide, setGuide] = useState<string[]>(() =>
-    guideTitle ? extendToLeaf(tree, []) : resolveLessonLine(line, tree).moves,
+    initialLessonGuide(line, tree, guideTitle),
   );
   const [step, setStep] = useState(0);
-  const [explain, setExplain] = useState(false);
+  const [explain, setExplain] = useState(() =>
+    explainEnabled(lineIntroduced, undefined),
+  );
   const explainTouchedRef = useRef(false);
   const notifiedRef = useRef<Set<string>>(new Set());
+  const [explanations, setExplanations] = useState<ExplanationsContent>(() => ({
+    lines: {},
+  }));
   const total = guide.length;
   const final = step >= total;
-  const identity = guideIdentity({ line, guide, lines: colorLines, guideTitle });
+  const identity = exact
+    ? exactLessonIdentity(line)
+    : guideIdentity({ line, guide, lines: colorLines, guideTitle });
   const { title, caption } = identity;
   const learnedKey = identity.learnedIds.join("|");
 
   useEffect(() => {
     let active = true;
-    void getMetaValue(LEARN_EXPLAIN_KEY)
-      .then((value) => {
-        if (active && !explainTouchedRef.current) {
-          setExplain(value === true);
-        }
+    void loadExplanations()
+      .then((content) => {
+        if (active) setExplanations(content);
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getMetaValue(LEARN_EXPLAIN_KEY)
+      .then((value) => {
+        if (active && !explainTouchedRef.current) {
+          setExplain(explainEnabled(lineIntroduced, value));
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [lineIntroduced]);
 
   const toggleExplain = () => {
     explainTouchedRef.current = true;
@@ -139,11 +167,13 @@ export function LearnScreen({
   const path = guide.slice(0, step);
   const node = nodeAtPath(tree, path);
   const nextInGuide = final ? null : guide[step];
-  const midAlternatives = final
-    ? []
-    : (node?.children ?? []).filter((child) => child.move !== nextInGuide);
-  const continuationOptions = final ? (node?.children ?? []) : [];
-  const finalAlternatives = final ? branchAlternatives(tree, guide) : [];
+  const midAlternatives =
+    exact || final
+      ? []
+      : (node?.children ?? []).filter((child) => child.move !== nextInGuide);
+  const continuationOptions = exact || !final ? [] : (node?.children ?? []);
+  const finalAlternatives =
+    exact || !final ? [] : branchAlternatives(tree, guide);
   const finalGroups: Array<{ ply: number; options: typeof finalAlternatives }> =
     [];
   for (const option of finalAlternatives) {
@@ -184,20 +214,25 @@ export function LearnScreen({
 
   const statusMessage =
     step === 0
-      ? `Tap Next to play ${nextMoveLabel} — step through at your own pace.`
+      ? `Tap Next to play ${nextMoveLabel}.`
       : final
-        ? continuationOptions.length > 0
-          ? "Step complete. Pick a continuation or another variation below."
-          : "Variation complete. Pick another variation below or tap Drill this line."
+        ? exact
+          ? "Line complete. Tap Drill this line."
+          : continuationOptions.length > 0
+            ? "Step complete. Pick a continuation below."
+            : "Variation complete. Pick another variation or Drill this line."
         : `Just played ${lastMoveLabel}. Next: ${nextMoveLabel}.`;
 
   const explanationPly = final ? Math.max(0, total - 1) : step;
-  const explanation = useMemo(
-    () => (explain ? explainMove(guide, explanationPly) : null),
-    [explain, guide, explanationPly],
+  const reason = useMemo(
+    () =>
+      explain ? reasonForMove(explanations, line.id, guide, explanationPly) : null,
+    [explain, explanations, line.id, guide, explanationPly],
   );
   const compactStatus = final
-    ? "Variation complete."
+    ? exact
+      ? statusMessage
+      : "Variation complete."
     : step === 0
       ? `Next: ${nextMoveLabel}`
       : `Just played ${lastMoveLabel}. Next: ${nextMoveLabel}.`;
@@ -261,9 +296,9 @@ export function LearnScreen({
               tabIndex={0}
               className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto"
             >
-              {explain && explanation ? (
+              {explain && reason ? (
                 <>
-                  <p className="font-semibold text-ink">{explanation}</p>
+                  <p className="font-semibold text-ink">{reason}</p>
                   <p className="mt-0.5">{compactStatus}</p>
                 </>
               ) : (
@@ -423,7 +458,7 @@ export function LearnScreen({
               </p>
             </div>
             <p className="mt-0.5 text-sm text-ink-soft">
-              Tap any move to jump to that position.
+              Tap a move to jump there.
             </p>
             <div className="mt-1 rounded-xl border border-paper-deep bg-paper/60">
               <ol className="divide-y divide-paper-deep/70">
@@ -469,15 +504,13 @@ export function LearnScreen({
               </ol>
             </div>
           </section>
-          {hasFinalOptions && moreBelow && (
-            <>
-              <p
-                aria-hidden="true"
-                className="pointer-events-none sticky bottom-0 ml-auto w-fit rounded-full bg-card/95 px-2 text-sm font-semibold text-ink-soft"
-              >
-                More below
-              </p>
-            </>
+          {moreBelow && (
+            <p
+              aria-hidden="true"
+              className="pointer-events-none sticky bottom-0 ml-auto w-fit rounded-full bg-card/95 px-2 text-sm font-semibold text-ink-soft"
+            >
+              More below
+            </p>
           )}
         </div>
       </div>
