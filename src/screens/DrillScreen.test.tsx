@@ -161,12 +161,14 @@ describe("DrillScreen practice shell", () => {
     expect(out.match(/role="status"/g)).toHaveLength(1);
     expect(out.match(/<h1/g)).toHaveLength(1);
 
-    const header = out.slice(
-      out.indexOf("<header"),
-      out.indexOf("</header>") + "</header>".length,
-    );
+    const headerStart = out.indexOf("<header");
+    const headerEnd = out.indexOf("</header>", headerStart);
+    expect(headerStart).toBeGreaterThan(-1);
+    expect(headerEnd).toBeGreaterThan(headerStart);
+    const header = out.slice(headerStart, headerEnd + "</header>".length);
+    expect(header).toContain("London System");
     expect(header).not.toContain("pill");
-    expect(header).not.toMatch(/<span[^>]*rounded-full/);
+    expect(header).not.toMatch(/<span[^>]*class="[^"]*\brounded-full\b[^"]*"/);
 
     expect(buttons.map((button) => button.children)).toEqual([
       "Hint",
@@ -411,9 +413,19 @@ describe("DrillScreen practice shell", () => {
     expect(starting).toContain("Starting position.");
     expect(starting).toContain("White to move");
 
+    renderDrill({
+      notice: "That move isn't legal — try again.",
+      drill: completedDrill(whiteLine),
+      flow: { ...startDrill(), phase: "result" },
+      result: { passed: false, mistakes: 1, missPly: 1 },
+    });
+    (actionButton("Drill this line again").onClick as () => void)();
+    expect(stateQueue.updates).toContainEqual([2, null]);
+
     renderDrill({ drill: liveDrill });
     (actionButton("Back").onClick as () => void)();
     expect(stateQueue.updates).toEqual([
+      [2, null],
       [7, null],
       [6, 1],
     ]);
@@ -423,11 +435,47 @@ describe("DrillScreen practice shell", () => {
 
     renderDrill({ drill: liveDrill, browsePly: 1 });
     (actionButton("Forward").onClick as () => void)();
-    expect(stateQueue.updates).toEqual([[6, null]]);
+    expect(stateQueue.updates).toEqual([
+      [2, null],
+      [6, null],
+    ]);
 
     renderDrill({ drill: liveDrill, browsePly: 0 });
     (actionButton("Forward").onClick as () => void)();
-    expect(stateQueue.updates).toEqual([[6, 1]]);
+    expect(stateQueue.updates).toEqual([
+      [2, null],
+      [6, 1],
+    ]);
+  });
+
+  it("clears a stale illegal notice when browsing Back", () => {
+    renderDrill({
+      notice: "That move isn't legal — try again.",
+      drill: {
+        ...createDrill(whiteLine, "white"),
+        cursor: 2,
+        lastOpponentMove: "Nf6",
+      },
+    });
+    (actionButton("Back").onClick as () => void)();
+    expect(stateQueue.updates).toContainEqual([2, null]);
+  });
+
+  it("records exactly one mistake when a hinted ply still gets a wrong move", () => {
+    renderDrill({});
+    (actionButton("Hint").onClick as () => void)();
+    const onAttempt = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(onAttempt("g1", "f3")).toBe("wrong");
+    const drillUpdates = stateQueue.updates.filter(([slot]) => slot === 0);
+    const wrongUpdate = drillUpdates[drillUpdates.length - 1]?.[1] as {
+      mistakes: number;
+      cursor: number;
+    };
+    expect(wrongUpdate.mistakes).toBe(1);
+    expect(wrongUpdate.cursor).toBe(0);
   });
 
   it("blocks board attempts while browsing", () => {

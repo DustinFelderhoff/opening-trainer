@@ -119,15 +119,6 @@ export function resolveGuideLine<T extends LessonLine>(
   return best;
 }
 
-/** True while a scrollable region still has content below the visible area. */
-export function hasMoreBelow(
-  scrollTop: number,
-  scrollHeight: number,
-  clientHeight: number,
-): boolean {
-  return scrollHeight - scrollTop - clientHeight > 1;
-}
-
 export interface GuideIdentity {
   title: string;
   caption?: string;

@@ -150,6 +150,7 @@ export function DrillScreen({
     setRetryFeedback(null);
     setHint(null);
     setBrowsePly(null);
+    setNotice(null);
     // gradedRef stays true: retries are ungraded and earn no XP.
   };
 
@@ -229,12 +230,17 @@ export function DrillScreen({
     }
 
     // Legal wrong move: increment mistakes (playUserMove), then replay to the miss.
-    drillRef.current = moveResult.state;
-    setDrill(moveResult.state);
+    // A ply that already paid its hint mistake keeps exactly one mistake.
+    const wrongState =
+      hintPlyRef.current === state.cursor
+        ? { ...moveResult.state, mistakes: state.mistakes }
+        : moveResult.state;
+    drillRef.current = wrongState;
+    setDrill(wrongState);
     setRetryFeedback(null);
     setHint(null);
     setBrowsePly(null);
-    const missFlow = onWrongMove(currentFlow, moveResult.state);
+    const missFlow = onWrongMove(currentFlow, wrongState);
     if (missFlow.missPly !== null) {
       missPlyRef.current = missPlyRef.current ?? missFlow.missPly;
     }
@@ -373,11 +379,13 @@ export function DrillScreen({
   };
 
   const handleBack = () => {
+    setNotice(null);
     setHint(null);
     setBrowsePly(Math.max(0, (browsePly ?? drill.cursor) - 1));
   };
 
   const handleForward = () => {
+    setNotice(null);
     const next = (browsePly ?? 0) + 1;
     setBrowsePly(next >= drill.cursor ? null : next);
   };

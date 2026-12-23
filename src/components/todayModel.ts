@@ -65,33 +65,6 @@ export function tabForView(view: ViewTabInput): Tab {
 export const BACK_TO_PATH = "Back to path";
 export const CONTINUE_NEXT_STEP = "Continue to next step";
 
-export interface DrillLabelInput {
-  session: boolean;
-  backLabel?: string;
-  doneLabel?: string;
-  exitLabel?: string;
-}
-
-export interface DrillLabels {
-  headerBack: string;
-  donePrimary: string;
-  secondary: string;
-  secondaryExits: boolean;
-}
-
-export function drillLabels(input: DrillLabelInput): DrillLabels {
-  const sessionExit = input.exitLabel ?? "End session";
-  return {
-    headerBack: input.session ? sessionExit : (input.backLabel ?? "Openings"),
-    donePrimary: input.doneLabel ?? "Done",
-    secondary:
-      input.session || input.exitLabel !== undefined
-        ? sessionExit
-        : "Drill again",
-    secondaryExits: input.session || input.exitLabel !== undefined,
-  };
-}
-
 export type DrillResultRole =
   | "done"
   | "retry"

@@ -1,19 +1,27 @@
 import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import type { ExplanationsContent } from "../lib/lessonContent";
 import type { OpeningLine } from "../lib/types";
 import { LearnScreen } from "./LearnScreen";
 
-const { stateQueue, boardProps, buttons, toggles } = vi.hoisted(() => ({
-  stateQueue: {
-    values: [] as unknown[],
-    index: 0,
-    updates: [] as [number, unknown][],
-  },
-  boardProps: { current: null as Record<string, unknown> | null },
-  buttons: [] as Record<string, unknown>[],
-  toggles: [] as Record<string, unknown>[],
-}));
+const { stateQueue, boardProps, buttons, toggles, setMetaValueMock } =
+  vi.hoisted(() => ({
+    stateQueue: {
+      values: [] as unknown[],
+      index: 0,
+      updates: [] as [number, unknown][],
+    },
+    boardProps: { current: null as Record<string, unknown> | null },
+    buttons: [] as Record<string, unknown>[],
+    toggles: [] as Record<string, unknown>[],
+    setMetaValueMock: vi.fn(() => Promise.resolve()),
+  }));
+
+vi.mock("../lib/storage", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/storage")>();
+  return { ...actual, setMetaValue: setMetaValueMock };
+});
 
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
@@ -77,13 +85,14 @@ function renderLearn(options: {
   lineIntroduced?: boolean;
   backLabel?: string;
   onDrill?: (lineId?: string) => void;
+  explanations?: ExplanationsContent;
 } = {}) {
   // Slot order mirrors LearnScreen.tsx useState calls:
   // 1 step, 2 explain, 3 explanations.
   stateQueue.values = [
     options.step ?? 0,
     options.explain ?? true,
-    { lines: {} },
+    options.explanations ?? { lines: {} },
   ];
   stateQueue.index = 0;
   stateQueue.updates = [];
@@ -108,6 +117,7 @@ const visibleText = (markup: string) => markup.replace(/<[^>]*>/g, " ");
 
 describe("LearnScreen practice shell", () => {
   it("renders the shell with coach heading, Explain toggle, step count and Next action", () => {
+    setMetaValueMock.mockClear();
     const out = renderLearn();
     expect(out).toContain("player-screen");
     expect(out).toContain("puzzle-board-area");
@@ -164,6 +174,27 @@ describe("LearnScreen practice shell", () => {
 
     (toggles[0].onChange as (next: boolean) => void)(false);
     expect(stateQueue.updates).toContainEqual([1, false]);
+    expect(setMetaValueMock).toHaveBeenLastCalledWith("learnExplain", false);
+  });
+
+  it("shows the authored reason in the bubble StatusLine when Explain is on", () => {
+    const reason = "Control the centre and free the bishop.";
+    const out = renderLearn({
+      explanations: {
+        lines: {
+          "white-line": {
+            moves: ["d4", "Nf6", "Nf3"],
+            why: [reason, "", ""],
+          },
+        },
+      },
+    });
+    const bubble = out.match(/data-status-line="muted"[^>]*>([^<]*)</);
+    expect(bubble).not.toBeNull();
+    expect(bubble?.[1]).toBe(reason);
+    expect(out).toContain('data-status-line="muted"');
+    expect(out).not.toMatch(/data-status-line="muted"[^>]*>Next: 1\. d4</);
+    expect(out).toMatch(/role="status"[^>]*aria-live="polite"[^>]*>Next: 1\. d4</);
   });
 
   it("steps Back and shows the final step with the Drill this line primary action", () => {
@@ -194,10 +225,24 @@ describe("LearnScreen practice shell", () => {
     expect(stateQueue.updates).toEqual([[0, 0]]);
   });
 
-  it("can turn Explain off and shows only the compact status then", () => {
-    const out = renderLearn({ explain: false });
+  it("can turn Explain off and back on with the Toggle value", () => {
+    setMetaValueMock.mockClear();
+    const out = renderLearn({
+      explain: false,
+      explanations: {
+        lines: {
+          "white-line": {
+            moves: ["d4", "Nf6", "Nf3"],
+            why: ["Control the centre and free the bishop.", "", ""],
+          },
+        },
+      },
+    });
     expect(toggles[0].checked).toBe(false);
     expect(out).toContain(">Next: 1. d4</p>");
-    expect(out).not.toContain("Why this move");
+    expect(out).not.toContain("Control the centre and free the bishop.");
+    (toggles[0].onChange as (next: boolean) => void)(true);
+    expect(stateQueue.updates).toContainEqual([1, true]);
+    expect(setMetaValueMock).toHaveBeenLastCalledWith("learnExplain", true);
   });
 });

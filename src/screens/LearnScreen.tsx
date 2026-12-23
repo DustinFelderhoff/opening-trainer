@@ -79,9 +79,8 @@ export function LearnScreen({
     };
   }, [lineIntroduced]);
 
-  const toggleExplain = () => {
+  const toggleExplain = (next: boolean) => {
     explainTouchedRef.current = true;
-    const next = !explain;
     setExplain(next);
     void setMetaValue(LEARN_EXPLAIN_KEY, next).catch(() => undefined);
   };

@@ -56,6 +56,17 @@ describe("drill setup", () => {
     expect(userMoveProgress(state)).toEqual({ played: 0, total: 2 });
   });
 
+  it("memoises the expected move per position and cursor", () => {
+    const state = createDrill(LONDON);
+    const first = expectedMove(state);
+    expect(expectedMove(state)).toBe(first);
+    expect(expectedMove({ ...state })).toBe(first);
+    const nextTurn = { ...state, cursor: 2, lastOpponentMove: "d5" };
+    const second = expectedMove(nextTurn);
+    expect(second).toEqual({ san: "Bf4", from: "c1", to: "f4" });
+    expect(expectedMove(nextTurn)).toBe(second);
+  });
+
   it("recognises the user's own pieces in the current position", () => {
     const white = createDrill(LONDON);
     expect(isOwnPieceAt(white, "d2")).toBe(true);

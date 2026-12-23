@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  drillLabels,
   drillProgressBar,
   drillResultLabels,
   drillStatusLine,
@@ -308,41 +307,6 @@ describe("session and set summaries", () => {
     expect(tabForView({ kind: "focus", returnTab: "openings" })).toBe("openings");
   });
 
-  it("resolves drill back/done/exit labels for solo, review and Focus", () => {
-    expect(drillLabels({ session: false })).toEqual({
-      headerBack: "Openings",
-      donePrimary: "Done",
-      secondary: "Drill again",
-      secondaryExits: false,
-    });
-    expect(drillLabels({ session: true })).toEqual({
-      headerBack: "End session",
-      donePrimary: "Done",
-      secondary: "End session",
-      secondaryExits: true,
-    });
-    expect(
-      drillLabels({
-        session: false,
-        backLabel: "Back to path",
-        doneLabel: "Continue to next step",
-        exitLabel: "Back to path",
-      }),
-    ).toEqual({
-      headerBack: "Back to path",
-      donePrimary: "Continue to next step",
-      secondary: "Back to path",
-      secondaryExits: true,
-    });
-    expect(
-      drillLabels({
-        session: false,
-        backLabel: "Back to path",
-        doneLabel: "Back to path",
-        exitLabel: "Back to path",
-      }).donePrimary,
-    ).toBe("Back to path");
-  });
 
   it("keeps focus flow as the final fallback when there is no other work", () => {
     expect(

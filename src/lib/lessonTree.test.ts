@@ -6,7 +6,6 @@ import {
   exactLessonIdentity,
   extendToLeaf,
   guideIdentity,
-  hasMoreBelow,
   initialLessonGuide,
   nodeAtPath,
   plyMoveHeading,
@@ -293,16 +292,6 @@ describe("plyMoveHeading", () => {
       expect(plyMoveHeading(option.ply, "white")).toBe("Move 2");
       expect(formatMoveLabel(option.ply, option.move)).toMatch(/^2\. /);
     }
-  });
-});
-
-describe("hasMoreBelow", () => {
-  it("reports content below the visible area with a one-pixel tolerance", () => {
-    expect(hasMoreBelow(0, 574, 116)).toBe(true);
-    expect(hasMoreBelow(456, 574, 116)).toBe(true);
-    expect(hasMoreBelow(457, 574, 116)).toBe(false);
-    expect(hasMoreBelow(458, 574, 116)).toBe(false);
-    expect(hasMoreBelow(0, 100, 116)).toBe(false);
   });
 });
 

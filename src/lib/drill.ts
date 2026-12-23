@@ -105,24 +105,40 @@ export function expectedSan(state: DrillState): string | null {
   return isUserTurn(state) ? state.moves[state.cursor] : null;
 }
 
+const expectedMoveCache = new WeakMap<
+  string[],
+  Map<string, ExpectedMove | null>
+>();
+
 /** Expected move with origin/destination squares, for arrows and markers. */
 export function expectedMove(state: DrillState): ExpectedMove | null {
   if (!isUserTurn(state)) {
     return null;
   }
+  const key = `${state.color}:${state.cursor}:${state.complete ? 1 : 0}`;
+  let cached = expectedMoveCache.get(state.moves);
+  if (cached) {
+    if (cached.has(key)) {
+      return cached.get(key) ?? null;
+    }
+  } else {
+    cached = new Map();
+    expectedMoveCache.set(state.moves, cached);
+  }
   const san = state.moves[state.cursor];
   const chess = replay(state.moves, state.cursor);
   const legal = chess.moves({ verbose: true });
   const match = legal.find((move) => move.san === san);
-  if (!match) {
-    return null;
-  }
-  return {
-    san,
-    from: match.from,
-    to: match.to,
-    ...(match.promotion ? { promotion: match.promotion } : {}),
-  };
+  const result = match
+    ? {
+        san,
+        from: match.from,
+        to: match.to,
+        ...(match.promotion ? { promotion: match.promotion } : {}),
+      }
+    : null;
+  cached.set(key, result);
+  return result;
 }
 
 /** FEN after the first `count` SAN moves of `moves`. */
