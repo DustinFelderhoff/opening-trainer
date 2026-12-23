@@ -1,5 +1,5 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
-import { ChevronLeftIcon } from "./Icons";
+import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { ChevronDownIcon, ChevronLeftIcon } from "./Icons";
 
 export type ButtonVariant =
   | "primary"
@@ -362,6 +362,84 @@ export function StickyNext({
     >
       <div className="mx-auto w-full max-w-xl">{children}</div>
     </div>
+  );
+}
+
+export interface DisclosureProps {
+  id?: string;
+  open: boolean;
+  onToggle: () => void;
+  trigger: ReactNode;
+  variant?: "row" | "button";
+  children: ReactNode;
+}
+
+export function Disclosure({
+  id,
+  open,
+  onToggle,
+  trigger,
+  variant = "row",
+  children,
+}: DisclosureProps) {
+  const generatedId = useId();
+  const panelId = id ?? generatedId;
+  return (
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={onToggle}
+        className={
+          variant === "row"
+            ? "flex min-h-11 w-full items-center justify-between gap-2 text-left transition-colors hover:bg-paper/60"
+            : "flex min-h-11 w-full items-center justify-between gap-2 rounded-panel border border-paper-deep bg-card px-3 text-left text-sm font-semibold text-ink transition-colors hover:bg-paper"
+        }
+      >
+        <span className="min-w-0 flex-1">{trigger}</span>
+        <ChevronDownIcon
+          className={`h-5 w-5 shrink-0 text-ink-soft transition-transform ${
+            open ? "rotate-180" : "-rotate-90"
+          }`}
+          aria-hidden="true"
+        />
+      </button>
+      <div id={panelId} hidden={!open}>
+        {children}
+      </div>
+    </>
+  );
+}
+
+export type PillTone = "neutral" | "success" | "accent" | "danger";
+
+const PILL_TONES: Record<PillTone, string> = {
+  neutral: "bg-sand text-ink-soft",
+  success: "bg-sage text-pine-text",
+  accent: "bg-amber text-white",
+  danger: "bg-brick-soft text-brick-text",
+};
+
+export interface PillProps {
+  tone?: PillTone;
+  uppercase?: boolean;
+  children: ReactNode;
+  className?: string;
+}
+
+export function Pill({
+  tone = "neutral",
+  uppercase = false,
+  children,
+  className,
+}: PillProps) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-sm font-semibold ${PILL_TONES[tone]}${uppercase ? " uppercase tracking-[0.12em]" : ""}${className ? ` ${className}` : ""}`}
+    >
+      {children}
+    </span>
   );
 }
 

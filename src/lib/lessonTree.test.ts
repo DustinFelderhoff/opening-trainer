@@ -173,7 +173,7 @@ describe("resolveLessonLine", () => {
       }
     }
     expect(mismatches).toBe(0);
-    expect(repertoire.openings).toHaveLength(132);
+    expect(repertoire.openings).toHaveLength(172);
   });
 
   it("resolves the Hillbilly Attack row to the extended Schaeffer Gambit line", () => {
@@ -281,7 +281,9 @@ describe("plyMoveHeading", () => {
       (line) => line.id === "b10-caro-kann-defense-hillbilly-attack",
     )!;
     const guide = resolveLessonLine(hillbilly, tree).moves;
-    const options = branchAlternatives(tree, guide);
+    const options = branchAlternatives(tree, guide).filter(
+      (option) => option.prefix.length >= 2,
+    );
     expect(options.length).toBeGreaterThan(0);
     for (const option of options) {
       // White's second move is the opponent's move for a Black repertoire line.

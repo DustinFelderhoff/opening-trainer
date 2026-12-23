@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { repertoire } from "../data";
 import {
   CARO_KANN_LINE_IDS,
-  FOCUS_LINES_PER_UNIT,
   GAMES_FOCUS_UNAVAILABLE_REASON,
   LONDON_LINE_IDS,
 } from "../data/focusPaths";
+import { mainLines } from "./lessonContent";
 import type { CoachPack, CoachPuzzle } from "./coachPack";
 import type { DecodedPuzzlePack } from "./codec";
 import {
@@ -20,6 +20,7 @@ import {
   isNodeComplete,
   nextFocusNode,
   nextFocusNodeAfter,
+  orderLinesForFocus,
   pickCurrentFocus,
   readFocusFlowState,
   saveFocusSetProgress,
@@ -31,6 +32,32 @@ import { BAND_IDS } from "./rewards";
 import type { Repertoire } from "./types";
 
 const knownLineIds = new Set(repertoire.openings.map((opening) => opening.id));
+const LONDON_MAIN = "d02-queen-s-pawn-game-london-system-4";
+const CARO_MAIN = "b18-caro-kann-defense-classical-variation";
+const MAIN_LINES_FIXTURE = {
+  openings: [
+    {
+      id: "london-system",
+      name: "London System",
+      color: "white" as const,
+      mainLineId: LONDON_MAIN,
+      lineIds: [
+        LONDON_MAIN,
+        ...LONDON_LINE_IDS.filter((id) => id !== LONDON_MAIN),
+      ],
+    },
+    {
+      id: "caro-kann-defense",
+      name: "Caro-Kann Defense",
+      color: "black" as const,
+      mainLineId: CARO_MAIN,
+      lineIds: [
+        CARO_MAIN,
+        ...CARO_KANN_LINE_IDS.filter((id) => id !== CARO_MAIN),
+      ],
+    },
+  ],
+};
 
 function fakeCoachPuzzle(id: string, title: string, type: CoachPuzzle["type"]): CoachPuzzle {
   return { id, title, type } as CoachPuzzle;
@@ -60,25 +87,28 @@ describe("buildFocusPaths", () => {
     }
   });
 
-  it("covers the full London repertoire: 22 lines, 8 units, 52 nodes, curated prefix first", () => {
+  it("builds one unit per line plus a trailing puzzles unit for London (22 lines)", () => {
     const london = paths[0];
     expect(london.available).toBe(true);
-    expect(london.units).toHaveLength(8);
-    expect(london.units[0].title).toBe("Unit 1 · London basics");
-    expect(london.units[0].nodes).toHaveLength(7);
+    expect(london.units).toHaveLength(23);
     expect(london.units[0].nodes.map((node) => node.kind)).toEqual([
       "learn",
       "drill",
-      "learn",
-      "drill",
-      "learn",
-      "drill",
-      "puzzles",
     ]);
-    expect(london.units[7].title).toBe("Unit 8 · London basics");
-    expect(london.units[7].nodes).toHaveLength(3);
+    expect(london.units[0].title).toBe(
+      `Unit 1 · ${repertoire.openings.find((line) => line.id === LONDON_LINE_IDS[0])?.name}`,
+    );
+    expect(london.units[22].id).toBe("london:u23");
+    expect(london.units[22].title).toBe("Unit 23 · Puzzles");
+    expect(london.units[22].nodes).toHaveLength(1);
+    expect(london.units[22].nodes[0]).toMatchObject({
+      id: "london:u23:puzzles",
+      kind: "puzzles",
+      puzzleFocus: "london",
+      title: "Puzzles: London set",
+    });
     const nodes = focusPathNodes(london);
-    expect(nodes).toHaveLength(22 * 2 + 8);
+    expect(nodes).toHaveLength(22 * 2 + 1);
     expect(new Set(nodes.map((node) => node.id)).size).toBe(nodes.length);
     for (const node of nodes) {
       if (node.kind === "learn" || node.kind === "drill") {
@@ -87,10 +117,6 @@ describe("buildFocusPaths", () => {
         expect(node.title.startsWith(node.kind === "learn" ? "Learn: " : "Drill: ")).toBe(
           true,
         );
-      } else {
-        expect(node.kind).toBe("puzzles");
-        expect(node.puzzleFocus).toBe("london");
-        expect(node.title).toBe("Puzzles: London set");
       }
     }
     const learnIds = nodes
@@ -99,17 +125,16 @@ describe("buildFocusPaths", () => {
     expect(learnIds).toHaveLength(22);
     expect(learnIds.slice(0, LONDON_LINE_IDS.length)).toEqual(LONDON_LINE_IDS);
     expect(learnIds).toEqual(focusLineIds(repertoire, "london"));
-    expect(nodes.filter((node) => node.kind === "puzzles")).toHaveLength(8);
+    expect(nodes.filter((node) => node.kind === "puzzles")).toHaveLength(1);
   });
 
-  it("covers the full Caro-Kann repertoire: 110 lines, 37 units, 257 nodes", () => {
+  it("builds one unit per line plus a trailing puzzles unit for Caro-Kann (110 lines)", () => {
     const caro = paths[1];
     expect(caro.available).toBe(true);
     expect(caro.title).toBe("Caro-Kann Defense");
-    expect(caro.units).toHaveLength(37);
-    expect(caro.units[0].title).toBe("Unit 1 · Caro-Kann basics");
+    expect(caro.units).toHaveLength(111);
     const nodes = focusPathNodes(caro);
-    expect(nodes).toHaveLength(110 * 2 + 37);
+    expect(nodes).toHaveLength(110 * 2 + 1);
     const learnIds = nodes
       .filter((node) => node.kind === "learn")
       .map((node) => node.lineId);
@@ -117,45 +142,84 @@ describe("buildFocusPaths", () => {
     expect(learnIds.slice(0, CARO_KANN_LINE_IDS.length)).toEqual(CARO_KANN_LINE_IDS);
     expect(learnIds).toEqual(focusLineIds(repertoire, "caro-kann"));
     const puzzleNodes = nodes.filter((node) => node.kind === "puzzles");
-    expect(puzzleNodes).toHaveLength(37);
-    for (const node of puzzleNodes) {
-      expect(node.puzzleFocus).toBe("caro-kann");
-      expect(node.title).toBe("Puzzles: Caro-Kann set");
-    }
+    expect(puzzleNodes).toHaveLength(1);
+    expect(puzzleNodes[0].id).toBe("caro-kann:u111:puzzles");
+    expect(puzzleNodes[0].title).toBe("Puzzles: Caro-Kann set");
   });
 
-  it("covers every repertoire line exactly once across the two opening paths", () => {
+  it("puts the main line first when mainLines is supplied, with only its unit flagged", () => {
+    const withMains = buildFocusPaths({
+      repertoire,
+      band: "1000-1199",
+      mainLines: MAIN_LINES_FIXTURE,
+    });
+    const london = withMains[0];
+    expect(focusLineIds(repertoire, "london", MAIN_LINES_FIXTURE)[0]).toBe(
+      LONDON_MAIN,
+    );
+    expect(london.units[0].mainLine).toBe(true);
+    expect(london.units[0].title).toBe(
+      `Unit 1 · ${repertoire.openings.find((line) => line.id === LONDON_MAIN)?.name}`,
+    );
+    expect(london.units[0].nodes.map((node) => node.id)).toEqual([
+      `london:u1:learn:${LONDON_MAIN}`,
+      `london:u1:drill:${LONDON_MAIN}`,
+    ]);
+    expect(london.units.filter((unit) => unit.mainLine)).toHaveLength(1);
+    const caro = withMains[1];
+    expect(caro.units[0].mainLine).toBe(true);
+    expect(caro.units[0].nodes[0].id).toBe(`caro-kann:u1:learn:${CARO_MAIN}`);
+    expect(caro.units.filter((unit) => unit.mainLine)).toHaveLength(1);
+    // The bundled curriculum main-lines content resolves the same main-first order.
+    const built = buildFocusPaths({
+      repertoire,
+      band: "1000-1199",
+      mainLines,
+    });
+    expect(built[0].units[0].mainLine).toBe(true);
+    expect(built[0].units[0].nodes[0].id).toBe(`london:u1:learn:${LONDON_MAIN}`);
+    expect(built[1].units[0].mainLine).toBe(true);
+    expect(built[1].units[0].nodes[0].id).toBe(`caro-kann:u1:learn:${CARO_MAIN}`);
+  });
+
+  it("orders lines with the main line first excluding duplicates", () => {
+    expect(orderLinesForFocus(["a", "b", "c"], "c")).toEqual(["c", "a", "b"]);
+    expect(orderLinesForFocus(["a", "b", "c"], "b")).toEqual(["b", "a", "c"]);
+    expect(orderLinesForFocus(["a", "b"], "missing")).toEqual(["a", "b"]);
+    expect(orderLinesForFocus(["a", "b"], null)).toEqual(["a", "b"]);
+  });
+
+  it("covers every London and Caro-Kann repertoire line exactly once across the two paths", () => {
     const londonIds = focusLineIds(repertoire, "london");
     const caroIds = focusLineIds(repertoire, "caro-kann");
     expect(londonIds).toHaveLength(22);
     expect(caroIds).toHaveLength(110);
     const union = [...londonIds, ...caroIds];
     expect(new Set(union).size).toBe(132);
-    expect(new Set(union)).toEqual(knownLineIds);
+    for (const id of union) expect(knownLineIds.has(id)).toBe(true);
     for (const id of londonIds) expect(id.includes("london")).toBe(true);
     for (const id of caroIds) expect(id.includes("caro-kann")).toBe(true);
+    // The expanded repertoire adds 7-opening lines beyond London/Caro.
+    expect(repertoire.openings).toHaveLength(172);
   });
 
-  it("keeps the existing curated node ids for units 1-4 stable", () => {
+  it("keeps stable one-line node ids for the curated lines", () => {
     const london = paths[0];
     const caro = paths[1];
     const londonIds = new Set(focusPathNodes(london).map((node) => node.id));
     const caroIds = new Set(focusPathNodes(caro).map((node) => node.id));
-    for (let unit = 1; unit <= 4; unit += 1) {
-      expect(londonIds.has(`london:u${unit}:puzzles`)).toBe(true);
-      expect(caroIds.has(`caro-kann:u${unit}:puzzles`)).toBe(true);
-    }
     for (const [index, lineId] of LONDON_LINE_IDS.entries()) {
-      const unit = Math.floor(index / FOCUS_LINES_PER_UNIT) + 1;
+      const unit = index + 1;
       expect(londonIds.has(`london:u${unit}:learn:${lineId}`)).toBe(true);
       expect(londonIds.has(`london:u${unit}:drill:${lineId}`)).toBe(true);
     }
     for (const [index, lineId] of CARO_KANN_LINE_IDS.entries()) {
-      const unit = Math.floor(index / FOCUS_LINES_PER_UNIT) + 1;
+      const unit = index + 1;
       expect(caroIds.has(`caro-kann:u${unit}:learn:${lineId}`)).toBe(true);
       expect(caroIds.has(`caro-kann:u${unit}:drill:${lineId}`)).toBe(true);
     }
-    expect(caroIds.has(`caro-kann:u4:puzzles`)).toBe(true);
+    expect(londonIds.has("london:u23:puzzles")).toBe(true);
+    expect(caroIds.has("caro-kann:u111:puzzles")).toBe(true);
   });
 
   it("builds one continuous Tactics unit available in every band", () => {
@@ -231,9 +295,9 @@ describe("buildFocusPaths", () => {
     };
     const london = buildFocusPaths({ repertoire: partial, band: "1000-1199" })[0];
     expect(london.available).toBe(true);
-    expect(london.units).toHaveLength(2);
-    expect(focusPathNodes(london)).toHaveLength(7 + 3);
-    expect(london.units[1].title).toBe("Unit 2 · London basics");
+    expect(london.units).toHaveLength(5);
+    expect(focusPathNodes(london)).toHaveLength(4 * 2 + 1);
+    expect(london.units[4].title).toBe("Unit 5 · Puzzles");
 
     const none: Repertoire = { ...repertoire, openings: [] };
     const missing = buildFocusPaths({ repertoire: none, band: "1000-1199" });
@@ -265,7 +329,7 @@ describe("focus flow progress", () => {
 
   it("advances nextFocusNode in order and reports progress", () => {
     const nodes = focusPathNodes(london);
-    const total = 52;
+    const total = 45;
     let state = emptyFocusFlowState();
     expect(nextFocusNode(london, state)?.id).toBe(nodes[0].id);
     expect(focusPathProgress(london, state)).toEqual({ done: 0, total });
@@ -289,7 +353,7 @@ describe("focus flow progress", () => {
       "london",
       "london:removed-node",
     );
-    expect(focusPathProgress(london, state)).toEqual({ done: 0, total: 52 });
+    expect(focusPathProgress(london, state)).toEqual({ done: 0, total: 45 });
   });
 
   it("finds the next incomplete node after a node, wrapping, or null when done", () => {
@@ -387,8 +451,8 @@ describe("focus flow progress", () => {
     expect(focusPathProgress(tactics, state)).toEqual({ done: 1, total: 1 });
     expect(isNodeComplete(state, "tactics", "tactics:u1:puzzles")).toBe(true);
     expect(nextFocusNode(tactics, state)).toBeNull();
-    // Existing London node ids (units 1-4) still exist in the expanded path.
-    expect(focusPathProgress(london, state)).toEqual({ done: 3, total: 52 });
+    // Old London ids are tolerated; only the still-existing learn node counts.
+    expect(focusPathProgress(london, state)).toEqual({ done: 1, total: 45 });
   });
 });
 
@@ -511,10 +575,10 @@ describe("focusSubtitle", () => {
 
   it("uses honest puzzle set sizes for each focus and band", () => {
     expect(focusSubtitle(paths[0], "800-999", corePack)).toBe(
-      "White repertoire · lessons, drills and 1-2-puzzle sets",
+      "White repertoire · lessons, drills and 5-puzzle sets",
     );
     expect(focusSubtitle(paths[1], "800-999", corePack)).toBe(
-      "Black repertoire · lessons, drills and 1-5-puzzle sets",
+      "Black repertoire · lessons, drills and 5-puzzle sets",
     );
     expect(focusSubtitle(paths[2], "800-999", corePack)).toBe(
       "5-puzzle sets at your planned band",
@@ -523,10 +587,10 @@ describe("focusSubtitle", () => {
       "5-puzzle sets at your planned band",
     );
     expect(focusSubtitle(paths[0], "1600-1800", corePack)).toBe(
-      "White repertoire · lessons, drills and 1-2-puzzle sets",
+      "White repertoire · lessons, drills and 5-puzzle sets",
     );
     expect(focusSubtitle(paths[1], "1600-1800", corePack)).toBe(
-      "Black repertoire · lessons, drills and 1-5-puzzle sets",
+      "Black repertoire · lessons, drills and 5-puzzle sets",
     );
   });
 
@@ -536,7 +600,7 @@ describe("focusSubtitle", () => {
       manifest: [entry("london", "800-999", 8)],
     } as unknown as DecodedPuzzlePack;
     expect(focusSubtitle(paths[0], "800-999", packed)).toBe(
-      "White repertoire · lessons, drills and 1-puzzle sets",
+      "White repertoire · lessons, drills and 5-puzzle sets",
     );
     expect(focusSubtitle(paths[0], "800-999", null)).toBe(
       "White repertoire · lessons, drills and puzzle sets",

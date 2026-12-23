@@ -5,6 +5,8 @@ export interface OpeningLine {
   name: string;
   eco: string;
   color: Color;
+  /** Opening family label (additive; e.g. "London System"). */
+  group?: string;
   /** Complete SAN move list from the standard start position, White first. */
   moves: string[];
 }

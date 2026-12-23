@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   applyRestDayIfNeeded,
+  buildReviewQueue,
   buildTodayQueue,
   commitGrade,
   dueLineIds,
   effectiveNewLineLimit,
   emptyProgress,
   introducedTodayCount,
+  learningOrder,
   lineStatus,
   markLineLearned,
   NEW_LINES_CHOICES,
   NEW_LINES_PER_DAY,
+  nextLearningLineId,
   nextNewLinesBoost,
   plural,
   progressImportSummary,
@@ -391,6 +394,95 @@ describe("progress status and daily plan", () => {
       },
     };
     expect(lineStatus(progress, "l1")).toBe("mastered");
+  });
+});
+
+describe("learning and review queues", () => {
+  const MAIN = {
+    openings: [
+      {
+        id: "beta",
+        name: "Beta",
+        color: "white" as const,
+        mainLineId: "l4",
+        lineIds: ["l6", "l4", "unknown", "l2"],
+      },
+      {
+        id: "alpha",
+        name: "Alpha",
+        color: "black" as const,
+        mainLineId: "l3",
+        lineIds: ["l1", "l3"],
+      },
+    ],
+  };
+
+  it("buildReviewQueue returns due lines only, never fresh lines", () => {
+    const progress = emptyProgress();
+    progress.cards.l2 = { ...newCard("l2", TODAY), due: TODAY };
+    progress.cards.l4 = { ...newCard("l4", TODAY), due: "2026-12-17" };
+    progress.cards.l3 = { ...newCard("l3", TODAY), due: TOMORROW };
+    expect(buildReviewQueue(REPERTOIRE, progress, TODAY)).toEqual(["l4", "l2"]);
+    expect(buildReviewQueue(REPERTOIRE, progress, TODAY)).toEqual(
+      dueLineIds(REPERTOIRE, progress, TODAY),
+    );
+    expect(buildReviewQueue(REPERTOIRE, progress, TODAY)).not.toContain("l1");
+    expect(buildTodayQueue(REPERTOIRE, progress, TODAY)).toEqual([
+      "l4",
+      "l2",
+      "l1",
+      "l5",
+      "l6",
+      "l7",
+    ]);
+  });
+
+  it("learningOrder puts mainLines families first (main line first) then the rest", () => {
+    expect(learningOrder(REPERTOIRE, MAIN)).toEqual([
+      "l4",
+      "l6",
+      "l2",
+      "l3",
+      "l1",
+      "l5",
+      "l7",
+    ]);
+    expect(learningOrder(REPERTOIRE, null)).toEqual([
+      "l1",
+      "l2",
+      "l3",
+      "l4",
+      "l5",
+      "l6",
+      "l7",
+    ]);
+    expect(learningOrder(REPERTOIRE, { openings: [] })).toEqual([
+      "l1",
+      "l2",
+      "l3",
+      "l4",
+      "l5",
+      "l6",
+      "l7",
+    ]);
+  });
+
+  it("nextLearningLineId follows learning order with no daily cap", () => {
+    const fresh = emptyProgress();
+    expect(nextLearningLineId(REPERTOIRE, fresh, MAIN)).toBe("l4");
+    const progress = emptyProgress();
+    for (const id of ["l4", "l6", "l2", "l3", "l1", "l5", "l7"]) {
+      progress.cards[id] = newCard(id, TODAY);
+    }
+    expect(nextLearningLineId(REPERTOIRE, progress, MAIN)).toBeNull();
+    // More than a daily goal's worth introduced does not block the next line.
+    const partial = emptyProgress();
+    for (const id of ["l1", "l2", "l3", "l4", "l5", "l6"]) {
+      partial.cards[id] = newCard(id, TODAY);
+      partial.introduced[id] = TODAY;
+    }
+    expect(remainingNewAllowance(partial, TODAY)).toBe(0);
+    expect(nextLearningLineId(REPERTOIRE, partial, MAIN)).toBe("l7");
   });
 });
 

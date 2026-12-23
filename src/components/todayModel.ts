@@ -18,11 +18,13 @@ export interface PendingScroll {
 export interface OpeningsUiState {
   query: string;
   selectedColor: "white" | "black";
+  expandedFamilies: Record<string, boolean>;
 }
 
 export const initialOpeningsUi: OpeningsUiState = {
   query: "",
   selectedColor: "white",
+  expandedFamilies: {},
 };
 
 export interface PuzzlesUiState {
@@ -85,7 +87,13 @@ export function drillLabels(input: DrillLabelInput): DrillLabels {
   };
 }
 
-export type DrillResultRole = "done" | "retry" | "exit" | "continue" | "finish";
+export type DrillResultRole =
+  | "done"
+  | "retry"
+  | "exit"
+  | "continue"
+  | "finish"
+  | "walkthrough";
 
 export interface DrillResultAction {
   label: string;
@@ -106,9 +114,10 @@ export interface DrillResultInput {
 }
 
 /**
- * Result-row actions after a drill line: review sessions keep Next/Finish +
- * End session, solo drills keep Done + Drill again, Focus drills put Drill
- * again first on a slip and Back to path first when the last node passes.
+ * Result-row actions after a drill line. A miss (passed=false) never offers
+ * Next line/Finish review: it offers Drill this line again + Walk through again.
+ * A clean session continues/finishes, a clean Focus drill continues or exits,
+ * and a clean solo drill keeps Done + Drill again.
  */
 export function drillResultLabels({
   session,
@@ -117,31 +126,40 @@ export function drillResultLabels({
   doneLabel,
   exitLabel,
 }: DrillResultInput): DrillResultLabels {
-  let primary: DrillResultAction;
-  let secondary: DrillResultAction | undefined;
-  if (session) {
-    primary = hasNext
-      ? { label: "Next line", role: "continue" }
-      : { label: "Finish review", role: "finish" };
-    secondary = { label: exitLabel ?? "End session", role: "exit" };
-  } else if (exitLabel === undefined) {
-    primary = { label: doneLabel ?? "Done", role: "done" };
-    secondary = { label: "Drill again", role: "retry" };
-  } else if (!passed) {
-    primary = { label: "Drill again", role: "retry" };
-    secondary = { label: exitLabel, role: "exit" };
-  } else if (hasNext) {
-    primary = {
-      label: doneLabel ?? "Continue to next step",
-      role: "continue",
-    };
-    secondary = { label: exitLabel, role: "exit" };
-  } else {
-    primary = { label: exitLabel, role: "exit" };
+  const pair = (
+    primary: DrillResultAction,
+    secondary?: DrillResultAction,
+  ): DrillResultLabels =>
+    secondary && secondary.label !== primary.label
+      ? { primary, secondary }
+      : { primary };
+  if (!passed) {
+    return pair(
+      { label: "Drill this line again", role: "retry" },
+      { label: "Walk through again", role: "walkthrough" },
+    );
   }
-  return secondary && secondary.label !== primary.label
-    ? { primary, secondary }
-    : { primary };
+  if (session) {
+    return pair(
+      hasNext
+        ? { label: "Next line", role: "continue" }
+        : { label: "Finish review", role: "finish" },
+      { label: exitLabel ?? "End session", role: "exit" },
+    );
+  }
+  if (exitLabel === undefined) {
+    return pair(
+      { label: doneLabel ?? "Done", role: "done" },
+      { label: "Drill again", role: "retry" },
+    );
+  }
+  if (hasNext) {
+    return pair(
+      { label: doneLabel ?? "Continue to next step", role: "continue" },
+      { label: exitLabel, role: "exit" },
+    );
+  }
+  return { primary: { label: exitLabel, role: "exit" } };
 }
 
 export type OpeningCardActionName = "onNext" | "onExit" | "onShowLine";

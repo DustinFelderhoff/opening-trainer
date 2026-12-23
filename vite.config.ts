@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
@@ -39,51 +40,102 @@ function walkFiles(dir: string): string[] {
   return out;
 }
 
+/** Strips engine evidence from main-lines at build time; runtime normalizes the rest. */
+function compactLessonMainLines(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null) return raw;
+  const record = raw as Record<string, unknown>;
+  if (Array.isArray(record.openings)) return record;
+  if (!Array.isArray(record.lines)) return raw;
+  const openings: Array<Record<string, unknown>> = [];
+  const seen = new Set<string>();
+  for (const item of record.lines) {
+    if (typeof item !== "object" || item === null) continue;
+    const line = item as Record<string, unknown>;
+    const opening = line.opening;
+    const lineId = line.lineId;
+    const color = line.color === "black" ? "black" : line.color === "white" ? "white" : null;
+    if (typeof opening !== "string" || typeof lineId !== "string" || !color) continue;
+    const id = opening.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    openings.push({ id, name: opening, color, mainLineId: lineId });
+  }
+  return { schema: record.schema ?? 1, openings };
+}
+
+function lessonMainLinesPlugin(): Plugin {
+  return {
+    name: "opening-trainer-lesson-main-lines",
+    enforce: "pre",
+    load(id) {
+      const clean = id.split("?")[0].replace(/\\/g, "/");
+      if (!clean.endsWith("/content/lessons/main-lines.json")) return null;
+      const raw = JSON.parse(readFileSync(clean, "utf8")) as unknown;
+      return JSON.stringify(compactLessonMainLines(raw));
+    },
+  };
+}
+
 /**
- * Serves/submits the generated puzzle packs and checkpoints as static content:
- * core.lpk is precached, chunks stay lazy under content/packs/puzzles/.
+ * Serves/submits the generated puzzle packs, checkpoints and lesson explanations
+ * as static content: core.lpk is precached, chunks and explanations stay lazy.
  */
 function contentAssetsPlugin(): Plugin {
+  const contentMiddleware = (
+    req: IncomingMessage,
+    res: ServerResponse,
+    next: (err?: unknown) => void,
+  ) => {
+    const rawUrl = req.url ?? "";
+    const pathname = rawUrl.split("?")[0];
+    if (pathname === "/assets/engine/engine.js") {
+      const sourceDir = findEngineSourceDir();
+      const file = sourceDir ? join(sourceDir, ENGINE_JS_FILE) : "";
+      if (!sourceDir || !existsSync(file)) return next();
+      res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+      res.end(readFileSync(file));
+      return;
+    }
+    if (pathname === "/assets/engine/engine.bin") {
+      const sourceDir = findEngineSourceDir();
+      const file = sourceDir ? join(sourceDir, ENGINE_WASM_FILE) : "";
+      if (!sourceDir || !existsSync(file)) return next();
+      res.setHeader("Content-Type", "application/octet-stream");
+      res.end(readFileSync(file));
+      return;
+    }
+    if (!pathname.startsWith("/content/")) return next();
+    const file = resolve(
+      CONTENT_ROOT,
+      decodeURIComponent(pathname.slice("/content/".length)),
+    );
+    if (!file.startsWith(CONTENT_ROOT)) return next();
+    const rel = relative(CONTENT_ROOT, file).replace(/\\/g, "/");
+    const allowed =
+      rel === "plans/checkpoints.json" ||
+      rel === "lessons/explanations.json" ||
+      rel === "lessons/explanations" ||
+      (rel.startsWith("packs/puzzles/") && rel.endsWith(".lpk"));
+    if (!allowed || !existsSync(file) || !statSync(file).isFile()) return next();
+    res.setHeader(
+      "Content-Type",
+      file.endsWith(".json") ? "application/json; charset=utf-8" : "application/octet-stream",
+    );
+    res.setHeader(
+      "Cache-Control",
+      rel.startsWith("lessons/")
+        ? "no-cache"
+        : "public, max-age=31536000, immutable",
+    );
+    res.end(readFileSync(file));
+  };
   return {
     name: "opening-trainer-content-assets",
     configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        const rawUrl = req.url ?? "";
-        const pathname = rawUrl.split("?")[0];
-        if (pathname === "/assets/engine/engine.js") {
-          const sourceDir = findEngineSourceDir();
-          const file = sourceDir ? join(sourceDir, ENGINE_JS_FILE) : "";
-          if (!sourceDir || !existsSync(file)) return next();
-          res.setHeader("Content-Type", "text/javascript; charset=utf-8");
-          res.end(readFileSync(file));
-          return;
-        }
-        if (pathname === "/assets/engine/engine.bin") {
-          const sourceDir = findEngineSourceDir();
-          const file = sourceDir ? join(sourceDir, ENGINE_WASM_FILE) : "";
-          if (!sourceDir || !existsSync(file)) return next();
-          res.setHeader("Content-Type", "application/octet-stream");
-          res.end(readFileSync(file));
-          return;
-        }
-        if (!pathname.startsWith("/content/")) return next();
-        const file = resolve(
-          CONTENT_ROOT,
-          decodeURIComponent(pathname.slice("/content/".length)),
-        );
-        if (!file.startsWith(CONTENT_ROOT)) return next();
-        const rel = relative(CONTENT_ROOT, file).replace(/\\/g, "/");
-        const allowed =
-          rel === "plans/checkpoints.json" ||
-          rel.startsWith("packs/puzzles/") && rel.endsWith(".lpk");
-        if (!allowed || !existsSync(file) || !statSync(file).isFile()) return next();
-        res.setHeader(
-          "Content-Type",
-          file.endsWith(".json") ? "application/json; charset=utf-8" : "application/octet-stream",
-        );
-        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-        res.end(readFileSync(file));
-      });
+      server.middlewares.use(contentMiddleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(contentMiddleware);
     },
     generateBundle() {
       for (const file of walkFiles(join(CONTENT_ROOT, "packs", "puzzles"))) {
@@ -101,6 +153,18 @@ function contentAssetsPlugin(): Plugin {
           type: "asset",
           fileName: "content/plans/checkpoints.json",
           source: readFileSync(checkpoints),
+        });
+      }
+      // Lesson explanations are a runtime-cached static asset (never precached).
+      // Extensionless on purpose so the Workbox precache glob and the size estimate
+      // do not treat it as part of the offline shell; dev/preview serves the
+      // canonical .json URL from content/lessons/explanations.json.
+      const explanations = join(CONTENT_ROOT, "lessons", "explanations.json");
+      if (existsSync(explanations)) {
+        this.emitFile({
+          type: "asset",
+          fileName: "content/lessons/explanations",
+          source: readFileSync(explanations),
         });
       }
       // Stockfish lite-single is emitted as lazy runtime assets (never precached):
@@ -134,6 +198,7 @@ function contentAssetsPlugin(): Plugin {
 export default defineConfig({
   base: "./",
   plugins: [
+    lessonMainLinesPlugin(),
     react(),
     tailwindcss(),
     contentAssetsPlugin(),
@@ -194,6 +259,15 @@ export default defineConfig({
               cacheName: "opening-trainer-packs-v1",
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 50 },
+            },
+          },
+          {
+            urlPattern: /\/content\/lessons\/explanations(?:\.json)?$/,
+            handler: "StaleWhileRevalidate",
+            options: {
+              cacheName: "opening-trainer-lessons-v1",
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 2 },
             },
           },
         ],

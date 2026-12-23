@@ -1,12 +1,12 @@
 import {
   CARO_KANN_LINE_IDS,
-  FOCUS_LINES_PER_UNIT,
   FOCUS_PUZZLES_PER_SET,
   GAMES_FOCUS_UNAVAILABLE_REASON,
   LONDON_LINE_IDS,
 } from "../data/focusPaths";
 import type { DecodedPuzzlePack } from "./codec";
 import type { CoachPack } from "./coachPack";
+import type { MainLinesContent } from "./lessonContent";
 import type { BandId, OpeningLine, Repertoire } from "./types";
 
 export type FocusId = "london" | "caro-kann" | "tactics" | "games";
@@ -26,6 +26,7 @@ export interface FocusNode {
 export interface FocusUnit {
   id: string;
   title: string;
+  mainLine?: boolean;
   nodes: FocusNode[];
 }
 
@@ -49,16 +50,45 @@ export interface BuildFocusPathsInput {
   repertoire: Repertoire;
   band: BandId;
   coachPack?: CoachPack | null;
+  mainLines?: MainLinesContent | null;
+}
+
+function focusMainLineId(
+  mainLines: MainLinesContent | null | undefined,
+  focusId: string,
+  lineIds: readonly string[],
+): string | null {
+  if (!mainLines || mainLines.openings.length === 0) return null;
+  const family =
+    mainLines.openings.find((opening) =>
+      opening.lineIds.some((lineId) => lineIds.includes(lineId)),
+    ) ??
+    mainLines.openings.find(
+      (opening) =>
+        opening.id === focusId || opening.id.startsWith(`${focusId}-`),
+    );
+  return family?.mainLineId ?? null;
+}
+
+/** Main line first, then the remaining lines in their existing order. */
+export function orderLinesForFocus(
+  lineIds: readonly string[],
+  mainLineId: string | null | undefined,
+): string[] {
+  if (!mainLineId || !lineIds.includes(mainLineId)) return [...lineIds];
+  return [mainLineId, ...lineIds.filter((lineId) => lineId !== mainLineId)];
 }
 
 /**
  * Line ids for an opening focus: the curated prefix ids that exist in the
  * repertoire (in stored order), then every remaining repertoire line whose id
- * belongs to that opening, so the path covers the full repertoire.
+ * belongs to that opening, so the path covers the full repertoire. When
+ * mainLines is supplied, the opening's main line is moved first.
  */
 export function focusLineIds(
   repertoire: Repertoire,
   focusId: "london" | "caro-kann",
+  mainLines?: MainLinesContent | null,
 ): string[] {
   const curated = focusId === "london" ? LONDON_LINE_IDS : CARO_KANN_LINE_IDS;
   const known = new Set(repertoire.openings.map((line) => line.id));
@@ -76,7 +106,10 @@ export function focusLineIds(
       lineIds.push(line.id);
     }
   }
-  return lineIds;
+  return orderLinesForFocus(
+    lineIds,
+    focusMainLineId(mainLines, focusId, lineIds),
+  );
 }
 
 function buildOpeningPath(
@@ -85,45 +118,17 @@ function buildOpeningPath(
   subtitle: string,
   openingLabel: string,
   repertoire: Repertoire,
+  mainLines?: MainLinesContent | null,
 ): FocusPath {
   const byId = new Map<string, OpeningLine>(
     repertoire.openings.map((line) => [line.id, line] as const),
   );
-  const lines = focusLineIds(repertoire, id)
+  const orderedIds = focusLineIds(repertoire, id, mainLines);
+  const mainLineId = focusMainLineId(mainLines, id, orderedIds);
+  const lines = orderedIds
     .map((lineId) => byId.get(lineId))
     .filter((line): line is OpeningLine => line !== undefined);
-  const units: FocusUnit[] = [];
-  for (let start = 0; start < lines.length; start += FOCUS_LINES_PER_UNIT) {
-    const unitIndex = units.length + 1;
-    const chunk = lines.slice(start, start + FOCUS_LINES_PER_UNIT);
-    const nodes: FocusNode[] = [];
-    for (const line of chunk) {
-      nodes.push({
-        id: `${id}:u${unitIndex}:learn:${line.id}`,
-        kind: "learn",
-        title: `Learn: ${line.name}`,
-        lineId: line.id,
-      });
-      nodes.push({
-        id: `${id}:u${unitIndex}:drill:${line.id}`,
-        kind: "drill",
-        title: `Drill: ${line.name}`,
-        lineId: line.id,
-      });
-    }
-    nodes.push({
-      id: `${id}:u${unitIndex}:puzzles`,
-      kind: "puzzles",
-      title: `Puzzles: ${openingLabel} set`,
-      puzzleFocus: id,
-    });
-    units.push({
-      id: `${id}:u${unitIndex}`,
-      title: `Unit ${unitIndex} · ${openingLabel} basics`,
-      nodes,
-    });
-  }
-  if (units.length === 0) {
+  if (lines.length === 0) {
     return {
       id,
       title,
@@ -133,6 +138,41 @@ function buildOpeningPath(
       unavailableReason: `No ${openingLabel} lines were found in the repertoire.`,
     };
   }
+  const units: FocusUnit[] = lines.map((line, index) => {
+    const unitIndex = index + 1;
+    return {
+      id: `${id}:u${unitIndex}`,
+      title: `Unit ${unitIndex} · ${line.name}`,
+      mainLine: line.id === mainLineId,
+      nodes: [
+        {
+          id: `${id}:u${unitIndex}:learn:${line.id}`,
+          kind: "learn",
+          title: `Learn: ${line.name}`,
+          lineId: line.id,
+        },
+        {
+          id: `${id}:u${unitIndex}:drill:${line.id}`,
+          kind: "drill",
+          title: `Drill: ${line.name}`,
+          lineId: line.id,
+        },
+      ],
+    };
+  });
+  const puzzleUnitIndex = lines.length + 1;
+  units.push({
+    id: `${id}:u${puzzleUnitIndex}`,
+    title: `Unit ${puzzleUnitIndex} · Puzzles`,
+    nodes: [
+      {
+        id: `${id}:u${puzzleUnitIndex}:puzzles`,
+        kind: "puzzles",
+        title: `Puzzles: ${openingLabel} set`,
+        puzzleFocus: id,
+      },
+    ],
+  });
   return { id, title, subtitle, units, available: true };
 }
 
@@ -214,6 +254,7 @@ function buildGamesPath(coachPack: CoachPack | null | undefined): FocusPath {
 export function buildFocusPaths({
   repertoire,
   coachPack = null,
+  mainLines = null,
 }: BuildFocusPathsInput): FocusPath[] {
   return [
     buildOpeningPath(
@@ -222,6 +263,7 @@ export function buildFocusPaths({
       "White repertoire · lessons, drills and puzzles",
       "London",
       repertoire,
+      mainLines,
     ),
     buildOpeningPath(
       "caro-kann",
@@ -229,6 +271,7 @@ export function buildFocusPaths({
       "Black repertoire · lessons, drills and puzzles",
       "Caro-Kann",
       repertoire,
+      mainLines,
     ),
     buildTacticsPath(),
     buildGamesPath(coachPack),
@@ -366,10 +409,7 @@ export function focusSubtitle(
   band: BandId,
   corePack: DecodedPuzzlePack | null | undefined,
 ): string {
-  const label = focusSetLabel(
-    focusPoolCount(corePack, band, path.id),
-    path.units.length,
-  );
+  const label = focusSetLabel(focusPoolCount(corePack, band, path.id), 1);
   if (path.id === "tactics") {
     return label === "puzzle sets"
       ? "Puzzle sets at your planned band"

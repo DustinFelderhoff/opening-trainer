@@ -6,6 +6,7 @@ interface RawOpening {
   name: string;
   eco: string;
   color: string;
+  group?: string;
   moves: string[];
 }
 
@@ -28,6 +29,7 @@ export const repertoire: Repertoire = {
       name: opening.name,
       eco: opening.eco,
       color: opening.color === "black" ? "black" : "white",
+      ...(typeof opening.group === "string" ? { group: opening.group } : {}),
       moves: opening.moves,
     };
   }),

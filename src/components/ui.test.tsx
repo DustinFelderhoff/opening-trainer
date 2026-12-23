@@ -6,8 +6,10 @@ import {
   Alert,
   BackButton,
   Button,
+  Disclosure,
   Eyebrow,
   IconButton,
+  Pill,
   PlayerHeader,
   ProgressBar,
   ScreenHeader,
@@ -15,6 +17,64 @@ import {
 } from "./ui";
 
 const html = (node: ReactNode) => renderToStaticMarkup(node);
+
+describe("Disclosure", () => {
+  it("owns aria-expanded/aria-controls and always mounts the hidden panel", () => {
+    const closed = html(
+      <Disclosure id="panel-x" open={false} onToggle={() => {}} trigger="London">
+        <p>Variants</p>
+      </Disclosure>,
+    );
+    expect(closed).toContain('type="button"');
+    expect(closed).toContain('aria-expanded="false"');
+    expect(closed).toContain('aria-controls="panel-x"');
+    expect(closed).toContain('id="panel-x"');
+    expect(closed).toContain("hidden");
+    expect(closed).toContain("Variants");
+    expect(closed).toContain("-rotate-90");
+    expect(closed).toContain("min-h-11");
+    const open = html(
+      <Disclosure id="panel-y" open onToggle={() => {}} trigger="London">
+        <p>Variants</p>
+      </Disclosure>,
+    );
+    expect(open).toContain('aria-expanded="true"');
+    expect(open).toContain("rotate-180");
+    expect(open).not.toContain('aria-expanded="false"');
+    expect(open).not.toMatch(/id="panel-y"[^>]*hidden/);
+  });
+
+  it("defaults a generated panel id and supports the button variant", () => {
+    const out = html(
+      <Disclosure open={false} onToggle={() => {}} trigger="Toggle" variant="button">
+        Body
+      </Disclosure>,
+    );
+    expect(out).toMatch(/aria-controls="[^"]+"/);
+    expect(out).toContain("rounded-panel");
+    expect(out).toContain("border-paper-deep");
+  });
+});
+
+describe("Pill", () => {
+  it("renders 14px text with each tone and optional uppercase", () => {
+    for (const tone of ["neutral", "success", "accent", "danger"] as const) {
+      const out = html(<Pill tone={tone}>Tag</Pill>);
+      expect(out).toContain("rounded-full");
+      expect(out).toContain("text-sm");
+      expect(out).not.toContain("text-xs");
+      expect(out).toContain("Tag");
+    }
+    expect(html(<Pill tone="neutral">N</Pill>)).toContain("bg-sand");
+    expect(html(<Pill tone="success">S</Pill>)).toContain("bg-sage");
+    expect(html(<Pill tone="accent">A</Pill>)).toContain("bg-amber");
+    expect(html(<Pill tone="danger">D</Pill>)).toContain("bg-brick-soft");
+    const upper = html(<Pill tone="accent" uppercase>Main line</Pill>);
+    expect(upper).toContain("uppercase");
+    expect(upper).toContain("tracking-[0.12em]");
+    expect(upper).toContain("Main line");
+  });
+});
 
 describe("Button", () => {
   it("defaults to type=button and secondary/md classes", () => {

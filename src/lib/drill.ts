@@ -260,3 +260,50 @@ export function playUserMove(state: DrillState, input: UserMove): MoveResult {
     passed: advanced.complete && advanced.mistakes === 0,
   };
 }
+
+/**
+ * Retry of a missed move: like playUserMove, but a legal wrong move does not
+ * increment `mistakes` (the miss was already counted before the replay).
+ */
+export function retryMissedMove(state: DrillState, input: UserMove): MoveResult {
+  if (!isUserTurn(state)) {
+    return {
+      state,
+      correct: false,
+      illegal: false,
+      expectedSan: null,
+      userMove: null,
+      opponentMove: null,
+      lineComplete: state.complete,
+      passed: false,
+    };
+  }
+  const expected = state.moves[state.cursor];
+  const chess = replay(state.moves, state.cursor);
+  const attemptedSan = convertToSan(chess, input);
+  if (attemptedSan === null) {
+    return {
+      state,
+      correct: false,
+      illegal: true,
+      expectedSan: expected,
+      userMove: null,
+      opponentMove: null,
+      lineComplete: false,
+      passed: false,
+    };
+  }
+  if (attemptedSan !== expected) {
+    return {
+      state,
+      correct: false,
+      illegal: false,
+      expectedSan: expected,
+      userMove: attemptedSan,
+      opponentMove: null,
+      lineComplete: false,
+      passed: false,
+    };
+  }
+  return playUserMove(state, input);
+}

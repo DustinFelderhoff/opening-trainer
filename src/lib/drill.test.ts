@@ -7,6 +7,7 @@ import {
   isOwnPieceAt,
   isUserTurn,
   playUserMove,
+  retryMissedMove,
   userMoveProgress,
 } from "./drill";
 import type { OpeningLine } from "./types";
@@ -183,6 +184,54 @@ describe("drill validation for White", () => {
     expect(last.lineComplete).toBe(true);
     expect(last.passed).toBe(false);
     expect(last.state.mistakes).toBe(1);
+  });
+});
+
+describe("retryMissedMove", () => {
+  it("does not add another mistake for a legal wrong retry", () => {
+    const state = createDrill(LONDON);
+    const first = playUserMove(state, { from: "e2", to: "e4" });
+    expect(first.state.mistakes).toBe(1);
+    const retry = retryMissedMove(first.state, { from: "c2", to: "c4" });
+    expect(retry.correct).toBe(false);
+    expect(retry.illegal).toBe(false);
+    expect(retry.expectedSan).toBe("d4");
+    expect(retry.userMove).toBe("c4");
+    expect(retry.state.mistakes).toBe(1);
+    expect(retry.state.cursor).toBe(first.state.cursor);
+    expect(retry.state).toBe(first.state);
+  });
+
+  it("ignores illegal retry attempts without changing state", () => {
+    const state = createDrill(LONDON);
+    const retry = retryMissedMove(state, { from: "d2", to: "d5" });
+    expect(retry.correct).toBe(false);
+    expect(retry.illegal).toBe(true);
+    expect(retry.state).toBe(state);
+    expect(retry.state.mistakes).toBe(0);
+  });
+
+  it("advances on the correct missed move and keeps prior mistakes for passed", () => {
+    const state = createDrill(LONDON);
+    const missed = playUserMove(state, { from: "e2", to: "e4" });
+    const retry = retryMissedMove(missed.state, { from: "d2", to: "d4" });
+    expect(retry.correct).toBe(true);
+    expect(retry.opponentMove).toBe("d5");
+    expect(retry.state.cursor).toBe(2);
+    expect(retry.state.mistakes).toBe(1);
+    expect(retry.lineComplete).toBe(false);
+    expect(retry.passed).toBe(false);
+  });
+
+  it("reports passed only on a clean completed line", () => {
+    // A clean state (no KO) retried on the expected move completes cleanly.
+    const cleanState = createDrill(CARO_KANN);
+    const retry = retryMissedMove(cleanState, "c6");
+    expect(retry.correct).toBe(true);
+    expect(retry.state.mistakes).toBe(0);
+    const next = retryMissedMove(retry.state, "d5");
+    expect(next.lineComplete).toBe(true);
+    expect(next.passed).toBe(true);
   });
 });
 

@@ -3,6 +3,7 @@ import {
   drillLabels,
   drillResultLabels,
   focusFlowLabel,
+  initialOpeningsUi,
   formatSessionSummary,
   fromGamesSummary,
   gamesSummaryLine,
@@ -14,6 +15,16 @@ import {
   tabForView,
   upNextStatusLine,
 } from "./todayModel";
+
+describe("openings UI state", () => {
+  it("starts with no opening families expanded, query empty and White selected", () => {
+    expect(initialOpeningsUi).toEqual({
+      query: "",
+      selectedColor: "white",
+      expandedFamilies: {},
+    });
+  });
+});
 
 describe("focusFlowLabel", () => {
   it("switches label once the focus flow has started", () => {
@@ -323,24 +334,26 @@ describe("session and set summaries", () => {
 });
 
 describe("drillResultLabels", () => {
-  it("keeps review-session labels unchanged for pass and slip", () => {
-    for (const passed of [true, false]) {
-      expect(
-        drillResultLabels({ session: true, passed, hasNext: true }),
-      ).toEqual({
-        primary: { label: "Next line", role: "continue" },
-        secondary: { label: "End session", role: "exit" },
+  it("keeps review-session clean labels and uses the miss pair on a miss", () => {
+    expect(drillResultLabels({ session: true, passed: true, hasNext: true })).toEqual({
+      primary: { label: "Next line", role: "continue" },
+      secondary: { label: "End session", role: "exit" },
+    });
+    expect(drillResultLabels({ session: true, passed: true, hasNext: false })).toEqual({
+      primary: { label: "Finish review", role: "finish" },
+      secondary: { label: "End session", role: "exit" },
+    });
+    for (const hasNext of [true, false]) {
+      const result = drillResultLabels({ session: true, passed: false, hasNext });
+      expect(result).toEqual({
+        primary: { label: "Drill this line again", role: "retry" },
+        secondary: { label: "Walk through again", role: "walkthrough" },
       });
-      expect(
-        drillResultLabels({ session: true, passed, hasNext: false }),
-      ).toEqual({
-        primary: { label: "Finish review", role: "finish" },
-        secondary: { label: "End session", role: "exit" },
-      });
+      expect(result.primary.label).not.toBe("Next line");
     }
   });
 
-  it("keeps solo Opening drill labels unchanged", () => {
+  it("keeps clean solo Opening labels and uses the miss pair on a miss", () => {
     expect(
       drillResultLabels({
         session: false,
@@ -359,26 +372,23 @@ describe("drillResultLabels", () => {
         doneLabel: "Done",
       }),
     ).toEqual({
-      primary: { label: "Done", role: "done" },
-      secondary: { label: "Drill again", role: "retry" },
+      primary: { label: "Drill this line again", role: "retry" },
+      secondary: { label: "Walk through again", role: "walkthrough" },
     });
   });
 
-  it("puts Drill again first on a Focus slip, last node included", () => {
+  it("uses Drill this line again + Walk through again on a Focus miss, never Back to path in the panel", () => {
     for (const hasNext of [true, false]) {
-      expect(
-        drillResultLabels({
-          session: false,
-          passed: false,
-          hasNext,
-          doneLabel: hasNext
-            ? "Continue to next step"
-            : "Back to path",
-          exitLabel: "Back to path",
-        }),
-      ).toEqual({
-        primary: { label: "Drill again", role: "retry" },
-        secondary: { label: "Back to path", role: "exit" },
+      const result = drillResultLabels({
+        session: false,
+        passed: false,
+        hasNext,
+        doneLabel: hasNext ? "Continue to next step" : "Back to path",
+        exitLabel: "Back to path",
+      });
+      expect(result).toEqual({
+        primary: { label: "Drill this line again", role: "retry" },
+        secondary: { label: "Walk through again", role: "walkthrough" },
       });
     }
   });
@@ -421,20 +431,18 @@ describe("drillResultLabels", () => {
     });
   });
 
-  it("matches today's solo and session secondary labels", () => {
+  it("never offers Next line or Finish review after a miss, and solo clean labels stay Done", () => {
     for (const session of [false, true]) {
-      for (const passed of [false, true]) {
-        for (const hasNext of [false, true]) {
-          const result = drillResultLabels({ session, passed, hasNext });
-          const legacy = drillLabels({ session });
-          expect(result.secondary?.label).toBe(legacy.secondary);
-          if (session) {
-            expect(result.primary.label).toBe(
-              hasNext ? "Next line" : "Finish review",
-            );
-          } else {
-            expect(result.primary.label).toBe(legacy.donePrimary);
-          }
+      for (const hasNext of [false, true]) {
+        const miss = drillResultLabels({ session, passed: false, hasNext });
+        expect(miss.primary.label).toBe("Drill this line again");
+        expect(miss.secondary?.label).toBe("Walk through again");
+        const clean = drillResultLabels({ session, passed: true, hasNext });
+        if (session) {
+          expect(clean.primary.label).toBe(hasNext ? "Next line" : "Finish review");
+        } else {
+          expect(clean.primary.label).toBe("Done");
+          expect(clean.secondary?.label).toBe("Drill again");
         }
       }
     }

@@ -17,6 +17,7 @@ import {
   recordKeptDay,
   recordRestDayIfEmpty,
 } from "./streak";
+import type { MainLinesContent } from "./lessonContent";
 import type {
   Card,
   ProgressData,
@@ -149,6 +150,53 @@ export function unintroducedLineIds(
   return repertoire.openings
     .filter((opening) => !progress.cards[opening.id])
     .map((opening) => opening.id);
+}
+
+/** Due reviews only, most overdue first; never mixed with new lines. */
+export function buildReviewQueue(
+  repertoire: Repertoire,
+  progress: ProgressData,
+  today: string,
+): string[] {
+  return dueLineIds(repertoire, progress, today);
+}
+
+/**
+ * Learning order: mainLines families in order (mainLineId first, then their
+ * lineIds), with any remaining repertoire lines in repertoire order. Falls back
+ * to repertoire order when mainLines is empty or missing.
+ */
+export function learningOrder(
+  repertoire: Repertoire,
+  mainLines?: MainLinesContent | null,
+): string[] {
+  const known = knownLineIds(repertoire);
+  const seen = new Set<string>();
+  const order: string[] = [];
+  const push = (lineId: string) => {
+    if (known.has(lineId) && !seen.has(lineId)) {
+      seen.add(lineId);
+      order.push(lineId);
+    }
+  };
+  for (const opening of mainLines?.openings ?? []) {
+    push(opening.mainLineId);
+    for (const lineId of opening.lineIds) push(lineId);
+  }
+  for (const line of repertoire.openings) push(line.id);
+  return order;
+}
+
+/** First unintroduced line in learning order, with no daily allowance cap. */
+export function nextLearningLineId(
+  repertoire: Repertoire,
+  progress: ProgressData,
+  mainLines?: MainLinesContent | null,
+): string | null {
+  for (const lineId of learningOrder(repertoire, mainLines)) {
+    if (!progress.cards[lineId]) return lineId;
+  }
+  return null;
 }
 
 /**
