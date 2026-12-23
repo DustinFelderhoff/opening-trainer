@@ -142,7 +142,7 @@ describe("upNextStatusLine", () => {
         remainingNew: 0,
         newLinesPerDay: 5,
       }),
-    ).toBe("1 line ready · 1 due + 0 new · daily new-line limit reached");
+    ).toBe("1 line ready · 1 due + 0 new · daily new-line goal reached");
   });
 
   it("reports an empty queue", () => {

@@ -35,6 +35,8 @@ export interface DailyPlanInput {
   checkpoints?: CheckpointRecord[];
   gateCache?: CheckpointGateCache | null;
   coachPack?: CoachPackIds | null;
+  /** Effective new-line limit for today (default plus any same-day boost). */
+  newLineLimit?: number;
 }
 
 export interface DailyPlan {
@@ -96,8 +98,13 @@ export function buildDailyPlan(input: DailyPlanInput): DailyPlan {
   const newLines = unintroducedLineIds(
     repertoire as never,
     progress,
-  ).slice(0, remainingNewAllowance(progress, today));
-  const queue = buildTodayQueue(repertoire as never, progress, today);
+  ).slice(0, remainingNewAllowance(progress, today, input.newLineLimit));
+  const queue = buildTodayQueue(
+    repertoire as never,
+    progress,
+    today,
+    input.newLineLimit,
+  );
 
   const band = plannedPuzzleBand(profile, rewards);
   const bandSource: "chesscom" | "default" = profile?.chesscom ? "chesscom" : "default";

@@ -4,8 +4,6 @@ import {
   FOCUS_PUZZLES_PER_SET,
   GAMES_FOCUS_UNAVAILABLE_REASON,
   LONDON_LINE_IDS,
-  TACTICS_AVAILABLE_BANDS,
-  TACTICS_UNIT_COUNT,
 } from "../data/focusPaths";
 import type { DecodedPuzzlePack } from "./codec";
 import type { CoachPack } from "./coachPack";
@@ -53,18 +51,45 @@ export interface BuildFocusPathsInput {
   coachPack?: CoachPack | null;
 }
 
+/**
+ * Line ids for an opening focus: the curated prefix ids that exist in the
+ * repertoire (in stored order), then every remaining repertoire line whose id
+ * belongs to that opening, so the path covers the full repertoire.
+ */
+export function focusLineIds(
+  repertoire: Repertoire,
+  focusId: "london" | "caro-kann",
+): string[] {
+  const curated = focusId === "london" ? LONDON_LINE_IDS : CARO_KANN_LINE_IDS;
+  const known = new Set(repertoire.openings.map((line) => line.id));
+  const seen = new Set<string>();
+  const lineIds: string[] = [];
+  for (const lineId of curated) {
+    if (known.has(lineId) && !seen.has(lineId)) {
+      seen.add(lineId);
+      lineIds.push(lineId);
+    }
+  }
+  for (const line of repertoire.openings) {
+    if (!seen.has(line.id) && line.id.includes(focusId)) {
+      seen.add(line.id);
+      lineIds.push(line.id);
+    }
+  }
+  return lineIds;
+}
+
 function buildOpeningPath(
   id: "london" | "caro-kann",
   title: string,
   subtitle: string,
   openingLabel: string,
-  lineIds: readonly string[],
   repertoire: Repertoire,
 ): FocusPath {
   const byId = new Map<string, OpeningLine>(
     repertoire.openings.map((line) => [line.id, line] as const),
   );
-  const lines = lineIds
+  const lines = focusLineIds(repertoire, id)
     .map((lineId) => byId.get(lineId))
     .filter((line): line is OpeningLine => line !== undefined);
   const units: FocusUnit[] = [];
@@ -111,34 +136,28 @@ function buildOpeningPath(
   return { id, title, subtitle, units, available: true };
 }
 
-function buildTacticsPath(band: BandId): FocusPath {
-  const units: FocusUnit[] = [];
-  for (let unitIndex = 1; unitIndex <= TACTICS_UNIT_COUNT; unitIndex += 1) {
-    units.push({
-      id: `tactics:u${unitIndex}`,
-      title: `Unit ${unitIndex} · Tactics basics`,
-      nodes: [
-        {
-          id: `tactics:u${unitIndex}:puzzles`,
-          kind: "puzzles",
-          title: `Tactics set ${unitIndex}`,
-          puzzleFocus: "middlegame-tactics",
-        },
-      ],
-    });
-  }
-  const available = TACTICS_AVAILABLE_BANDS.includes(band);
-  const path: FocusPath = {
+function buildTacticsPath(): FocusPath {
+  // One continuous unit: completing the set keeps offering fresh sets in place.
+  return {
     id: "tactics",
     title: "Tactics",
     subtitle: `${FOCUS_PUZZLES_PER_SET}-puzzle sets at your planned band`,
-    units,
-    available,
+    units: [
+      {
+        id: "tactics:u1",
+        title: "Unit 1 · Tactics basics",
+        nodes: [
+          {
+            id: "tactics:u1:puzzles",
+            kind: "puzzles",
+            title: "Tactics set 1",
+            puzzleFocus: "middlegame-tactics",
+          },
+        ],
+      },
+    ],
+    available: true,
   };
-  if (!available) {
-    path.unavailableReason = `No middlegame tactics puzzles are available at your planned band (${band}) yet.`;
-  }
-  return path;
 }
 
 function buildGamesPath(coachPack: CoachPack | null | undefined): FocusPath {
@@ -194,7 +213,6 @@ function buildGamesPath(coachPack: CoachPack | null | undefined): FocusPath {
 /** Builds the four Focus flow paths in display order: London, Caro-Kann, Tactics, Games. */
 export function buildFocusPaths({
   repertoire,
-  band,
   coachPack = null,
 }: BuildFocusPathsInput): FocusPath[] {
   return [
@@ -203,7 +221,6 @@ export function buildFocusPaths({
       "London System",
       "White repertoire · lessons, drills and puzzles",
       "London",
-      LONDON_LINE_IDS,
       repertoire,
     ),
     buildOpeningPath(
@@ -211,10 +228,9 @@ export function buildFocusPaths({
       "Caro-Kann Defense",
       "Black repertoire · lessons, drills and puzzles",
       "Caro-Kann",
-      CARO_KANN_LINE_IDS,
       repertoire,
     ),
-    buildTacticsPath(band),
+    buildTacticsPath(),
     buildGamesPath(coachPack),
   ];
 }
@@ -335,16 +351,12 @@ function focusPoolCount(
 function focusSetLabel(pool: number | undefined, units: number): string {
   if (!pool || pool <= 0) return "puzzle sets";
   const count = Math.max(1, units);
-  let min = Infinity;
-  let max = 0;
-  for (let unit = 1; unit <= count; unit += 1) {
-    const start = Math.floor(((unit - 1) * pool) / count);
-    const end = Math.floor((unit * pool) / count);
-    const sliceLength = end - start > 0 ? end - start : pool;
-    const setSize = Math.min(FOCUS_PUZZLES_PER_SET, sliceLength);
-    min = Math.min(min, setSize);
-    max = Math.max(max, setSize);
-  }
+  const low = Math.floor(pool / count);
+  const min = low > 0 ? Math.min(FOCUS_PUZZLES_PER_SET, low) : 1;
+  const max = Math.min(
+    FOCUS_PUZZLES_PER_SET,
+    low > 0 ? Math.ceil(pool / count) : pool,
+  );
   return min === max ? `${min}-puzzle sets` : `${min}-${max}-puzzle sets`;
 }
 
@@ -425,6 +437,26 @@ export function nextFocusNode(
 ): FocusNode | null {
   const completed = new Set(state.focuses[path.id]?.completed ?? []);
   for (const node of focusPathNodes(path)) {
+    if (!completed.has(node.id)) return node;
+  }
+  return null;
+}
+
+/**
+ * First node in path order after `nodeId` that is not complete, wrapping around
+ * to any earlier incomplete node; null when every node is complete.
+ */
+export function nextFocusNodeAfter(
+  state: FocusFlowState,
+  path: FocusPath,
+  nodeId: string,
+): FocusNode | null {
+  const nodes = focusPathNodes(path);
+  if (nodes.length === 0) return null;
+  const completed = new Set(state.focuses[path.id]?.completed ?? []);
+  const current = nodes.findIndex((node) => node.id === nodeId);
+  for (let offset = 1; offset <= nodes.length; offset += 1) {
+    const node = nodes[(current + offset) % nodes.length];
     if (!completed.has(node.id)) return node;
   }
   return null;

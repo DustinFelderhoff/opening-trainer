@@ -4,13 +4,17 @@ import {
   buildTodayQueue,
   commitGrade,
   dueLineIds,
+  effectiveNewLineLimit,
   emptyProgress,
   introducedTodayCount,
   lineStatus,
   markLineLearned,
+  NEW_LINES_CHOICES,
   NEW_LINES_PER_DAY,
   plural,
   progressImportSummary,
+  readNewLinesBoost,
+  readNewLinesPerDay,
   remainingNewAllowance,
   unintroducedLineIds,
 } from "./progress";
@@ -262,6 +266,56 @@ describe("progress status and daily plan", () => {
     expect(progress.reviews).toHaveLength(2);
     expect(progress.streak).toEqual({ current: 1, longest: 1, lastReviewDate: TODAY });
     expect(progress.streak.current).toBe(1);
+  });
+
+  it("accepts an explicit new-line limit for allowance, queue and rest-day check", () => {
+    expect(NEW_LINES_CHOICES).toEqual([5, 10, 15]);
+    let progress = emptyProgress();
+    for (const id of ["l1", "l2", "l3", "l4", "l5"]) {
+      progress = commitGrade(progress, id, true, TODAY).progress;
+    }
+    expect(remainingNewAllowance(progress, TODAY)).toBe(0);
+    expect(remainingNewAllowance(progress, TODAY, 10)).toBe(5);
+    expect(remainingNewAllowance(progress, TODAY, 15)).toBe(10);
+    expect(buildTodayQueue(REPERTOIRE, progress, TODAY, 5)).toEqual([]);
+    expect(buildTodayQueue(REPERTOIRE, progress, TODAY, 10)).toEqual(["l6", "l7"]);
+
+    // A same-day boost keeps the rest-day check from misreading the queue as empty.
+    const withRun: ProgressData = {
+      ...progress,
+      streak: { current: 3, longest: 5, lastReviewDate: "2026-12-18" },
+    };
+    const restDay = applyRestDayIfNeeded(withRun, REPERTOIRE, TODAY);
+    expect(restDay.streakMeta?.autoRestDates).toEqual([TODAY]);
+    const boosted = applyRestDayIfNeeded(withRun, REPERTOIRE, TODAY, false, 10);
+    expect(boosted).toBe(withRun);
+    expect(boosted.streakMeta?.autoRestDates ?? []).toEqual([]);
+  });
+
+  it("reads the new-lines-per-day default and same-day boost safely", () => {
+    expect(NEW_LINES_PER_DAY).toBe(5);
+    expect(readNewLinesPerDay(5)).toBe(5);
+    expect(readNewLinesPerDay(10)).toBe(10);
+    expect(readNewLinesPerDay(15)).toBe(15);
+    expect(readNewLinesPerDay(7)).toBe(5);
+    expect(readNewLinesPerDay("10")).toBe(5);
+    expect(readNewLinesPerDay(null)).toBe(5);
+    expect(readNewLinesPerDay(undefined)).toBe(5);
+
+    expect(effectiveNewLineLimit(5, 5, TODAY, TODAY)).toBe(10);
+    expect(effectiveNewLineLimit(5, 10, TODAY, TODAY)).toBe(15);
+    expect(effectiveNewLineLimit(5, 5, TOMORROW, TODAY)).toBe(5);
+    expect(effectiveNewLineLimit(5, 5, null, TODAY)).toBe(5);
+
+    expect(readNewLinesBoost({ date: TODAY, extra: 5 }, TODAY)).toBe(5);
+    expect(readNewLinesBoost({ date: TODAY, extra: 10 }, TODAY)).toBe(10);
+    expect(readNewLinesBoost({ date: TOMORROW, extra: 5 }, TODAY)).toBe(0);
+    expect(readNewLinesBoost({ date: TODAY, extra: -5 }, TODAY)).toBe(0);
+    expect(readNewLinesBoost({ date: TODAY, extra: 2.5 }, TODAY)).toBe(0);
+    expect(readNewLinesBoost({ date: TODAY, extra: "5" }, TODAY)).toBe(0);
+    expect(readNewLinesBoost({ extra: 5 }, TODAY)).toBe(0);
+    expect(readNewLinesBoost(null, TODAY)).toBe(0);
+    expect(readNewLinesBoost([5], TODAY)).toBe(0);
   });
 
   it("stops adding new lines once 5 have been introduced today, but not the next day", () => {

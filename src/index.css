@@ -256,13 +256,19 @@
   height: 14.5rem;
 }
 
-.learn-fade {
+/* Pinned "continue to my next step" bar for scrolling screens (not board players). */
+.sticky-next {
   position: sticky;
-  bottom: 0;
-  height: 1.5rem;
-  margin-top: -1.5rem;
-  pointer-events: none;
-  background: linear-gradient(to top, var(--color-card), transparent);
+  bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+  z-index: 30;
+  margin: 0 -1rem;
+  padding: 0.5rem 1rem;
+  border-top: 1px solid var(--color-paper-deep);
+  background: var(--color-card);
+  background: color-mix(in srgb, var(--color-card) 95%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 -6px 24px rgb(28 42 36 / 0.08);
 }
 
 .review-moves {

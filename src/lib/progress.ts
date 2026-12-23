@@ -28,6 +28,7 @@ import type {
 } from "./types";
 
 export const NEW_LINES_PER_DAY = 5;
+export const NEW_LINES_CHOICES = [5, 10, 15] as const;
 
 export const PROGRESS_RESET_SUMMARY = "Progress reset on this device.";
 
@@ -89,8 +90,38 @@ export function introducedTodayCount(progress: ProgressData, today: string): num
 }
 
 /** Remaining automatic new-line slots for `today`, never negative. */
-export function remainingNewAllowance(progress: ProgressData, today: string): number {
-  return Math.max(0, NEW_LINES_PER_DAY - introducedTodayCount(progress, today));
+export function remainingNewAllowance(
+  progress: ProgressData,
+  today: string,
+  limit: number = NEW_LINES_PER_DAY,
+): number {
+  return Math.max(0, limit - introducedTodayCount(progress, today));
+}
+
+/** Today's effective new-line limit: the base default plus a same-day boost. */
+export function effectiveNewLineLimit(
+  base: number,
+  extra: number,
+  boostDate: string | null,
+  today: string,
+): number {
+  return base + (boostDate === today ? extra : 0);
+}
+
+/** Reads the stored "new lines per day" default; only 10 or 15 override 5. */
+export function readNewLinesPerDay(raw: unknown): number {
+  return raw === 10 || raw === 15 ? raw : NEW_LINES_PER_DAY;
+}
+
+/** Reads today's extra new-line allowance; stale or invalid values count as 0. */
+export function readNewLinesBoost(raw: unknown, today: string): number {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return 0;
+  const record = raw as Record<string, unknown>;
+  if (record.date !== today) return 0;
+  const extra = record.extra;
+  return typeof extra === "number" && Number.isInteger(extra) && extra >= 0
+    ? extra
+    : 0;
 }
 
 /** Lines with no SRS card yet, in repertoire order. */
@@ -111,9 +142,10 @@ export function buildTodayQueue(
   repertoire: Repertoire,
   progress: ProgressData,
   today: string,
+  limit: number = NEW_LINES_PER_DAY,
 ): string[] {
   const due = dueLineIds(repertoire, progress, today);
-  const allowance = remainingNewAllowance(progress, today);
+  const allowance = remainingNewAllowance(progress, today, limit);
   const fresh = unintroducedLineIds(repertoire, progress).slice(0, allowance);
   return [...due, ...fresh];
 }
@@ -468,10 +500,12 @@ export function applyRestDayIfNeeded(
   repertoire: Repertoire,
   today: string,
   hasDuePersonal = false,
+  limit: number = NEW_LINES_PER_DAY,
 ): ProgressData {
   const meta = progress.streakMeta ?? emptyStreakMeta();
   const queueIsEmpty =
-    !hasDuePersonal && buildTodayQueue(repertoire, progress, today).length === 0;
+    !hasDuePersonal &&
+    buildTodayQueue(repertoire, progress, today, limit).length === 0;
   const result = recordRestDayIfEmpty(progress.streak, meta, today, queueIsEmpty);
   if (result.streak === progress.streak && result.meta === meta) {
     return progress;

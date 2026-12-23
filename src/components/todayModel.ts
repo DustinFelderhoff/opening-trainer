@@ -346,7 +346,7 @@ export function upNextStatusLine(input: {
   const split = `${dueCount} due + ${newPlanned} new`;
   const slots =
     remainingNew <= 0
-      ? "daily new-line limit reached"
+      ? "daily new-line goal reached"
       : `${remainingNew}/${newLinesPerDay} new slots left`;
   return `${lines} · ${split} · ${slots}`;
 }

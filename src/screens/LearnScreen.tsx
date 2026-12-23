@@ -471,7 +471,6 @@ export function LearnScreen({
           </section>
           {hasFinalOptions && moreBelow && (
             <>
-              <div aria-hidden="true" className="learn-fade" />
               <p
                 aria-hidden="true"
                 className="pointer-events-none sticky bottom-0 ml-auto w-fit rounded-full bg-card/95 px-2 text-sm font-semibold text-ink-soft"

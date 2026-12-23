@@ -1,8 +1,7 @@
-import type { BandId } from "../lib/types";
-
 /**
  * Curated Focus flow inputs. Line ids must exist in src/data/repertoire.json;
- * buildFocusPaths() defensively drops any id that is missing.
+ * buildFocusPaths() defensively drops any id that is missing. These ids stay
+ * first in each opening's path so existing saved node ids remain stable.
  */
 export const LONDON_LINE_IDS: readonly string[] = [
   "d02-queen-s-pawn-game-london-system",
@@ -36,18 +35,6 @@ export const CARO_KANN_LINE_IDS: readonly string[] = [
 
 export const FOCUS_LINES_PER_UNIT = 3;
 export const FOCUS_PUZZLES_PER_SET = 5;
-export const TACTICS_UNIT_COUNT = 4;
-
-/**
- * Bands whose puzzle chunks contain middlegame-tactics puzzles. The 1600-1800
- * band only ships opening chunks today, so the Tactics focus is unavailable there.
- */
-export const TACTICS_AVAILABLE_BANDS: readonly BandId[] = [
-  "800-999",
-  "1000-1199",
-  "1200-1399",
-  "1400-1599",
-];
 
 export const GAMES_FOCUS_UNAVAILABLE_REASON =
   "Run Get latest games on Today to add your own puzzles.";

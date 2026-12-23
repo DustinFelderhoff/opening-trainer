@@ -343,6 +343,28 @@ export function PlayerHeader({
   );
 }
 
+export interface StickyNextProps {
+  label?: string;
+  children: ReactNode;
+  className?: string;
+}
+
+export function StickyNext({
+  label = "Next step",
+  children,
+  className,
+}: StickyNextProps) {
+  return (
+    <div
+      className={`sticky-next${className ? ` ${className}` : ""}`}
+      role="region"
+      aria-label={label}
+    >
+      <div className="mx-auto w-full max-w-xl">{children}</div>
+    </div>
+  );
+}
+
 export interface SegmentedControlOption {
   id: string;
   label: ReactNode;
