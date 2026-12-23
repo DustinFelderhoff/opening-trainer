@@ -44,7 +44,7 @@ function londonEntryMatches(content: LondonContent, query: string): boolean {
     legacyReferenceLines(content.tree).some(
       (line) =>
         openingFamilyNameMatches(line.name, trimmed) ||
-        normalizeOpeningSearch(line.eco).includes(normalized),
+        normalizeOpeningSearch(line.eco ?? "").includes(normalized),
     )
   ) {
     return true;
@@ -186,11 +186,40 @@ export function LondonOpeningsEntry({
       !isSearching ||
       nameMatches ||
       openingFamilyNameMatches(line.name, trimmed) ||
-      normalizeOpeningSearch(line.eco).includes(normalized),
+      normalizeOpeningSearch(line.eco ?? "").includes(normalized),
   );
+  const coverage = tree.coverage ?? [];
+  const coverageCount = (status: string) =>
+    coverage.filter((entry) => entry.status === status).length;
+  const missingReasons = coverage
+    .filter(
+      (entry) =>
+        entry.status === "missing" &&
+        (typeof entry.reason === "string" || typeof entry.confirm === "string"),
+    )
+    .map((entry) => String(entry.reason ?? entry.confirm));
 
   return shell(
     <>
+      {coverage.length > 0 && (
+        <div
+          data-london-coverage
+          className="border-t border-paper-deep px-4 py-2 text-sm leading-snug text-ink-soft"
+        >
+          <p>
+            Coverage: {coverageCount("exact")} exact ·{" "}
+            {coverageCount("transposition")} transposition ·{" "}
+            {coverageCount("side-lesson")} side-lesson ·{" "}
+            {coverageCount("missing")} missing
+          </p>
+          {missingReasons.length > 0 && (
+            <p className="mt-1 text-ink-soft">
+              {missingReasons.length} missing lines carry [CONFIRM] move-order
+              reasons in the build.
+            </p>
+          )}
+        </div>
+      )}
       <div>
         <ul>
           {families.map((family) => {
@@ -266,7 +295,8 @@ export function LondonOpeningsEntry({
                 >
                   <p className="text-base leading-snug text-ink">{line.name}</p>
                   <p className="mt-0.5 text-sm leading-snug text-ink-soft">
-                    {line.eco} · {formatMoveSequence(line.moves)}
+                    {line.eco ? `${line.eco} · ` : ""}
+                    {formatMoveSequence(line.moves)}
                   </p>
                 </li>
               ))}

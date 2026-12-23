@@ -673,12 +673,13 @@ export function Disclosure({
   );
 }
 
-export type PillTone = "neutral" | "success" | "accent" | "danger";
+export type PillTone = "neutral" | "success" | "accent" | "warning" | "danger";
 
 const PILL_TONES: Record<PillTone, string> = {
   neutral: "bg-sand text-ink-soft",
   success: "bg-sage text-pine-text",
   accent: "bg-amber text-white",
+  warning: "bg-amber-soft text-amber-text",
   danger: "bg-brick-soft text-brick-text",
 };
 

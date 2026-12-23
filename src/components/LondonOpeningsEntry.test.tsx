@@ -42,7 +42,7 @@ describe("LondonOpeningsEntry", () => {
   it("renders one London entry with all 10 families in teaching order", () => {
     const out = render();
     expect(out).toContain("London System · one setup");
-    expect(out).toContain("153 positions");
+    expect(out).toContain("197 positions");
     const expectedOrder = orderedFamilies(content.tree).map(
       (family) => family.id,
     );
@@ -52,13 +52,18 @@ describe("LondonOpeningsEntry", () => {
     expect(actualOrder).toEqual(expectedOrder);
     expect(actualOrder[0]).toBe("d5");
     expect(out).toContain("1...d5");
-    expect(out).toContain("78 positions");
+    expect(out).toContain("69 positions");
     expect(out).toContain("6 of your games");
     expect(out).toContain("1...Nf6");
-    expect(out).toContain("17 positions");
+    expect(out).toContain("23 positions");
     expect(out).toContain("1 of your games");
     expect(out).not.toContain("0 of your games");
     expect((out.match(/role="progressbar"/g) ?? []).length).toBe(10);
+    expect(out).toContain("Coverage: 16 exact");
+    expect(out).toContain("3 transposition");
+    expect(out).toContain("11 side-lesson");
+    expect(out).toContain("19 missing");
+    expect(out).toContain("[CONFIRM]");
   });
 
   it("lists the 22 legacy London lines read-only inside Reference variations", () => {
@@ -125,7 +130,7 @@ describe("LondonOpeningsEntry", () => {
       intervalDays: 20,
     };
     const out = render("", progress);
-    expect(out).toContain("2/153 mastered");
+    expect(out).toContain("2/197 mastered");
     expect(out).toContain(`1/${family.nodeCount} mastered`);
   });
 

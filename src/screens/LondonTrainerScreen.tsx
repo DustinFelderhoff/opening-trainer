@@ -28,17 +28,29 @@ import {
   fenAfterMove,
   isEngineSays,
   judgeMove,
+  judgeMoveAt,
+  middlegamePlanForNode,
   missMessage,
   missNote,
   nextFamily,
   nextPosition,
+  patternById,
   patternNameForNode,
+  sideFamiliesForBranch,
+  sideFamilyById,
+  sideLessonById,
+  sideLessonsForBranch,
   teachingSequence,
 } from "../lib/londonTree";
+import { resolveLondonNodeId } from "../lib/londonAliases";
 import { formatMoveLabel } from "../lib/moveText";
 import type { ProgressData, ReviewMode } from "../lib/types";
 
 export type TrainerMode = "walkthrough" | "recall" | "miss" | "leaf";
+
+export type SideDrill =
+  | { kind: "lesson"; id: string; done: boolean; missed: string | null }
+  | { kind: "family"; familyId: string; nodeId: string; done: boolean; missed: string | null };
 
 export interface TrainerState {
   nodeId: string;
@@ -52,6 +64,7 @@ export interface TrainerState {
   finalFen: string | null;
   failed: boolean;
   graded: boolean;
+  side?: SideDrill | null;
 }
 
 export interface LondonTrainerScreenProps {
@@ -88,7 +101,8 @@ function nodeKnown(nodeId: string, progress?: ProgressData): boolean {
 }
 
 function startNodeId(tree: LondonTree, nodeId?: string): string {
-  if (nodeId && tree.nodes[nodeId]) return nodeId;
+  const resolved = nodeId ? resolveLondonNodeId(nodeId) : undefined;
+  if (resolved && tree.nodes[resolved]) return resolved;
   return tree.root;
 }
 
@@ -110,6 +124,7 @@ export function initialTrainerState(
     finalFen: null,
     failed: false,
     graded: false,
+    side: null,
   };
 }
 
@@ -133,6 +148,7 @@ export function openTrainerNode(
     finalFen: null,
     failed: false,
     graded: false,
+    side: null,
   };
 }
 
@@ -256,11 +272,30 @@ export function LondonTrainerView({
     initialState ?? initialTrainerState(tree, nodeId, progress),
   );
   const node = tree.nodes[state.nodeId] ?? tree.nodes[tree.root];
-  const browsing = state.browsePly !== null;
+  const side = state.side ?? null;
+  const sideLesson =
+    side?.kind === "lesson" ? sideLessonById(tree, side.id) : null;
+  const sideFamily =
+    side?.kind === "family" ? sideFamilyById(tree, side.familyId) : null;
+  const sideNode =
+    side?.kind === "family" && sideFamily ? sideFamily.nodes[side.nodeId] : null;
+  const sideActive = Boolean(sideLesson || sideNode);
+  const plan =
+    state.mode === "leaf" ? middlegamePlanForNode(tree, node) : null;
+  const branchLessons =
+    state.mode === "leaf" ? sideLessonsForBranch(tree, node) : [];
+  const branchFamilies =
+    state.mode === "leaf" ? sideFamiliesForBranch(tree, node) : [];
+  const browsing = state.browsePly !== null && !sideActive;
   const patternName = patternNameForNode(content, node);
   const move = correctMove(node);
   const engineSays = isEngineSays(node);
-  const badge = engineSays ? (
+  const engineLabel = node.engine.label ?? null;
+  const badge = engineLabel ? (
+    <Pill tone={node.engine.exception ? "danger" : "warning"}>
+      {engineLabel}
+    </Pill>
+  ) : engineSays ? (
     <Pill tone="accent" uppercase>
       Engine says
     </Pill>
@@ -270,22 +305,27 @@ export function LondonTrainerView({
     ? `Black played ${node.lastBlackMove}`
     : "White to move";
 
-  const displayFen = browsing
-    ? fenAfterMoves(node.path, state.browsePly ?? 0)
-    : state.mode === "leaf"
-      ? (state.finalFen ?? fenAfterMove(node.fen, node.correct))
-      : node.fen;
+  const displayFen = sideActive
+    ? (sideLesson?.sharedPosition ?? sideNode?.fen ?? node.fen)
+    : browsing
+      ? fenAfterMoves(node.path, state.browsePly ?? 0)
+      : state.mode === "leaf"
+        ? (state.finalFen ?? fenAfterMove(node.fen, node.correct))
+        : node.fen;
 
   const browseText = browsing ? browseTextFor(node, state.browsePly ?? 0) : null;
 
   const showCorrect =
+    !sideActive &&
     !browsing &&
     (state.mode === "walkthrough" ||
       state.mode === "miss" ||
       (state.mode === "recall" && state.hintShown));
   const guide = showCorrect ? correctMarkers(node) : { markers: [], arrows: [] };
   const interactiveColor =
-    !browsing && state.mode === "recall" ? ("white" as const) : undefined;
+    !browsing && (sideActive || state.mode === "recall")
+      ? ("white" as const)
+      : undefined;
 
   const sequence = teachingSequence(tree);
   const sequenceIndex = Math.max(
@@ -303,7 +343,43 @@ export function LondonTrainerView({
     state.mode === "recall" && !browsing && !state.hintUsed;
 
   let coach: CoachBubbleProps;
-  if (browsing && state.mode !== "leaf") {
+  if (sideActive) {
+    const sideDone = Boolean(side?.done);
+    const sideEngineLabel =
+      typeof sideLesson?.engine?.label === "string"
+        ? sideLesson.engine.label
+        : null;
+    const sideEngineBadge = sideEngineLabel ? (
+      <Pill tone={sideEngineLabel.includes("[CONFIRM]") ? "danger" : "warning"}>
+        {sideEngineLabel}
+      </Pill>
+    ) : undefined;
+    const sideHeading = sideLesson
+      ? "Another way players handle this"
+      : (sideFamily?.name ?? "Jobava London side family");
+    if (sideDone) {
+      const tail = (sideLesson?.tailAfterAlternative ?? []).join(" ");
+      coach = {
+        heading: sideHeading,
+        tone: "success",
+        badge: sideEngineBadge,
+        children: sideLesson ? sideLesson.why : (sideNode?.why ?? ""),
+        note:
+          sideLesson && tail
+            ? { text: `After ${sideLesson.alternativeMove}: ${tail}` }
+            : undefined,
+      };
+    } else {
+      coach = {
+        heading: sideHeading,
+        tone: "muted",
+        badge: sideEngineBadge,
+        children: sideLesson
+          ? `Play the alternative move ${sideLesson.alternativeMove} from the shared position.`
+          : (sideNode?.prompt ?? "Play the side-family move."),
+      };
+    }
+  } else if (browsing && state.mode !== "leaf") {
     coach = {
       heading: liveHeading,
       side: "white",
@@ -314,11 +390,11 @@ export function LondonTrainerView({
     coach = {
       heading: liveHeading,
       side: "white",
-      tone: "muted",
+      tone: engineLabel ? "warning" : "muted",
       badge,
       children: node.prompt,
       note: {
-        text: `${state.explain ? `${node.why} ` : ""}Pattern: ${patternName}. Play ${move.san} (${move.from} → ${move.to}).`,
+        text: `${state.explain || node.engine.exception ? `${node.why} ` : ""}Pattern: ${patternName}. Play ${move.san} (${move.from} → ${move.to}).`,
       },
     };
   } else if (state.mode === "miss") {
@@ -358,7 +434,11 @@ export function LondonTrainerView({
 
   let announcement =
     coach.heading === undefined ? "" : String(coach.heading);
-  if (browsing && browseText) {
+  if (sideActive) {
+    announcement = sideActive
+      ? `Side drill. ${coach.children ?? ""} ${coach.note?.text ?? ""}`
+      : "";
+  } else if (browsing && browseText) {
     announcement = browseText;
   } else if (state.mode === "leaf") {
     announcement = "Branch complete. Line complete. Next position is ready.";
@@ -372,8 +452,10 @@ export function LondonTrainerView({
     announcement = `${liveHeading}. ${node.prompt}`;
   }
 
-  const boardLabel = `Chessboard for ${node.id}. ${displayFen.split(" ")[1] === "b" ? "Black" : "White"} to move.`;
-  const boardDescription = `London trainer. You play White. ${
+  const boardLabel = `${sideActive ? "Side lesson board" : `Chessboard for ${node.id}`}. ${displayFen.split(" ")[1] === "b" ? "Black" : "White"} to move.`;
+  const boardDescription = sideActive
+    ? "London side lesson. Play White. Accepted only inside this side drill."
+    : `London trainer. You play White. ${
     browsing && browseText
       ? browseText
       : state.mode === "walkthrough"
@@ -388,6 +470,51 @@ export function LondonTrainerView({
   }`;
 
   const handleAttempt = (from: string, to: string): AttemptOutcome => {
+    if (sideActive) {
+      const sideFen =
+        sideLesson?.sharedPosition ?? sideNode?.fen ?? node.fen;
+      const sideCorrect = sideLesson?.alternativeMove ?? sideNode?.correct ?? "";
+      const result = judgeMoveAt(sideFen, sideCorrect, from, to);
+      if (result.outcome === "correct") {
+        if (sideLesson) {
+          onGrade?.(`side:${sideLesson.id}`, true);
+          setState((current) =>
+            current.side?.kind === "lesson"
+              ? { ...current, side: { ...current.side, done: true, missed: null } }
+              : current,
+          );
+        } else if (sideFamily && sideNode) {
+          onGrade?.(`side:${sideFamily.id}:${sideNode.id}`, true);
+          const child = sideNode.replies?.[0]?.child;
+          setState((current) => {
+            if (current.side?.kind !== "family") return current;
+            return child && sideFamily.nodes[child]
+              ? {
+                  ...current,
+                  side: { ...current.side, nodeId: child, done: false, missed: null },
+                }
+              : { ...current, side: { ...current.side, done: true, missed: null } };
+          });
+        }
+        return "correct";
+      }
+      if (result.outcome === "wrong") {
+        setState((current) =>
+          current.side
+            ? {
+                ...current,
+                side: { ...current.side, missed: result.san ?? "not the best" },
+              }
+            : current,
+        );
+        setState((current) => ({
+          ...current,
+          missPlayed: result.san ?? "not the best",
+        }));
+        return "wrong";
+      }
+      return "ignored";
+    }
     if (state.mode !== "recall" || state.browsePly !== null) return "ignored";
     const result = judgeMove(node, from, to);
     if (result.outcome === "correct") {
@@ -459,8 +586,17 @@ export function LondonTrainerView({
     </Button>
   );
 
-  const actions =
-    state.mode === "walkthrough" ? (
+  const actions = sideActive ? (
+    <Button
+      variant="secondary"
+      size="md"
+      block
+      className="col-span-2 px-2!"
+      onClick={() => setState((current) => ({ ...current, side: null }))}
+    >
+      Back to branch
+    </Button>
+  ) : state.mode === "walkthrough" ? (
       <>
         {activeButton("Back", ChevronLeftIcon, !canBack, handleBack)}
         <Button variant="primary" size="sm" stacked block onClick={handleTryIt}>
@@ -533,7 +669,7 @@ export function LondonTrainerView({
               />
             ) : undefined,
         }}
-        actionColumns={state.mode === "recall" ? 3 : 2}
+        actionColumns={sideActive ? 2 : state.mode === "recall" ? 3 : 2}
         actions={actions}
       >
         <ChessBoard
@@ -547,6 +683,102 @@ export function LondonTrainerView({
           ariaLabel={boardLabel}
           ariaDescription={boardDescription}
         />
+        {!sideActive &&
+          state.mode === "leaf" &&
+          (plan || branchLessons.length > 0 || branchFamilies.length > 0) && (
+            <div className="mt-2 space-y-2 px-4 text-left">
+              {plan && (
+                <section
+                  data-middlegame-plan={plan.id}
+                  className="rounded-2xl border border-paper-deep bg-card p-3 text-sm leading-snug text-ink-soft shadow-sm"
+                >
+                  <p className="text-base font-semibold text-ink">
+                    Middlegame plan: {plan.name}
+                  </p>
+                  <p className="mt-1">
+                    <strong className="text-ink">Structure:</strong>{" "}
+                    {plan.structure}
+                  </p>
+                  <p>
+                    <strong className="text-ink">Piece targets:</strong>{" "}
+                    {plan.pieceTargets}
+                  </p>
+                  <p>
+                    <strong className="text-ink">Pawn breaks:</strong>{" "}
+                    {plan.pawnBreaks}
+                  </p>
+                  <p>
+                    <strong className="text-ink">Plans:</strong> {plan.plans}
+                  </p>
+                  <p>
+                    <strong className="text-ink">Black counterplay:</strong>{" "}
+                    {plan.blackCounterplay}
+                  </p>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {plan.patternIds.map((patternId) => (
+                      <Pill key={patternId} tone="neutral">
+                        {patternById(content.patterns, patternId)?.name ??
+                          patternId}
+                      </Pill>
+                    ))}
+                  </div>
+                </section>
+              )}
+              {(branchLessons.length > 0 || branchFamilies.length > 0) && (
+                <section
+                  data-side-options
+                  className="rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
+                >
+                  <p className="text-base font-semibold text-ink">
+                    Another way players handle this
+                  </p>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    {branchLessons.map((lesson) => (
+                      <Button
+                        key={lesson.id}
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                          setState((current) => ({
+                            ...current,
+                            side: {
+                              kind: "lesson",
+                              id: lesson.id,
+                              done: false,
+                              missed: null,
+                            },
+                          }))
+                        }
+                      >
+                        {`${lesson.title ?? "Another way players handle this"}: ${lesson.alternativeMove}`}
+                      </Button>
+                    ))}
+                    {branchFamilies.map((family) => (
+                      <Button
+                        key={family.id}
+                        variant="secondary"
+                        size="sm"
+                        onClick={() =>
+                          setState((current) => ({
+                            ...current,
+                            side: {
+                              kind: "family",
+                              familyId: family.id,
+                              nodeId: family.rootSideNode,
+                              done: false,
+                              missed: null,
+                            },
+                          }))
+                        }
+                      >
+                        {family.name ?? "Jobava London side family"}
+                      </Button>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </div>
+          )}
       </PracticeShell>
     </div>
   );
