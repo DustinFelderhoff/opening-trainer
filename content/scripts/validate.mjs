@@ -5,9 +5,9 @@
 // Exits 0 when everything is valid, 1 otherwise. No network access, no API tokens.
 // Checks:
 //   1. app/src/data/repertoire.json - CC0 source, legal FEN/SAN moves, unique ids
-//   2. app/content/plans/checkpoints.json - schema, source, legal FEN/options/answer,
-//      answer matches the repertoire line, parity matches the user's colour, AND the
-//      shared Stockfish gate (scripts/lib/checkpoint-gate.mjs)
+//   2. app/content/plans/checkpoints.json - schema, compact fields only, legal FEN/options/answer,
+//      position/answer matches the repertoire line (lineName/eco/color derived at runtime), parity
+//      matches the user's colour, AND the shared Stockfish gate (scripts/lib/checkpoint-gate.mjs)
 //   3. app/content/puzzles/puzzles.json - schema 3 with LPK1 record fields only,
 //      source/licence statements, legal FEN/solution, band/focus/chunk consistency,
 //      unique ids and positions, counts match
@@ -36,6 +36,7 @@ import {
   GATE_DEPTH,
   GATE_LABEL,
 } from "./lib/checkpoint-gate.mjs";
+import { expandRepertoire } from "./lib/opening-repertoire.mjs";
 import {
   BANDS as CHUNK_BANDS,
   COACH_WEAKNESS_KEYS,
@@ -183,9 +184,14 @@ async function validateRepertoire() {
     fail("repertoire: openings must be a non-empty array");
     return null;
   }
+  const openings = expandRepertoire(data);
+  if (!Array.isArray(openings) || openings.length === 0) {
+    fail("repertoire: expanded openings must be a non-empty array");
+    return null;
+  }
   const byId = new Map();
   const counts = { white: 0, black: 0, maxPly: 0 };
-  data.openings.forEach((line, index) => {
+  openings.forEach((line, index) => {
     const label = `repertoire line[${index}] ${line?.id ?? "?"}`;
     if (!isNonEmptyString(line?.id)) return fail(`${label}: missing id`);
     if (byId.has(line.id)) fail(`${label}: duplicate id`);
@@ -216,66 +222,67 @@ async function validateCheckpoints(repertoire) {
     return { count: 0, gatePassed: 0 };
   }
   if (data.schema !== 1) fail(`checkpoints: schema must be 1, got ${JSON.stringify(data.schema)}`);
-  if (!isNonEmptyString(data.source?.name) || !isNonEmptyString(data.source?.license)) {
-    fail("checkpoints: source.name and source.license must be present");
-  }
-  if (!isNonEmptyString(data.generator)) fail("checkpoints: generator missing");
-  if (data.gate?.engine !== ENGINE_LABEL || data.gate?.depth !== GATE_DEPTH) {
-    fail(`checkpoints: gate metadata must match shared gate (${GATE_LABEL}, depth ${GATE_DEPTH}); got ${JSON.stringify(data.gate)}`);
-  }
-  if (
-    data.gate?.acceptToleranceCp !== GATE_ACCEPT_TOLERANCE_CP ||
-    data.gate?.distractorGapCp !== GATE_DISTRACTOR_GAP_CP
-  ) {
-    fail("checkpoints: gate tolerance/gap metadata does not match scripts/lib/checkpoint-gate.mjs");
+  for (const key of ["source", "generator", "gate"]) {
+    if (Object.prototype.hasOwnProperty.call(data, key)) {
+      fail(`checkpoints: unused top-level field "${key}" must not be stored`);
+    }
   }
   if (!Array.isArray(data.checkpoints) || data.checkpoints.length === 0) {
     fail("checkpoints: checkpoints must be a non-empty array");
     return { count: 0, gatePassed: 0 };
   }
   const seen = new Set();
+  const runtimeCheckpoints = [];
+  const positionsByLine = new Map();
+  const positionsFor = (line) => {
+    let positions = positionsByLine.get(line.id);
+    if (!positions) {
+      positions = [new Chess().fen(), ...replaySan(line.moves)];
+      positionsByLine.set(line.id, positions);
+    }
+    return positions;
+  };
   data.checkpoints.forEach((cp, index) => {
     const label = `checkpoint[${index}] ${cp?.id ?? "?"}`;
     if (!isNonEmptyString(cp?.id)) return fail(`${label}: missing id`);
     if (seen.has(cp.id)) fail(`${label}: duplicate id`);
     seen.add(cp.id);
+    for (const key of ["lineName", "eco", "color", "ply", "movesPrefix"]) {
+      if (Object.prototype.hasOwnProperty.call(cp, key)) {
+        fail(`${label}: unused field "${key}" must not be stored; runtime derives it from repertoire`);
+      }
+    }
     if (!isNonEmptyString(cp.lineId)) return fail(`${label}: missing lineId`);
     const line = repertoire?.byId.get(cp.lineId);
     if (!line) return fail(`${label}: lineId "${cp.lineId}" not found in repertoire`);
-    if (cp.lineName !== line.name) fail(`${label}: lineName does not match repertoire`);
-    if (cp.color !== line.color) fail(`${label}: color does not match repertoire line`);
-    if (cp.eco !== line.eco) fail(`${label}: eco does not match repertoire line`);
-    if (!isInt(cp.ply) || cp.ply < 0 || cp.ply >= line.moves.length) {
-      return fail(`${label}: ply ${cp.ply} out of range`);
+    // Repertoire-derived lineName/eco/color are the runtime values (checkpoints.ts).
+    if (!isNonEmptyString(line.name) || !isNonEmptyString(line.eco)) {
+      return fail(`${label}: repertoire line metadata is incomplete`);
+    }
+    if (line.color !== "white" && line.color !== "black") {
+      return fail(`${label}: repertoire line color is invalid`);
+    }
+    if (typeof cp.fen !== "string") return fail(`${label}: missing fen`);
+    const positions = positionsFor(line);
+    const matchingPlies = [];
+    for (let ply = 0; ply < line.moves.length; ply += 1) {
+      if (positions[ply] === cp.fen) matchingPlies.push(ply);
+    }
+    if (matchingPlies.length === 0) {
+      return fail(`${label}: fen does not match a position on repertoire line ${line.id}`);
     }
     const expectedParity = line.color === "white" ? 0 : 1;
-    if (cp.ply % 2 !== expectedParity) {
-      fail(`${label}: ply ${cp.ply} is not a move by the user's colour (${line.color})`);
+    const ply = matchingPlies.find((candidate) => candidate % 2 === expectedParity);
+    if (ply === undefined) {
+      return fail(`${label}: fen position is not a move by ${line.color} on ${line.id}`);
     }
-    if (!Array.isArray(cp.movesPrefix) || cp.movesPrefix.length !== cp.ply) {
-      return fail(`${label}: movesPrefix must have length ${cp.ply}`);
-    }
-    for (let i = 0; i < cp.ply; i += 1) {
-      if (cp.movesPrefix[i] !== line.moves[i]) {
-        return fail(`${label}: movesPrefix differs from repertoire line at index ${i}`);
-      }
-    }
-    let fens;
-    try {
-      fens = replaySan(cp.movesPrefix);
-    } catch (error) {
-      return fail(`${label}: movesPrefix illegal: ${error instanceof Error ? error.message : error}`);
-    }
-    const expectedFen = fens.length ? fens[fens.length - 1] : new Chess().fen();
-    if (cp.fen !== expectedFen) {
-      return fail(`${label}: fen does not equal the position after movesPrefix`);
-    }
+    const answer = line.moves[ply];
     const chess = sanityCheckFen(cp.fen, label);
     if (!chess) return;
     const side = line.color === "white" ? "w" : "b";
     if (chess.turn() !== side) fail(`${label}: side to move in fen is not ${line.color}`);
-    if (cp.answer !== line.moves[cp.ply]) {
-      fail(`${label}: answer "${cp.answer}" is not the repertoire move "${line.moves[cp.ply]}" at ply ${cp.ply}`);
+    if (cp.answer !== answer) {
+      fail(`${label}: answer "${cp.answer}" is not the repertoire move "${answer}" at the fen position`);
     }
     if (!isNonEmptyString(cp.prompt)) fail(`${label}: prompt missing`);
     if (!isNonEmptyString(cp.explanation)) fail(`${label}: explanation missing`);
@@ -292,6 +299,18 @@ async function validateCheckpoints(repertoire) {
     for (const option of cp.options) {
       if (!legal.has(option)) fail(`${label}: option "${option}" is not legal in fen`);
     }
+    runtimeCheckpoints.push({
+      id: cp.id,
+      lineId: cp.lineId,
+      lineName: line.name,
+      eco: line.eco,
+      color: line.color,
+      fen: cp.fen,
+      prompt: cp.prompt,
+      options: cp.options,
+      answer: cp.answer,
+      explanation: cp.explanation,
+    });
   });
 
   // Shared Stockfish gate: the same rules the app uses to hide checkpoints on-device.
@@ -300,7 +319,7 @@ async function validateCheckpoints(repertoire) {
   try {
     if (errors.length === 0) {
       await engine.start();
-      for (const cp of data.checkpoints) {
+      for (const cp of runtimeCheckpoints) {
         let result;
         try {
           result = await gateCheckpoint(cp, async (fen) => {
@@ -324,7 +343,6 @@ async function validateCheckpoints(repertoire) {
   }
   return { count: data.checkpoints.length, gatePassed };
 }
-
 // ---------------------------------------------------------------- puzzles
 async function validatePuzzles() {
   let data;

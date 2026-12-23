@@ -26,8 +26,6 @@ const CHECKPOINT: CheckpointRecord = {
   lineName: "Test line",
   eco: "D02",
   color: "white",
-  ply: 2,
-  movesPrefix: ["d4"],
   fen: "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1",
   prompt: "Which move?",
   options: ["c4", "d4", "e4", "a3"],

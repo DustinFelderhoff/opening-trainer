@@ -237,14 +237,8 @@ function contentAssetsPlugin(): Plugin {
           source: readFileSync(file),
         });
       }
-      const checkpoints = join(CONTENT_ROOT, "plans", "checkpoints.json");
-      if (existsSync(checkpoints)) {
-        this.emitFile({
-          type: "asset",
-          fileName: "content/plans/checkpoints.json",
-          source: readCompactJson(checkpoints),
-        });
-      }
+      // content/plans/checkpoints.json is bundled into the entry via the static
+      // import in src/lib/checkpoints.ts; no dist copy is emitted or fetched.
       // Lesson explanations are a runtime-cached static asset (never precached).
       // Extensionless on purpose so the Workbox precache glob and the size estimate
       // do not treat it as part of the offline shell; dev/preview serves the

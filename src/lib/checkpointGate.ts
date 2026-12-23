@@ -15,8 +15,6 @@ export interface CheckpointRecord {
   lineName: string;
   eco: string;
   color: "white" | "black";
-  ply: number;
-  movesPrefix: string[];
   fen: string;
   prompt: string;
   options: string[];

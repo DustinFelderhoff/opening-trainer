@@ -6,6 +6,13 @@
 // option is replayed with chess.js and the whole set must pass the Stockfish gate in
 // scripts/lib/checkpoint-gate.mjs (see validate.mjs) or the item is not shippable.
 //
+// Stored output is compact: schema + 10 checkpoints with id, lineId, fen, prompt,
+// options, answer, explanation only. Runtime checkpoints.ts derives lineName/eco/color
+// from repertoire.json via findLine(lineId), and validate.mjs re-derives the ply from
+// the repertoire position/FEN. Provenance (CC0 repertoire positions + original text)
+// and gate facts (Stockfish 17.1 lite-single depth 12, 50 cp tolerance, 150 cp gap)
+// live in this header and the validator rather than in the payload.
+//
 // Distractor policy: each distractor is a legal move that the shared gate scores at
 // least GATE_DISTRACTOR_GAP_CP (150 cp) worse than the answer, and the answer must be
 // within GATE_ACCEPT_TOLERANCE_CP (50 cp) of the best option. This keeps the quiz
@@ -19,6 +26,7 @@ import { readFile, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Chess } from "chess.js";
+import { readRepertoire } from "./lib/opening-repertoire.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CONTENT_ROOT = path.resolve(HERE, "..");
@@ -167,11 +175,6 @@ function buildCheckpoint(line, def) {
   return {
     id: def.id,
     lineId: line.id,
-    lineName: line.name,
-    eco: line.eco,
-    color: line.color,
-    ply: def.ply,
-    movesPrefix: line.moves.slice(0, def.ply),
     fen: chess.fen(),
     prompt: def.prompt,
     options,
@@ -182,7 +185,7 @@ function buildCheckpoint(line, def) {
 
 async function main() {
   const check = process.argv.includes("--check");
-  const repertoire = JSON.parse(await readFile(REPERTOIRE_FILE, "utf8"));
+  const repertoire = { openings: await readRepertoire(REPERTOIRE_FILE) };
   const byId = new Map(repertoire.openings.map((line) => [line.id, line]));
   const checkpoints = [];
   for (const def of CHECKPOINTS) {
@@ -190,21 +193,12 @@ async function main() {
     if (!line) throw new Error(`${def.id}: line ${def.lineId} not found in repertoire`);
     checkpoints.push(buildCheckpoint(line, def));
   }
+  // Compact output: provenance and gate facts stay in this generator/validator;
+  // runtime derives lineName/eco/color from repertoire.json via each lineId.
+  // Gate facts: Stockfish 17.1 lite-single, depth 12, accept tolerance 50 cp,
+  // distractor gap 150 cp (scripts/lib/checkpoint-gate.mjs).
   const output = {
     schema: SCHEMA_VERSION,
-    source: {
-      name: "lichess-org/chess-openings (positions and answer moves, CC0) + original checkpoint text written for Opening Trainer",
-      repertoireFile: "app/src/data/repertoire.json",
-      license: "CC0 1.0 for line data; original text authored for this project",
-    },
-    generator: "app/content/scripts/build-plans.mjs",
-    gate: {
-      note: "Every checkpoint must pass scripts/lib/checkpoint-gate.mjs (Stockfish 17.1 lite-single, depth 12) in validate.mjs; the app applies the same gate at load and hides failures.",
-      engine: "stockfish-17.1-lite-single",
-      depth: 12,
-      acceptToleranceCp: 50,
-      distractorGapCp: 150,
-    },
     checkpoints,
   };
   const json = `${JSON.stringify(output, null, 2)}\n`;

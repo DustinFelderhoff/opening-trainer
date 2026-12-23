@@ -1,34 +1,9 @@
 {
   "schema": 1,
-  "source": {
-    "name": "lichess-org/chess-openings (positions and answer moves, CC0) + original checkpoint text written for Opening Trainer",
-    "repertoireFile": "app/src/data/repertoire.json",
-    "license": "CC0 1.0 for line data; original text authored for this project"
-  },
-  "generator": "app/content/scripts/build-plans.mjs",
-  "gate": {
-    "note": "Every checkpoint must pass scripts/lib/checkpoint-gate.mjs (Stockfish 17.1 lite-single, depth 12) in validate.mjs; the app applies the same gate at load and hides failures.",
-    "engine": "stockfish-17.1-lite-single",
-    "depth": 12,
-    "acceptToleranceCp": 50,
-    "distractorGapCp": 150
-  },
   "checkpoints": [
     {
       "id": "london-poisoned-e3",
       "lineId": "d02-london-system-poisoned-pawn-variation",
-      "lineName": "London System: Poisoned Pawn Variation",
-      "eco": "D02",
-      "color": "white",
-      "ply": 6,
-      "movesPrefix": [
-        "d4",
-        "Nf6",
-        "Nf3",
-        "d5",
-        "Bf4",
-        "c5"
-      ],
       "fen": "rnbqkb1r/pp2pppp/5n2/2pp4/3P1B2/5N2/PPP1PPPP/RN1QKB1R w KQkq - 0 4",
       "prompt": "White to move after ...c5. Which move does this London System line play to support d4 and the bishop on f4?",
       "options": [
@@ -43,20 +18,6 @@
     {
       "id": "london-poisoned-nc3",
       "lineId": "d02-london-system-poisoned-pawn-variation",
-      "lineName": "London System: Poisoned Pawn Variation",
-      "eco": "D02",
-      "color": "white",
-      "ply": 8,
-      "movesPrefix": [
-        "d4",
-        "Nf6",
-        "Nf3",
-        "d5",
-        "Bf4",
-        "c5",
-        "e3",
-        "Qb6"
-      ],
       "fen": "rnb1kb1r/pp2pppp/1q3n2/2pp4/3P1B2/4PN2/PPP2PPP/RN1QKB1R w KQkq - 1 5",
       "prompt": "White to move after ...Qb6. The queen on b6 attacks the b2 pawn. Which move does this London System Poisoned Pawn line play?",
       "options": [
@@ -71,20 +32,6 @@
     {
       "id": "london-nbd2",
       "lineId": "d02-queen-s-pawn-game-london-system-3",
-      "lineName": "Queen's Pawn Game: London System",
-      "eco": "D02",
-      "color": "white",
-      "ply": 8,
-      "movesPrefix": [
-        "d4",
-        "d5",
-        "Nf3",
-        "Nf6",
-        "Bf4",
-        "c5",
-        "e3",
-        "Nc6"
-      ],
       "fen": "r1bqkb1r/pp2pppp/2n2n2/2pp4/3P1B2/4PN2/PPP2PPP/RN1QKB1R w KQkq - 1 5",
       "prompt": "White to move. Which move does this London System line play to develop the b1 knight?",
       "options": [
@@ -99,20 +46,6 @@
     {
       "id": "london-be2",
       "lineId": "a48-london-system-with-be2",
-      "lineName": "London System, with Be2",
-      "eco": "A48",
-      "color": "white",
-      "ply": 8,
-      "movesPrefix": [
-        "d4",
-        "Nf6",
-        "Nf3",
-        "g6",
-        "Bf4",
-        "Bg7",
-        "e3",
-        "d6"
-      ],
       "fen": "rnbqk2r/ppp1ppbp/3p1np1/8/3P1B2/4PN2/PPP2PPP/RN1QKB1R w KQkq - 0 5",
       "prompt": "White to move after ...d6. Which move does this London System line play to develop the f1 bishop?",
       "options": [
@@ -127,16 +60,6 @@
     {
       "id": "london-steinitz-dxc5",
       "lineId": "d00-queen-s-pawn-game-accelerated-london-system-steinitz-countergambit-accepted",
-      "lineName": "Queen's Pawn Game: Accelerated London System, Steinitz Countergambit Accepted",
-      "eco": "D00",
-      "color": "white",
-      "ply": 4,
-      "movesPrefix": [
-        "d4",
-        "d5",
-        "Bf4",
-        "c5"
-      ],
       "fen": "rnbqkbnr/pp2pppp/8/2pp4/3P1B2/8/PPP1PPPP/RN1QKBNR w KQkq - 0 3",
       "prompt": "White to move after 1.d4 d5 2.Bf4 c5. Black's c5 pawn attacks your d4 pawn. Which move does this Accelerated London System line play?",
       "options": [
@@ -151,17 +74,6 @@
     {
       "id": "caro-exchange-cxd5",
       "lineId": "b13-caro-kann-defense-exchange-variation-2",
-      "lineName": "Caro-Kann Defense: Exchange Variation",
-      "eco": "B13",
-      "color": "black",
-      "ply": 5,
-      "movesPrefix": [
-        "e4",
-        "c6",
-        "d4",
-        "d5",
-        "exd5"
-      ],
       "fen": "rnbqkbnr/pp2pppp/2p5/3P4/3P4/8/PPP2PPP/RNBQKBNR b KQkq - 0 3",
       "prompt": "White has captured on d5. Which move does this Caro-Kann Exchange line play to recapture?",
       "options": [
@@ -176,17 +88,6 @@
     {
       "id": "caro-classical-dxe4",
       "lineId": "b18-caro-kann-defense-classical-variation",
-      "lineName": "Caro-Kann Defense: Classical Variation",
-      "eco": "B18",
-      "color": "black",
-      "ply": 5,
-      "movesPrefix": [
-        "e4",
-        "c6",
-        "d4",
-        "d5",
-        "Nd2"
-      ],
       "fen": "rnbqkbnr/pp2pppp/2p5/3p4/3PP3/8/PPPN1PPP/R1BQKBNR b KQkq - 1 3",
       "prompt": "Black to move after 1.e4 c6 2.d4 d5 3.Nd2. Which move does this Caro-Kann Classical line play?",
       "options": [
@@ -201,17 +102,6 @@
     {
       "id": "caro-van-weersel-cxd5",
       "lineId": "b10-caro-kann-defense-accelerated-panov-attack-van-weersel-attack",
-      "lineName": "Caro-Kann Defense: Accelerated Panov Attack, Van Weersel Attack",
-      "eco": "B10",
-      "color": "black",
-      "ply": 5,
-      "movesPrefix": [
-        "e4",
-        "c6",
-        "c4",
-        "d5",
-        "cxd5"
-      ],
       "fen": "rnbqkbnr/pp2pppp/2p5/3P4/4P3/8/PP1P1PPP/RNBQKBNR b KQkq - 0 3",
       "prompt": "White captured on d5 with the c4 pawn. Which move does this Caro-Kann Accelerated Panov line play?",
       "options": [
@@ -226,19 +116,6 @@
     {
       "id": "caro-pseudo-scandinavian-qxd5",
       "lineId": "b10-caro-kann-defense-accelerated-panov-attack-pseudo-scandinavian",
-      "lineName": "Caro-Kann Defense: Accelerated Panov Attack, Pseudo-Scandinavian",
-      "eco": "B10",
-      "color": "black",
-      "ply": 7,
-      "movesPrefix": [
-        "e4",
-        "c6",
-        "c4",
-        "d5",
-        "exd5",
-        "cxd5",
-        "cxd5"
-      ],
       "fen": "rnbqkbnr/pp2pppp/8/3P4/8/8/PP1P1PPP/RNBQKBNR b KQkq - 0 4",
       "prompt": "White recaptured on d5 with the c-pawn. Which move does this line play?",
       "options": [
@@ -253,29 +130,6 @@
     {
       "id": "caro-karpov-nxe4",
       "lineId": "b17-caro-kann-defense-karpov-variation-modern-main-line",
-      "lineName": "Caro-Kann Defense: Karpov Variation, Modern Main Line",
-      "eco": "B17",
-      "color": "black",
-      "ply": 17,
-      "movesPrefix": [
-        "e4",
-        "c6",
-        "d4",
-        "d5",
-        "Nd2",
-        "dxe4",
-        "Nxe4",
-        "Nd7",
-        "Ng5",
-        "Ngf6",
-        "Bd3",
-        "e6",
-        "N1f3",
-        "Bd6",
-        "Qe2",
-        "h6",
-        "Ne4"
-      ],
       "fen": "r1bqk2r/pp1n1pp1/2pbpn1p/8/3PN3/3B1N2/PPP1QPPP/R1B1K2R b KQkq - 1 9",
       "prompt": "Black to move. White's knight has just moved to e4, where it attacks your knight on f6. Which move does this Caro-Kann Karpov line play?",
       "options": [
