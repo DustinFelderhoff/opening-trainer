@@ -32,7 +32,6 @@ import {
   missNote,
   nextFamily,
   nextPosition,
-  orderedFamilies,
   patternNameForNode,
   teachingSequence,
 } from "../lib/londonTree";
@@ -68,8 +67,6 @@ export interface LondonTrainerViewProps {
 
 function startNodeId(tree: LondonTree, nodeId?: string): string {
   if (nodeId && tree.nodes[nodeId]) return nodeId;
-  const first = orderedFamilies(tree)[0];
-  if (first && tree.nodes[first.rootNode]) return first.rootNode;
   return tree.root;
 }
 
@@ -379,7 +376,10 @@ export function LondonTrainerView({
     });
   const handleNextFamily = () =>
     setState((current) => {
-      const family = familyForNode(tree, node);
+      const family = familyForNode(
+        tree,
+        tree.nodes[current.nodeId] ?? node,
+      );
       const next = nextFamily(tree, family?.id);
       return next ? openTrainerNode(tree, current, next.rootNode) : current;
     });

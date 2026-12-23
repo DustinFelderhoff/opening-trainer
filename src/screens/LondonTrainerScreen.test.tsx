@@ -85,14 +85,14 @@ function actionButtons(markup: string) {
 }
 
 describe("London trainer state transitions", () => {
-  it("starts at the first teaching-order family root in walkthrough", () => {
+  it("starts at the root node in walkthrough", () => {
     const state = initialTrainerState(tree);
-    expect(state.nodeId).toBe("d5");
+    expect(state.nodeId).toBe("root");
     expect(state.mode).toBe("walkthrough");
     expect(state.explain).toBe(true);
-    expect(state.visited).toEqual(["d5"]);
-    expect(initialTrainerState(tree, "root").nodeId).toBe("root");
-    expect(initialTrainerState(tree, "missing").nodeId).toBe("d5");
+    expect(state.visited).toEqual(["root"]);
+    expect(initialTrainerState(tree, "d5").nodeId).toBe("d5");
+    expect(initialTrainerState(tree, "missing").nodeId).toBe("root");
   });
 
   it("opens unseen nodes as walkthrough and seen nodes as recall", () => {
@@ -245,7 +245,7 @@ describe("LondonTrainerView", () => {
     ]);
   });
 
-  it("renders the miss eval from stored numbers with replay/retry from the same node", () => {
+  it("renders the miss eval from stored numbers with retry from the same node", () => {
     const missed = applyTrainerMiss(
       { ...initialTrainerState(tree, "d5"), mode: "recall" },
       "Bf4",

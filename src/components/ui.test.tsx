@@ -6,6 +6,7 @@ import {
   Alert,
   BackButton,
   Button,
+  Card,
   CoachBubble,
   Disclosure,
   Eyebrow,
@@ -412,6 +413,22 @@ describe("StatusLine", () => {
     expect(success).toContain('data-status-line="success"');
     expect(success).toContain("font-semibold");
     expect(success).toContain("text-pine-text");
+  });
+});
+
+describe("Card", () => {
+  it("owns the card shell and padding tokens", () => {
+    const plain = html(<Card>Body</Card>);
+    expect(plain).toContain("<section");
+    expect(plain).toContain("overflow-hidden");
+    expect(plain).toContain("rounded-3xl");
+    expect(plain).toContain("border-paper-deep");
+    expect(plain).toContain("bg-card");
+    expect(plain).toContain("shadow-sm");
+    expect(html(<Card padding="sm">Small</Card>)).toContain("p-4");
+    expect(html(<Card padding="md" className="mt-2">Medium</Card>)).toContain(
+      "p-6 mt-2",
+    );
   });
 });
 

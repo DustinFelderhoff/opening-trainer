@@ -527,16 +527,6 @@ export function loadLondonContent(baseHref?: string): Promise<LondonContentResul
   return promise;
 }
 
-/** Alias used by screens that only need the combined London content result. */
-export function loadLondonTree(baseHref?: string): Promise<LondonContentResult> {
-  return loadLondonContent(baseHref);
-}
-
-/** Alias used by screens that only need the combined London content result. */
-export function loadLondonPatterns(baseHref?: string): Promise<LondonContentResult> {
-  return loadLondonContent(baseHref);
-}
-
 export function clearLondonContentCacheForTests(): void {
   memory.clear();
   warned = false;

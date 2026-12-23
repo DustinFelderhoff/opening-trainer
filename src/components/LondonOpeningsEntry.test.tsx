@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { parseLondonContent } from "../lib/londonContent";
 import { orderedFamilies } from "../lib/londonTree";
-import { LondonOpeningsEntry } from "./LondonOpeningsEntry";
+import {
+  LondonOpeningsEntry,
+  type LondonOpeningsEntryProps,
+} from "./LondonOpeningsEntry";
 
 const content = parseLondonContent(
   JSON.parse(
@@ -27,7 +30,6 @@ function render(query = "") {
     <LondonOpeningsEntry
       query={query}
       onOpenNode={noop}
-      onLearn={noop}
       initialContent={content}
     />,
   );
@@ -62,12 +64,23 @@ describe("LondonOpeningsEntry", () => {
     expect(out).toContain("22 legacy lines");
     const legacy = content.tree.legacyLines;
     expect(legacy).toHaveLength(22);
+    const props: LondonOpeningsEntryProps = { query: "", onOpenNode: noop };
+    expect("onLearn" in props).toBe(false);
     for (const line of legacy) {
       expect(out).toContain(`data-line-id="${line.lineId}"`);
       expect(out).toContain(
         line.name.replace(/&/g, "&amp;").replace(/'/g, "&#x27;"),
       );
     }
+    expect(out).toContain("1. d4");
+    const referencePanel = out.slice(
+      out.indexOf('id="london-reference-variations"'),
+    );
+    expect(referencePanel).not.toContain("<button");
+    expect(referencePanel).not.toContain("<a ");
+    expect(referencePanel).not.toContain("onclick");
+    expect(referencePanel).not.toContain('role="button"');
+    expect(referencePanel).not.toContain("tabindex");
     expect(out).not.toContain(">Drill</button>");
   });
 
@@ -94,7 +107,7 @@ describe("LondonOpeningsEntry", () => {
 
   it("shows a loading line until the lazy content resolves", () => {
     const out = renderToStaticMarkup(
-      <LondonOpeningsEntry query="" onOpenNode={vi.fn()} onLearn={vi.fn()} />,
+      <LondonOpeningsEntry query="" onOpenNode={vi.fn()} />,
     );
     expect(out).toContain("London System · one setup");
     expect(out).toContain("Loading London…");

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -15,6 +16,7 @@ import type { Color, ProgressData } from "../lib/types";
 import { CheckIcon, CloseIcon, SearchIcon } from "../components/Icons";
 import { MasteryBar } from "../components/MasteryBar";
 import {
+  Alert,
   Button,
   Disclosure,
   Eyebrow,
@@ -26,7 +28,6 @@ import {
 } from "../components/ui";
 import {
   filterOpeningFamilies,
-  normalizeOpeningSearch,
   openingFamilies,
   openingFamilyNameMatches,
   pickContinueLine,
@@ -40,7 +41,7 @@ const NON_LONDON_OPENINGS = repertoire.openings.filter(
 interface LondonEntryComponentProps {
   query: string;
   onOpenNode: (nodeId: string) => void;
-  onLearn: (lineId: string) => void;
+  onMatchesChange?: (matches: boolean) => void;
 }
 
 const loadLondonEntry = () =>
@@ -138,33 +139,40 @@ export function OpeningsScreen({
   const wasSearchingRef = useRef(isSearching);
   const [LondonEntry, setLondonEntry] =
     useState<ComponentType<LondonEntryComponentProps> | null>(null);
+  const [londonLoadError, setLondonLoadError] = useState(false);
+  const [londonRetryNonce, setLondonRetryNonce] = useState(0);
+  const [londonMatches, setLondonMatches] = useState<boolean | null>(null);
+  const handleLondonMatches = useCallback(
+    (matches: boolean) => setLondonMatches(matches),
+    [],
+  );
   useEffect(() => {
     let active = true;
+    setLondonLoadError(false);
     void loadLondonEntry()
       .then((component) => {
         if (active) setLondonEntry(() => component);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setLondonLoadError(true);
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [londonRetryNonce]);
+  const changeQuery = (next: string) => {
+    setLondonMatches(null);
+    onQueryChange(next);
+  };
   const whiteCount = linesForGroup("white").length;
   const blackCount = linesForGroup("black").length;
   const allFamilies = openingFamilies(NON_LONDON_OPENINGS, mainLines);
   const visibleFamilies = isSearching
     ? filterOpeningFamilies(allFamilies, query)
     : allFamilies.filter((family) => family.color === selectedColor);
-  const londonQueryMatch =
-    isSearching &&
-    (openingFamilyNameMatches("London System one setup", query) ||
-      /^(?:1)?(?:d5|nf6|g6|d6|c6|e6|c5|f5|nc6|e5)$/i.test(
-        normalizeOpeningSearch(query),
-      ));
-  const showLondon = isSearching
-    ? londonQueryMatch || visibleFamilies.length === 0
-    : selectedColor === "white";
-  const noMatches = isSearching && visibleFamilies.length === 0 && !showLondon;
+  const showLondonSlot = selectedColor === "white" || isSearching;
+  const noMatches =
+    isSearching && visibleFamilies.length === 0 && londonMatches === false;
   const defaultOpenId = allFamilies.find(
     (family) => family.color === selectedColor,
   )?.id;
@@ -219,7 +227,7 @@ export function OpeningsScreen({
           value={query}
           onChange={(event) => {
             if (!isSearching) preSearchScrollRef.current = window.scrollY;
-            onQueryChange(event.target.value);
+            changeQuery(event.target.value);
           }}
           placeholder="Search by name or ECO code…"
           className="min-h-12 w-full rounded-2xl border border-paper-deep bg-card py-2.5 pl-11 pr-12 text-base text-ink shadow-sm placeholder:text-ink-soft focus:border-amber"
@@ -227,7 +235,7 @@ export function OpeningsScreen({
         {query.length > 0 && !noMatches && (
           <IconButton
             aria-label="Clear search"
-            onClick={() => onQueryChange("")}
+            onClick={() => changeQuery("")}
             className="absolute right-1 top-1/2 -translate-y-1/2"
           >
             <CloseIcon className="h-5 w-5" />
@@ -235,35 +243,52 @@ export function OpeningsScreen({
         )}
       </label>
 
-      {noMatches ? (
-        <div className="rounded-panel border border-paper-deep bg-card p-4 text-center">
-          <p className="text-sm leading-relaxed text-ink-soft">
-            No lines match “{trimmedQuery}”. Try another variation name or ECO code.
-          </p>
-          <Button
-            variant="secondary"
-            size="sm"
-            className="mt-3"
-            onClick={() => onQueryChange("")}
-          >
-            Clear search
-          </Button>
-        </div>
-      ) : (
-        <div className="space-y-3">
-          {showLondon &&
-            (LondonEntry ? (
-              <LondonEntry
-                query={query}
-                onOpenNode={(nodeId) => onOpenLondon?.(nodeId)}
-                onLearn={onLearn}
-              />
-            ) : (
-              <p role="status" className="text-sm text-ink-soft">
-                Loading London…
-              </p>
-            ))}
-          {visibleFamilies.map((family) => {
+      <div className="space-y-3">
+        {showLondonSlot &&
+          (LondonEntry ? (
+            <LondonEntry
+              query={query}
+              onOpenNode={(nodeId) => onOpenLondon?.(nodeId)}
+              onMatchesChange={handleLondonMatches}
+            />
+          ) : londonLoadError ? (
+            <Alert
+              tone="info"
+              action={
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setLondonRetryNonce((n) => n + 1)}
+                >
+                  Retry
+                </Button>
+              }
+            >
+              London content needs one online visit first.
+            </Alert>
+          ) : (
+            <p role="status" className="text-sm text-ink-soft">
+              Loading London…
+            </p>
+          ))}
+        {noMatches && (
+          <div className="rounded-panel border border-paper-deep bg-card p-4 text-center">
+            <p className="text-sm leading-relaxed text-ink-soft">
+              No lines match “{trimmedQuery}”. Try another variation name or ECO
+              code.
+            </p>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-3"
+              onClick={() => changeQuery("")}
+            >
+              Clear search
+            </Button>
+          </div>
+        )}
+        {!noMatches &&
+          visibleFamilies.map((family) => {
             const open =
               isSearching ||
               (expandedFamilies[family.id] ?? family.id === defaultOpenId);
@@ -395,8 +420,7 @@ export function OpeningsScreen({
               </section>
             );
           })}
-        </div>
-      )}
+      </div>
 
       {(stickyLondon || stickyLine) && (
         <StickyNext label="Openings next step">

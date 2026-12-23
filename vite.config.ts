@@ -13,6 +13,8 @@ import {
 
 const APP_ROOT = fileURLToPath(new URL(".", import.meta.url));
 const CONTENT_ROOT = resolve(APP_ROOT, "content");
+const LONDON_CHUNK_NAME_RE = /london/i;
+const LONDON_CHUNK_URL_RE = /\/assets\/[^/]*london[^/]*\.mjs$/i;
 const ENGINE_JS_FILE = "stockfish-17.1-lite-single-03e3232.js";
 const ENGINE_WASM_FILE = "stockfish-17.1-lite-single-03e3232.wasm";
 const ENGINE_SOURCE_CANDIDATES = [
@@ -206,7 +208,26 @@ function contentAssetsPlugin(): Plugin {
     configurePreviewServer(server) {
       server.middlewares.use(contentMiddleware);
     },
-    generateBundle() {
+    generateBundle(_options, bundle) {
+      for (const [fileName, output] of Object.entries(bundle)) {
+        if (output.type !== "chunk" || !fileName.endsWith(".mjs")) continue;
+        if (!LONDON_CHUNK_URL_RE.test(`/${fileName}`)) {
+          this.error(
+            `London lazy chunk ${fileName} is not matched by the runtime cache rule`,
+          );
+        }
+        for (const [otherName, other] of Object.entries(bundle)) {
+          if (
+            other.type === "chunk" &&
+            !otherName.endsWith(".mjs") &&
+            other.imports.includes(fileName)
+          ) {
+            this.error(
+              `London lazy chunk ${fileName} is statically imported by ${otherName}; it would drop out of the offline precache`,
+            );
+          }
+        }
+      }
       for (const file of walkFiles(join(CONTENT_ROOT, "packs", "puzzles"))) {
         if (!file.endsWith(".lpk")) continue;
         const rel = relative(CONTENT_ROOT, file).replace(/\\/g, "/");
@@ -283,7 +304,7 @@ export default defineConfig({
         // London lazy screens are runtime-cached, never precached (plan §6): the .mjs
         // extension keeps them out of the Workbox globPatterns precache list.
         chunkFileNames: (chunkInfo: { name: string }) =>
-          /london/i.test(chunkInfo.name)
+          LONDON_CHUNK_NAME_RE.test(chunkInfo.name)
             ? "assets/[name]-[hash].mjs"
             : "assets/[name]-[hash].js",
       },
@@ -372,7 +393,7 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /\/assets\/(?:London|london)[^/]*\.mjs$/,
+            urlPattern: LONDON_CHUNK_URL_RE,
             handler: "CacheFirst",
             options: {
               cacheName: "opening-trainer-london-chunks-v1",

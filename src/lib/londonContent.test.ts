@@ -6,8 +6,6 @@ import {
   LONDON_OFFLINE_MESSAGE,
   clearLondonContentCacheForTests,
   loadLondonContent,
-  loadLondonPatterns,
-  loadLondonTree,
   parseLondonContent,
   type LondonPatterns,
   type LondonTree,
@@ -266,13 +264,6 @@ describe("loadLondonContent", () => {
       "https://example.test/app/content/london/tree.json",
       "https://example.test/app/content/london/patterns.json",
     ]);
-    // loadLondonTree / loadLondonPatterns aliases share the same memo.
-    await expect(loadLondonTree("https://example.test/app/")).resolves.toMatchObject({
-      ok: true,
-    });
-    await expect(loadLondonPatterns("https://example.test/app/")).resolves.toMatchObject({
-      ok: true,
-    });
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 

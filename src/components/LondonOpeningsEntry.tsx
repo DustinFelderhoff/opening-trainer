@@ -1,16 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronRightIcon } from "./Icons";
-import { Alert, Button, Disclosure, Eyebrow } from "./ui";
+import { Alert, Button, Card, Disclosure, Eyebrow } from "./ui";
 import { MasteryBar } from "./MasteryBar";
 import {
   LONDON_UNAVAILABLE_MESSAGE,
   loadLondonContent,
   type LondonContent,
 } from "../lib/londonContent";
-import {
-  legacyReferenceLines,
-  orderedFamilies,
-} from "../lib/londonTree";
+import { legacyReferenceLines, orderedFamilies } from "../lib/londonTree";
+import { formatMoveSequence } from "../lib/moveText";
 import {
   normalizeOpeningSearch,
   openingFamilyNameMatches,
@@ -19,15 +17,42 @@ import {
 export interface LondonOpeningsEntryProps {
   query: string;
   onOpenNode: (nodeId: string) => void;
-  onLearn: (lineId: string) => void;
+  onMatchesChange?: (matches: boolean) => void;
   initialContent?: LondonContent;
+}
+
+function londonEntryMatches(content: LondonContent, query: string): boolean {
+  const trimmed = query.trim();
+  if (!trimmed) return true;
+  if (openingFamilyNameMatches("London System one setup", trimmed)) return true;
+  const normalized = normalizeOpeningSearch(trimmed);
+  if (
+    orderedFamilies(content.tree).some((family) =>
+      openingFamilyNameMatches(
+        `1...${family.firstMove} ${family.label} ${family.firstMove}`,
+        trimmed,
+      ),
+    )
+  ) {
+    return true;
+  }
+  if (
+    legacyReferenceLines(content.tree).some(
+      (line) =>
+        openingFamilyNameMatches(line.name, trimmed) ||
+        normalizeOpeningSearch(line.eco).includes(normalized),
+    )
+  ) {
+    return true;
+  }
+  return /^(?:1)?(?:d5|nf6|g6|d6|c6|e6|c5|f5|nc6|e5)$/i.test(normalized);
 }
 
 /** One London entry for Openings: families in teaching order + legacy reference disclosure. */
 export function LondonOpeningsEntry({
   query,
   onOpenNode,
-  onLearn,
+  onMatchesChange,
   initialContent,
 }: LondonOpeningsEntryProps) {
   const [content, setContent] = useState<LondonContent | null>(
@@ -55,6 +80,11 @@ export function LondonOpeningsEntry({
     };
   }, [initialContent, retryNonce]);
 
+  const matches = content ? londonEntryMatches(content, query) : null;
+  useEffect(() => {
+    if (matches !== null) onMatchesChange?.(matches);
+  }, [matches, onMatchesChange]);
+
   const header = (
     <div className="px-4 py-3">
       <span className="min-w-0">
@@ -74,16 +104,16 @@ export function LondonOpeningsEntry({
   );
 
   const shell = (body: ReactNode) => (
-    <section className="overflow-hidden rounded-3xl border border-paper-deep bg-card shadow-sm">
+    <Card>
       {header}
       {body}
-    </section>
+    </Card>
   );
 
   if (!content) {
     if (error) {
       return shell(
-        <div className="border-t border-paper-deep p-4">
+        <div className="p-4">
           <Alert
             tone="info"
             action={
@@ -102,20 +132,22 @@ export function LondonOpeningsEntry({
       );
     }
     return shell(
-      <p role="status" className="border-t border-paper-deep px-4 py-3 text-sm text-ink-soft">
+      <p role="status" className="px-4 py-3 text-sm text-ink-soft">
         Loading London…
       </p>,
     );
   }
+
+  if (!matches) return null;
 
   const { tree } = content;
   const trimmed = query.trim();
   const isSearching = trimmed.length > 0;
   const normalized = normalizeOpeningSearch(trimmed);
   const nameMatches =
-    !isSearching || openingFamilyNameMatches("London System one setup", trimmed);
-  const allFamilies = orderedFamilies(tree);
-  const families = allFamilies.filter(
+    !isSearching ||
+    openingFamilyNameMatches("London System one setup", trimmed);
+  const families = orderedFamilies(tree).filter(
     (family) =>
       !isSearching ||
       nameMatches ||
@@ -124,44 +156,25 @@ export function LondonOpeningsEntry({
         trimmed,
       ),
   );
-  const allLegacy = legacyReferenceLines(tree);
-  const legacy = allLegacy.filter(
+  const legacy = legacyReferenceLines(tree).filter(
     (line) =>
       !isSearching ||
       nameMatches ||
       openingFamilyNameMatches(line.name, trimmed) ||
       normalizeOpeningSearch(line.eco).includes(normalized),
   );
-  if (isSearching && families.length === 0 && legacy.length === 0) return null;
-
-  const referenceList = legacy.map((line) => (
-    <li key={line.lineId} data-line-id={line.lineId}>
-      <button
-        type="button"
-        onClick={() => onLearn(line.lineId)}
-        className="flex min-h-11 w-full items-start gap-2 px-4 py-2 text-left transition-colors hover:bg-paper/60"
-      >
-        <span className="mt-0.5 shrink-0 rounded bg-sand px-1.5 py-0.5 text-sm font-bold leading-tight tracking-wide text-ink-soft">
-          {line.eco}
-        </span>
-        <span className="min-w-0 flex-1 text-base leading-snug text-ink">
-          {line.name}
-        </span>
-      </button>
-    </li>
-  ));
 
   return shell(
     <>
-      <div className="border-t border-paper-deep">
-        <ul className="divide-y divide-paper-deep">
+      <div>
+        <ul>
           {families.map((family) => (
             <li key={family.id} data-london-family={family.id}>
               <button
                 type="button"
                 onClick={() => onOpenNode(family.rootNode)}
                 aria-label={`1...${family.firstMove}, ${family.nodeCount} positions${family.ownCount > 0 ? `, ${family.ownCount} of your games` : ""}`}
-                className="flex min-h-11 w-full items-start gap-2 px-4 py-2 text-left transition-colors hover:bg-paper/60"
+                className="flex min-h-11 w-full items-start gap-2 px-4 py-2 text-left"
               >
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -197,29 +210,42 @@ export function LondonOpeningsEntry({
           ))}
         </ul>
       </div>
-      <div className="border-t border-paper-deep">
-        <Disclosure
-          id="london-reference-variations"
-          open={isSearching ? legacy.length > 0 : referenceOpen}
-          disabled={isSearching}
-          disabledHint="Expanded while searching"
-          onToggle={() => setReferenceOpen((open) => !open)}
-          trigger={
-            <span className="flex min-h-11 w-full items-center gap-2 px-4 py-2 text-left">
-              <span className="min-w-0 flex-1 text-base font-semibold text-ink">
-                Reference variations
+      {(!isSearching || legacy.length > 0) && (
+        <div>
+          <Disclosure
+            id="london-reference-variations"
+            open={isSearching ? legacy.length > 0 : referenceOpen}
+            disabled={isSearching}
+            disabledHint="Expanded while searching"
+            onToggle={() => setReferenceOpen((open) => !open)}
+            trigger={
+              <span className="flex min-h-11 w-full items-center gap-2 px-4 py-2 text-left">
+                <span className="min-w-0 flex-1 text-base font-semibold text-ink">
+                  Reference variations
+                </span>
+                <span className="shrink-0 text-sm text-ink-soft">
+                  {legacyReferenceLines(tree).length} legacy lines
+                </span>
               </span>
-              <span className="shrink-0 text-sm text-ink-soft">
-                {allLegacy.length} legacy lines
-              </span>
-            </span>
-          }
-        >
-          <ul className="divide-y divide-paper-deep border-t border-paper-deep">
-            {referenceList}
-          </ul>
-        </Disclosure>
-      </div>
+            }
+          >
+            <ul>
+              {legacy.map((line) => (
+                <li
+                  key={line.lineId}
+                  data-line-id={line.lineId}
+                  className="px-4 py-2"
+                >
+                  <p className="text-base leading-snug text-ink">{line.name}</p>
+                  <p className="mt-0.5 text-sm leading-snug text-ink-soft">
+                    {line.eco} · {formatMoveSequence(line.moves)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        </div>
+      )}
     </>,
   );
 }
