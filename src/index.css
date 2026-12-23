@@ -117,19 +117,13 @@
   width: 100%;
 }
 
-.board-wrap,
-.board-instruction {
+.board-wrap {
   width: min(100%, 480px, max(12rem, calc(100dvh - 23rem)));
   margin-inline: auto;
 }
 
-.board-instruction {
-  margin-bottom: 0.5rem;
-}
-
 @media (max-width: 480px) and (max-height: 800px) {
-  .board-wrap,
-  .board-instruction {
+  .board-wrap {
     width: min(100%, 480px, max(17.5rem, calc(100dvh - 28rem)));
   }
 }
@@ -179,26 +173,6 @@
   min-height: 0;
   overflow: hidden;
   container-type: size;
-}
-
-.puzzle-board-area--learn {
-  min-height: 15rem;
-}
-
-.puzzle-player--learn--final {
-  height: calc(100svh - 5.75rem);
-}
-
-.learn-block--final {
-  height: 17rem;
-}
-
-@media (max-height: 42rem) {
-  .puzzle-player--learn {
-    height: auto;
-    max-height: calc(100svh - 7.5rem);
-    overflow-y: auto;
-  }
 }
 
 .puzzle-board-area .board-shell {
