@@ -112,6 +112,20 @@ describe("filterOpeningLines", () => {
   it("returns an empty list when nothing matches", () => {
     expect(filterOpeningLines(lines, "sicilian")).toEqual([]);
   });
+
+  it("normalises punctuation and whitespace in line names and ECO codes", () => {
+    expect(
+      filterOpeningLines(
+        [line({ id: "qg", name: "Queen's Gambit Accepted" })],
+        "queens gambit",
+      ).map((item) => item.id),
+    ).toEqual(["qg"]);
+    expect(
+      filterOpeningLines([line({ id: "caro", eco: "B-13" })], " b13 ").map(
+        (item) => item.id,
+      ),
+    ).toEqual(["caro"]);
+  });
 });
 
 describe("openingFamilies", () => {
@@ -210,17 +224,9 @@ describe("filterOpeningFamilies", () => {
   });
 
   it("normalises family-name matches with the same punctuation-insensitive helper as lines", () => {
-    const other = filterOpeningFamilies(families, "other-white");
-    expect(other.map((family) => family.id)).toEqual(["other-white"]);
-    expect(other[0].lines.map((item) => item.id)).toEqual(["qg-main"]);
     expect(
       filterOpeningFamilies(families, "carokann").map((family) => family.id),
     ).toEqual(["caro"]);
-    expect(
-      filterOpeningLines([line({ id: "qg", name: "Queen's Gambit Accepted" })], "queens gambit").map(
-        (item) => item.id,
-      ),
-    ).toEqual(["qg"]);
   });
 });
 

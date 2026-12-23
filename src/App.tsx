@@ -51,6 +51,10 @@ import {
   type FocusFlowState,
 } from "./lib/focusFlow";
 import { loadFocusFlowState } from "./lib/focusFlowStorage";
+import {
+  createLearningStartController,
+  learningStartCancelKey,
+} from "./lib/learningStart";
 import type { MainLinesContent } from "./lib/lessonContent";
 import { buildDailyPlan } from "./lib/plan";
 import {
@@ -230,12 +234,12 @@ export default function App() {
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
-  const learningRunRef = useRef(0);
+  const learningStart = useState(createLearningStartController)[0];
   useEffect(
     () => () => {
-      learningRunRef.current += 1;
+      learningStart.cancel();
     },
-    [view],
+    [learningStart, learningStartCancelKey({ view, session, boardPlayer })],
   );
   useEffect(() => {
     let active = true;
@@ -543,17 +547,7 @@ export default function App() {
   const runLearningStart = (
     apply: (start: LearningSessionStart | null) => void,
   ) => {
-    const run = ++learningRunRef.current;
-    void loadLearningStart(progressRef).then((start) => {
-      if (run === learningRunRef.current) {
-        apply(start);
-      } else {
-        setNotice({
-          tone: "success",
-          text: "Still loading your lines — tap again",
-        });
-      }
-    });
+    learningStart.start(() => loadLearningStart(progressRef), apply);
   };
 
   const handleStartLearning = () => {

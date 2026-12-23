@@ -223,6 +223,7 @@ export function OpeningsScreen({
                   id={`opening-family-${family.id}`}
                   open={open}
                   disabled={isSearching}
+                  disabledHint="Expanded while searching"
                   onToggle={() => {
                     if (!isSearching) onToggleFamily(family.id, !open);
                   }}
@@ -271,7 +272,7 @@ export function OpeningsScreen({
                     {isSearching && (
                       <p className="px-4 pt-3 text-sm text-ink-soft">
                         {openingFamilyNameMatches(family.name, query)
-                          ? `Family name matches “${trimmedQuery}” · ${family.lines.length} lines`
+                          ? `Family name matches “${trimmedQuery}” · ${family.lines.length} ${family.lines.length === 1 ? "line" : "lines"}`
                           : `${family.lines.length} of ${allTotal} lines match “${trimmedQuery}”`}
                       </p>
                     )}

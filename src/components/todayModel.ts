@@ -356,16 +356,18 @@ export function pickPrimaryAction(input: {
 /** Status line at the top of the "Up next" hero. */
 export function upNextStatusLine(input: {
   nextLineName: string | null;
+  nextLineIsGeneric?: boolean;
   dueCount: number;
   learnedToday: number;
   goal: number;
 }): string {
-  const { nextLineName, dueCount, learnedToday, goal } = input;
-  const next = nextLineName
-    ? nextLineName === "Next line"
-      ? "Next line"
-      : `Next line: ${nextLineName}`
-    : "No new line left";
+  const { nextLineName, nextLineIsGeneric = false, dueCount, learnedToday, goal } =
+    input;
+  const next = nextLineIsGeneric
+    ? "Next line"
+    : nextLineName
+      ? `Next line: ${nextLineName}`
+      : "No new line left";
   return `${next} · ${dueCount} due to review · ${learnedToday} learned today (goal ${goal})`;
 }
 

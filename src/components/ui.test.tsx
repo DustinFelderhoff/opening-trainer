@@ -66,7 +66,14 @@ describe("Disclosure", () => {
     expect(enabled).not.toContain("Expanded while searching");
 
     const disabled = html(
-      <Disclosure id="p2" open disabled onToggle={() => {}} trigger="London">
+      <Disclosure
+        id="p2"
+        open
+        disabled
+        disabledHint="Expanded while searching"
+        onToggle={() => {}}
+        trigger="London"
+      >
         Body
       </Disclosure>,
     );
@@ -74,6 +81,15 @@ describe("Disclosure", () => {
     expect(disabled).toContain('aria-describedby="p2-hint"');
     expect(disabled).toContain("Expanded while searching");
     expect(disabled).not.toContain("hover:bg-paper/60");
+
+    const noHint = html(
+      <Disclosure id="p3" open disabled onToggle={() => {}} trigger="London">
+        Body
+      </Disclosure>,
+    );
+    expect(noHint).toContain('aria-disabled="true"');
+    expect(noHint).not.toContain("aria-describedby");
+    expect(noHint).not.toContain("Expanded while searching");
   });
 });
 

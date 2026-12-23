@@ -370,6 +370,7 @@ export interface DisclosureProps {
   open: boolean;
   onToggle: () => void;
   disabled?: boolean;
+  disabledHint?: string;
   trigger: ReactNode;
   variant?: "row" | "button";
   children: ReactNode;
@@ -380,6 +381,7 @@ export function Disclosure({
   open,
   onToggle,
   disabled = false,
+  disabledHint,
   trigger,
   variant = "row",
   children,
@@ -387,6 +389,7 @@ export function Disclosure({
   const generatedId = useId();
   const panelId = id ?? generatedId;
   const hintId = `${panelId}-hint`;
+  const hint = disabled ? disabledHint : undefined;
   return (
     <>
       <button
@@ -394,7 +397,7 @@ export function Disclosure({
         aria-expanded={open}
         aria-controls={panelId}
         aria-disabled={disabled || undefined}
-        aria-describedby={disabled ? hintId : undefined}
+        aria-describedby={hint ? hintId : undefined}
         onClick={disabled ? undefined : onToggle}
         className={
           variant === "row"
@@ -414,9 +417,9 @@ export function Disclosure({
           aria-hidden="true"
         />
       </button>
-      {disabled && (
+      {hint && (
         <span id={hintId} className="sr-only">
-          Expanded while searching
+          {hint}
         </span>
       )}
       <div id={panelId} hidden={!open}>

@@ -265,10 +265,10 @@ export function TodayScreen({
   const remainingNew = remainingNewAllowance(progress, today, newLineLimit);
   const nextStart = startLearningSession(repertoire, progress, mainLines);
   const nextLineName = nextStart
-    ? ((mainLines &&
+    ? (mainLines &&
         repertoire.openings.find((opening) => opening.id === nextStart.lineId)
           ?.name) ||
-      "Next line")
+      null
     : null;
   const activeCheckpoint = showCheckpointId
     ? CHECKPOINT_BY_ID.get(showCheckpointId)
@@ -515,6 +515,7 @@ export function TodayScreen({
   });
   const upNextLine = upNextStatusLine({
     nextLineName,
+    nextLineIsGeneric: Boolean(nextStart) && nextLineName === null,
     dueCount,
     learnedToday: introducedToday,
     goal: newLineLimit,

@@ -186,10 +186,20 @@ describe("OpeningsScreen", () => {
       ],
     };
     const out = renderScreen({ query: "alpha", mainLines });
-    expect(out).toContain(
-      `Family name matches “alpha” · 1 lines`,
-    );
-    expect(out).not.toContain(`1 of 1 lines match “alpha”`);
+    expect(out).toContain("Family name matches “alpha” · 1 line");
+    expect(out).not.toContain("1 of 1 lines match “alpha”");
+
+    const twoLines = {
+      openings: [
+        {
+          ...mainLines.openings[0],
+          lineIds: [first.id, repertoire.openings[1].id],
+        },
+      ],
+    };
+    const twoOut = renderScreen({ query: "alpha", mainLines: twoLines });
+    expect(twoOut).toContain("Family name matches “alpha” · 2 lines");
+    expect(twoOut).not.toContain("2 of 2 lines match “alpha”");
   });
 });
 

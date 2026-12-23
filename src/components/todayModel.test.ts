@@ -171,12 +171,21 @@ describe("upNextStatusLine", () => {
   it("does not repeat the generic Next line placeholder", () => {
     expect(
       upNextStatusLine({
-        nextLineName: "Next line",
+        nextLineName: null,
+        nextLineIsGeneric: true,
         dueCount: 1,
         learnedToday: 0,
         goal: 5,
       }),
     ).toBe("Next line · 1 due to review · 0 learned today (goal 5)");
+    expect(
+      upNextStatusLine({
+        nextLineName: "Next line",
+        dueCount: 1,
+        learnedToday: 0,
+        goal: 5,
+      }),
+    ).toBe("Next line: Next line · 1 due to review · 0 learned today (goal 5)");
   });
 });
 
