@@ -197,10 +197,9 @@ export function drillStatusLine(input: {
   } = input;
   if (phase === "result") return null;
   if (phase === "replay") {
-    return {
-      text: `Replaying… ${replayMove ?? 1} of ${Math.max(1, replayTo ?? 1)}`,
-      tone: "muted",
-    };
+    const to = Math.max(1, replayTo ?? 1);
+    const from = Math.min(Math.max(1, replayMove ?? 1), to);
+    return { text: `Replaying… ${from} of ${to}`, tone: "muted" };
   }
   if (phase === "retry") {
     if (!retryExpected) return null;
@@ -425,7 +424,7 @@ export function pickPrimaryAction(input: {
   hasUnintroduced?: boolean;
   hasDue?: boolean;
 }): PrimaryAction {
-  if (input.hasFocusFlow) {
+  if (input.hasFocusFlow && (input.hasUnintroduced || input.hasFocusSummary)) {
     return {
       kind: "focus",
       label: focusFlowLabel(input.hasFocusSummary),

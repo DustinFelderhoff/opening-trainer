@@ -77,16 +77,23 @@ function renderScreen(overrides: Partial<Props> = {}) {
       newLineLimit={5}
       onCheckpointAttempt={noop}
       onStartReview={noop}
+      onOpenFocusFlow={noop}
+      focusSummary={null}
       {...overrides}
     />,
   );
 }
 
 describe("TodayScreen review primary", () => {
-  it("mirrors Review due lines in the hero and sticky, suppresses the secondary, and calls onStartReview", () => {
+  it("mirrors Review due lines in the hero and sticky with focus flow available, suppresses the secondary, and calls onStartReview", () => {
     buttons.length = 0;
     const onStartReview = vi.fn();
-    const out = renderScreen({ onStartReview });
+    const out = renderScreen({
+      onStartReview,
+      onOpenFocusFlow: noop,
+      focusSummary: null,
+    });
+    expect(out).not.toContain("Start focus flow");
     expect(out).toContain("Review due lines");
     expect(out.match(/>Review due lines<\/button>/g)?.length).toBe(2);
     const stickyStart = out.indexOf('aria-label="Today next step"');

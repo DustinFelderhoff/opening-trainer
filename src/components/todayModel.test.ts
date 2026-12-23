@@ -122,10 +122,18 @@ describe("pickPrimaryAction", () => {
     ).toEqual({ kind: "learn", label: "Learn next line" });
   });
 
-  it("falls back to Review due lines for a due-only learner", () => {
+  it("falls back to Review due lines for a due-only learner, even when focus flow is available", () => {
     expect(
       pickPrimaryAction({
         hasFocusFlow: false,
+        hasFocusSummary: false,
+        hasUnintroduced: false,
+        hasDue: true,
+      }),
+    ).toEqual({ kind: "review", label: "Review due lines" });
+    expect(
+      pickPrimaryAction({
+        hasFocusFlow: true,
         hasFocusSummary: false,
         hasUnintroduced: false,
         hasDue: true,
@@ -336,14 +344,23 @@ describe("session and set summaries", () => {
     ).toBe("Back to path");
   });
 
-  it("keeps the focus flow as the hero primary regardless of due cards", () => {
+  it("keeps focus flow primary only while it has work to continue", () => {
     expect(
       pickPrimaryAction({
         hasFocusFlow: true,
         hasFocusSummary: false,
         hasUnintroduced: false,
+        hasDue: false,
       }),
-    ).toEqual({ kind: "focus", label: "Start focus flow" });
+    ).toEqual({ kind: "none", label: "" });
+    expect(
+      pickPrimaryAction({
+        hasFocusFlow: true,
+        hasFocusSummary: true,
+        hasUnintroduced: false,
+        hasDue: false,
+      }),
+    ).toEqual({ kind: "focus", label: "Continue learning" });
   });
 });
 
@@ -392,6 +409,12 @@ describe("drillStatusLine", () => {
       text: "Replaying… 1 of 1",
       tone: "muted",
     });
+    expect(
+      drillStatusLine({ ...base, phase: "replay", replayMove: 0, replayTo: 5 }),
+    ).toEqual({ text: "Replaying… 1 of 5", tone: "muted" });
+    expect(
+      drillStatusLine({ ...base, phase: "replay", replayMove: 9, replayTo: 5 }),
+    ).toEqual({ text: "Replaying… 5 of 5", tone: "muted" });
     expect(
       drillStatusLine({
         ...base,
