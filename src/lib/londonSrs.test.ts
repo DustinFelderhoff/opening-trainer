@@ -174,28 +174,28 @@ describe("London SRS helpers", () => {
       };
     };
     master("root", 21);
-    master("d5", 20);
-    master("d5-e6", 25);
+    master("d5", 25);
+    master("nf6", 20);
     expect(londonNodeStatus(progress, "root")).toBe("mastered");
-    expect(londonNodeStatus(progress, "d5")).toBe("learning");
+    expect(londonNodeStatus(progress, "nf6")).toBe("learning");
     expect(londonNodeStatus(progress, "missing")).toBe("new");
     expect(isLondonNodeMastered(progress, "root")).toBe(true);
-    expect(isLondonNodeMastered(progress, "d5")).toBe(false);
+    expect(isLondonNodeMastered(progress, "nf6")).toBe(false);
 
     const treeMastery = londonTreeMastery(progress, content.tree);
-    expect(treeMastery.total).toBe(153);
+    expect(treeMastery.total).toBe(197);
     expect(treeMastery.mastered).toBe(2);
     const d5Family = content.tree.families.find((family) => family.id === "d5")!;
     expect(londonFamilyMastery(progress, d5Family)).toEqual({
       mastered: 1,
-      total: 78,
+      total: 69,
     });
     const setup = content.patterns.patterns.find(
       (pattern) => pattern.id === "pat-london-setup",
     )!;
     expect(londonPatternMastery(progress, setup)).toEqual({
       mastered: 1,
-      total: 1,
+      total: 25,
     });
     expect(londonFamilyMastery(progress, null)).toEqual({
       mastered: 0,
@@ -238,7 +238,7 @@ describe("London SRS helpers", () => {
     ]);
     expect(londonDueNodeIds(progress, TODAY)).toEqual(["d5", "root"]);
     expect(londonNextNodeId(progress, content.tree)).toBe(
-      "d5-e6",
+      "x-427e6f2c",
     );
     expect(londonNextNodeId(emptyProgress(), content.tree)).toBe("root");
     expect(londonNextNodeId(progress, null)).toBeNull();

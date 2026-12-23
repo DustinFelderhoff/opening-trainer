@@ -23,6 +23,10 @@ const content = parseLondonContent(
 ) as LondonContent;
 const tree = content.tree;
 const TODAY = "2026-12-23";
+const targetOf = (lineId: string) =>
+  tree.legacyLines.find((line) => line.lineId === lineId)!.mappedTo;
+const capped = (target: string, intervalDays: number) =>
+  target === "x-70b729d0" && intervalDays >= 21 ? 20 : intervalDays;
 
 function card(
   lineId: string,
@@ -55,39 +59,47 @@ function progressWith(
 }
 
 describe("planLondonMigration", () => {
-  it("maps exact, prefix, legacy-line-ends-here and diverges-at-node records", () => {
-    const cases: Array<[string, string, number]> = [
-      ["a48-london-system", "nf6-g6", 25], // exact
-      ["a46-indian-defense-london-system", "nf6", 12], // prefix
+  it("maps exact, legacy-line-ends-here and diverges-at-node records", () => {
+    const cases: Array<[string, number]> = [
+      ["a45-indian-defense-accelerated-london-system", 25], // exact -> nf6
+      ["d02-queen-s-pawn-game-london-system", 12], // diverges -> d5
       [
-        "a48-london-system-3",
-        "nf6-g6-bg7-e3-d6",
-        28, // legacy-line-ends-here (also has diverges mappings)
+        "d00-queen-s-pawn-game-accelerated-london-system-steinitz-countergambit",
+        28, // legacy-line-ends-here -> x-395f91e0
       ],
       [
-        "d00-queen-s-pawn-game-accelerated-london-system",
-        "d5",
-        30, // diverges-at-node
+        "d02-queen-s-pawn-game-london-system-pterodactyl-variation",
+        17, // diverges-only -> x-70b729d0
       ],
     ];
     const cards: Record<string, Card> = {};
-    for (const [legacyId, , intervalDays] of cases) {
+    for (const [legacyId, intervalDays] of cases) {
       cards[legacyId] = card(legacyId, intervalDays);
     }
     const progress = progressWith(cards);
     const plan = planLondonMigration(progress, tree);
     expect(plan.changed).toBe(true);
-    for (const [legacyId, target, intervalDays] of cases) {
+    for (const [legacyId, intervalDays] of cases) {
+      const target = targetOf(legacyId);
       const stored = progress.cards[legacyId];
       const migrated = plan.progress.cards[`london:${target}`];
       expect(migrated, target).toEqual({
         ...stored,
         lineId: `london:${target}`,
-        intervalDays: intervalDays >= 21 && target === "d5" ? 20 : intervalDays,
+        intervalDays: capped(target, intervalDays),
       });
       expect(plan.progress.cards[legacyId]).toBe(stored);
       expect(plan.progress.introduced[legacyId]).toBe("2026-12-02");
     }
+    expect(targetOf("a45-indian-defense-accelerated-london-system")).toBe("nf6");
+    expect(
+      targetOf("d00-queen-s-pawn-game-accelerated-london-system-steinitz-countergambit"),
+    ).toBe("x-395f91e0");
+    expect(targetOf("d02-queen-s-pawn-game-london-system")).toBe("d5");
+    expect(
+      targetOf("d02-queen-s-pawn-game-london-system-pterodactyl-variation"),
+    ).toBe("x-70b729d0");
+    expect("london:x-395f91e0" in plan.progress.cards).toBe(true);
     // Legacy records and unrelated state stay untouched.
     expect(plan.progress.reviews).toBe(progress.reviews);
     expect(plan.progress.rewards).toBe(progress.rewards);
@@ -103,7 +115,7 @@ describe("planLondonMigration", () => {
     const malformed = {
       ...tree,
       legacyLines: [
-        { lineId: "a48-london-system", mappedTo: "nf6-g6", relation: "unknown" },
+        { lineId: "a48-london-system", mappedTo: "nf6", relation: "unknown" },
         { lineId: "a48-london-system", mappedTo: "missing-node", relation: "exact" },
         null,
       ],
@@ -118,7 +130,7 @@ describe("planLondonMigration", () => {
   });
 
   it("picks the best state per node and breaks ties by legacyId ascending", () => {
-    // nf6-g6-bg7-e3-d6 gets four mappings (1 line-ends-here + 3 diverges).
+    // a48-* legacy lines map to nf6; highest interval wins unless diverges-only.
     const a = card("a48-london-system-3", 20, { reps: 5, lapses: 1 });
     const b = card("a48-london-system-with-bd3", 20, { reps: 5, lapses: 0 });
     const c = card("a48-london-system-with-be2", 20, { reps: 4, lapses: 0 });
@@ -130,11 +142,10 @@ describe("planLondonMigration", () => {
       "a48-london-system-with-be2-2": d,
     });
     const plan = planLondonMigration(progress, tree);
-    // Highest interval wins (d, 23); node is not diverges-only because of the
-    // legacy-line-ends-here entry, so mastery is allowed.
-    expect(plan.progress.cards["london:nf6-g6-bg7-e3-d6"]).toEqual({
+    // Highest interval wins (d, 23); nf6 also has an exact legacy mapping so mastery is allowed.
+    expect(plan.progress.cards["london:nf6"]).toEqual({
       ...d,
-      lineId: "london:nf6-g6-bg7-e3-d6",
+      lineId: "london:nf6",
     });
 
     const tie = progressWith({
@@ -146,9 +157,9 @@ describe("planLondonMigration", () => {
       ),
     });
     const tiePlan = planLondonMigration(tie, tree);
-    expect(tiePlan.progress.cards["london:nf6-g6-bg7-e3-d6"]).toEqual({
+    expect(tiePlan.progress.cards["london:nf6"]).toEqual({
       ...tie.cards["a48-london-system-3"],
-      lineId: "london:nf6-g6-bg7-e3-d6",
+      lineId: "london:nf6",
     });
   });
 
@@ -163,84 +174,91 @@ describe("planLondonMigration", () => {
       "d00-queen-s-pawn-game-accelerated-london-system-steinitz-countergambit",
       8,
     );
-    const g6 = card(
+    const pterodactyl = card(
       "d02-queen-s-pawn-game-london-system-pterodactyl-variation",
       21,
     );
-    const nf6g6 = card("a48-london-system", 26);
+    const nf6Legacy = card("a48-london-system", 26);
     const progress = progressWith({
       [d5Winner.lineId]: d5Winner,
       [d5Loser.lineId]: d5Loser,
-      [g6.lineId]: g6,
-      [nf6g6.lineId]: nf6g6,
+      [pterodactyl.lineId]: pterodactyl,
+      [nf6Legacy.lineId]: nf6Legacy,
     });
     const plan = planLondonMigration(progress, tree);
     expect(plan.progress.cards["london:d5"]).toEqual({
       ...d5Winner,
       lineId: "london:d5",
+      intervalDays: 30,
+    });
+    expect(plan.progress.cards["london:x-395f91e0"]).toEqual({
+      ...d5Loser,
+      lineId: "london:x-395f91e0",
+    });
+    expect(plan.progress.cards["london:x-70b729d0"]).toEqual({
+      ...pterodactyl,
+      lineId: "london:x-70b729d0",
       intervalDays: 20,
     });
-    expect(plan.progress.cards["london:g6"]).toEqual({
-      ...g6,
-      lineId: "london:g6",
-      intervalDays: 20,
-    });
-    expect(plan.progress.cards["london:nf6-g6"]).toEqual({
-      ...nf6g6,
-      lineId: "london:nf6-g6",
+    expect(plan.progress.cards["london:nf6"]).toEqual({
+      ...nf6Legacy,
+      lineId: "london:nf6",
       intervalDays: 26,
     });
-    // Under the cap stays capped only when >= 21.
+    // Under the cap stays unchanged only when < 21.
     const low = progressWith({
-      [d5Winner.lineId]: { ...d5Winner, intervalDays: 18 },
+      [pterodactyl.lineId]: { ...pterodactyl, intervalDays: 18 },
     });
-    expect(planLondonMigration(low, tree).progress.cards["london:d5"].intervalDays).toBe(
-      18,
-    );
+    expect(
+      planLondonMigration(low, tree).progress.cards["london:x-70b729d0"].intervalDays,
+    ).toBe(18);
+    expect(
+      planLondonMigration(low, tree).progress.cards["london:x-70b729d0"].ease,
+    ).toBe(pterodactyl.ease);
   });
 
   it("never downgrades an existing target card and never touches a reviewed target", () => {
     const legacyId = "a48-london-system";
     const legacy = card(legacyId, 10);
     const betterExisting = {
-      ...card("london:nf6-g6", 30),
+      ...card("london:nf6", 30),
       due: "2027-01-10",
       ease: 2.7,
     };
     const kept = progressWith(
-      { [legacyId]: legacy, "london:nf6-g6": betterExisting },
+      { [legacyId]: legacy, "london:nf6": betterExisting },
     );
     const plan = planLondonMigration(kept, tree);
-    expect(plan.progress.cards["london:nf6-g6"]).toBe(betterExisting);
+    expect(plan.progress.cards["london:nf6"]).toBe(betterExisting);
 
-    const worseExisting = card("london:nf6-g6", 4);
+    const worseExisting = card("london:nf6", 4);
     const upgraded = planLondonMigration(
-      progressWith({ [legacyId]: legacy, "london:nf6-g6": worseExisting }),
+      progressWith({ [legacyId]: legacy, "london:nf6": worseExisting }),
       tree,
     );
-    expect(upgraded.progress.cards["london:nf6-g6"]).toEqual({
+    expect(upgraded.progress.cards["london:nf6"]).toEqual({
       ...legacy,
-      lineId: "london:nf6-g6",
+      lineId: "london:nf6",
     });
 
-    const tieExisting = card("london:nf6-g6", 10, {
+    const tieExisting = card("london:nf6", 10, {
       reps: legacy.reps,
       lapses: legacy.lapses,
       ease: 2.9,
     });
     const tiePlan = planLondonMigration(
-      progressWith({ [legacyId]: legacy, "london:nf6-g6": tieExisting }),
+      progressWith({ [legacyId]: legacy, "london:nf6": tieExisting }),
       tree,
     );
-    expect(tiePlan.progress.cards["london:nf6-g6"]).toBe(tieExisting);
+    expect(tiePlan.progress.cards["london:nf6"]).toBe(tieExisting);
 
     const reviewed = progressWith(
-      { [legacyId]: legacy, "london:nf6-g6": worseExisting },
+      { [legacyId]: legacy, "london:nf6": worseExisting },
       {
         reviews: [
           {
             id: "r1",
-            lineId: "london:nf6-g6",
+            lineId: "london:nf6",
             date: TODAY,
             passed: false,
             mode: "session",
@@ -250,7 +268,7 @@ describe("planLondonMigration", () => {
       },
     );
     const reviewedPlan = planLondonMigration(reviewed, tree);
-    expect(reviewedPlan.progress.cards["london:nf6-g6"]).toBe(worseExisting);
+    expect(reviewedPlan.progress.cards["london:nf6"]).toBe(worseExisting);
     expect(reviewedPlan.changed).toBe(false);
   });
 
@@ -268,7 +286,7 @@ describe("planLondonMigration", () => {
       },
     );
     const plan = planLondonMigration(progress, tree);
-    expect(plan.progress.introduced["london:nf6-g6-bg7-e3-d6"]).toBe(
+    expect(plan.progress.introduced["london:nf6"]).toBe(
       "2026-12-05",
     );
     expect(progress.introduced["a48-london-system-3"]).toBe("2026-12-10");
@@ -280,12 +298,12 @@ describe("planLondonMigration", () => {
       {
         introduced: {
           "a48-london-system-3": "2026-12-10",
-          "london:nf6-g6-bg7-e3-d6": "2026-12-20",
+          "london:nf6": "2026-12-20",
         },
       },
     );
     const existingPlan = planLondonMigration(existing, tree);
-    expect(existingPlan.progress.introduced["london:nf6-g6-bg7-e3-d6"]).toBe(
+    expect(existingPlan.progress.introduced["london:nf6"]).toBe(
       "2026-12-20",
     );
   });
@@ -314,6 +332,34 @@ describe("planLondonMigration", () => {
     expect(second.progress).toBe(first.progress);
   });
 
+  it("migrates saved london:* cards from removed ids through the alias map", () => {
+    const progress = progressWith(
+      {
+        "london:nf6-g6": card("london:nf6-g6", 18),
+        "london:d5-e6": card("london:d5-e6", 4),
+      },
+      {
+        introduced: {
+          "london:nf6-g6": "2026-12-04",
+          "london:d5-e6": "2026-12-06",
+        },
+      },
+    );
+    const plan = planLondonMigration(progress, tree);
+    expect(plan.changed).toBe(true);
+    expect(plan.progress.cards["london:nf6"]).toMatchObject({
+      lineId: "london:nf6",
+      intervalDays: 18,
+    });
+    expect(plan.progress.cards["london:d5"]).toMatchObject({
+      lineId: "london:d5",
+      intervalDays: 4,
+    });
+    expect(plan.progress.cards["london:nf6-g6"]).toBeUndefined();
+    expect(plan.progress.cards["london:d5-e6"]).toBeUndefined();
+    expect(plan.progress.introduced["london:nf6"]).toBe("2026-12-04");
+  });
+
   it("repairs legacy cards failing Card invariants deterministically", () => {
     const legacyId = "a48-london-system";
     const valid = card(legacyId, 22);
@@ -333,9 +379,9 @@ describe("planLondonMigration", () => {
       progress.cards[legacyId] = stored;
       const plan = planLondonMigration(progress, tree);
       expect(plan.changed, JSON.stringify(override)).toBe(true);
-      expect(plan.progress.cards["london:nf6-g6"]).toEqual({
+      expect(plan.progress.cards["london:nf6"]).toEqual({
         ...stored,
-        lineId: "london:nf6-g6",
+        lineId: "london:nf6",
         ...expected,
       });
       expect(plan.progress.cards[legacyId]).toBe(stored);

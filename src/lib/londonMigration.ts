@@ -1,4 +1,5 @@
 import { londonCardId } from "./londonSrs";
+import { LONDON_NODE_ALIASES } from "./londonAliases";
 import { INITIAL_EASE, MIN_EASE } from "./srs";
 import type { LondonTree } from "./londonContent";
 import type { Card, ProgressData } from "./types";
@@ -198,6 +199,44 @@ export function planLondonMigration(
         introduced[targetId] = dates[0];
         introducedChanged = true;
       }
+    }
+  }
+
+  for (const [oldId, newId] of Object.entries(LONDON_NODE_ALIASES)) {
+    if (!tree.nodes[newId]) continue;
+    const oldCardId = londonCardId(oldId);
+    const targetId = londonCardId(newId);
+    const raw = progress.cards?.[oldCardId];
+    let candidate: Card | null = null;
+    if (raw !== undefined) {
+      candidate = isStoredCard(raw, oldCardId)
+        ? { ...raw, lineId: targetId }
+        : (() => {
+            const repaired = repairStoredCard(raw, oldCardId);
+            return repaired ? { ...repaired, lineId: targetId } : null;
+          })();
+    }
+    const skipCard =
+      reviewedTargets.has(targetId) || reviewedTargets.has(oldCardId);
+    if (candidate && !skipCard) {
+      const existing = cards[targetId];
+      if (!existing || strictlyBetter(candidate, existing)) {
+        cards[targetId] = candidate;
+        cardsChanged = true;
+      }
+    }
+    if (raw !== undefined && !skipCard) {
+      delete cards[oldCardId];
+      cardsChanged = true;
+    }
+    const oldIntro = progress.introduced?.[oldCardId];
+    if (isValidIsoDate(oldIntro)) {
+      if (!introduced[targetId]) {
+        introduced[targetId] = oldIntro;
+        introducedChanged = true;
+      }
+      delete introduced[oldCardId];
+      introducedChanged = true;
     }
   }
 

@@ -2,9 +2,12 @@ import { Chess, type Square } from "chess.js";
 import type {
   LondonContent,
   LondonFamily,
+  LondonMiddlegamePlan,
   LondonNode,
   LondonPattern,
   LondonPatterns,
+  LondonSideFamily,
+  LondonSideLesson,
   LondonTree,
 } from "./londonContent";
 
@@ -85,17 +88,18 @@ export function correctMove(
 }
 
 /**
- * Judges one board attempt against the node's single correct move. Illegal
+ * Judges one board attempt against the single correct move at `fen`. Illegal
  * attempts are ignored; any other legal White move is a miss.
  */
-export function judgeMove(
-  node: LondonNode,
+export function judgeMoveAt(
+  fen: string,
+  correct: string,
   from: string,
   to: string,
   promotion?: PromotionPiece,
 ): LondonMoveAttempt {
   try {
-    const chess = new Chess(node.fen);
+    const chess = new Chess(fen);
     const piece = chess.get(from as Square);
     if (!piece) return { outcome: "illegal", san: null, uci: null };
     const lastRank = piece.color === "w" ? "8" : "1";
@@ -107,13 +111,22 @@ export function judgeMove(
     });
     const uci = `${move.from}${move.to}${move.promotion ?? ""}`;
     return {
-      outcome: move.san === node.correct ? "correct" : "wrong",
+      outcome: move.san === correct ? "correct" : "wrong",
       san: move.san,
       uci,
     };
   } catch {
     return { outcome: "illegal", san: null, uci: null };
   }
+}
+
+export function judgeMove(
+  node: LondonNode,
+  from: string,
+  to: string,
+  promotion?: PromotionPiece,
+): LondonMoveAttempt {
+  return judgeMoveAt(node.fen, node.correct, from, to, promotion);
 }
 
 /** Families in teachingOrder (`...d5` first). */
@@ -268,6 +281,62 @@ export function isEngineSays(node: LondonNode): boolean {
 /** Legacy London reference rows (22 ids) from the tree, in authored order. */
 export function legacyReferenceLines(tree: LondonTree): LondonTree["legacyLines"] {
   return tree.legacyLines.filter((line) => line.referenceOnly);
+}
+
+/** Ancestor node ids from the node up to the root. */
+export function branchNodeIds(tree: LondonTree, node: LondonNode): string[] {
+  const ids: string[] = [];
+  let current: LondonNode | undefined = node;
+  while (current) {
+    ids.push(current.id);
+    current = current.parent ? tree.nodes[current.parent] : undefined;
+  }
+  return ids;
+}
+
+/** Side lessons attached to any node on this branch. */
+export function sideLessonsForBranch(
+  tree: LondonTree,
+  node: LondonNode,
+): LondonSideLesson[] {
+  const branch = new Set(branchNodeIds(tree, node));
+  return (tree.sideLessons ?? []).filter((lesson) =>
+    branch.has(lesson.attachNode),
+  );
+}
+
+/** Side families (Jobava London) attached to any node on this branch. */
+export function sideFamiliesForBranch(
+  tree: LondonTree,
+  node: LondonNode,
+): LondonSideFamily[] {
+  const branch = new Set(branchNodeIds(tree, node));
+  return (tree.sideFamilies ?? []).filter((family) =>
+    branch.has(family.parentNode),
+  );
+}
+
+export function middlegamePlanForNode(
+  tree: LondonTree,
+  node: LondonNode,
+): LondonMiddlegamePlan | null {
+  const id = node.middlegamePlan;
+  if (!id) return null;
+  return tree.middlegameEntry?.plans?.find((plan) => plan.id === id) ?? null;
+}
+
+export function sideLessonById(
+  tree: LondonTree,
+  id: string,
+): LondonSideLesson | null {
+  return (tree.sideLessons ?? []).find((lesson) => lesson.id === id) ?? null;
+}
+
+export function sideFamilyById(
+  tree: LondonTree,
+  id: string,
+): LondonSideFamily | null {
+  return (tree.sideFamilies ?? []).find((family) => family.id === id) ?? null;
 }
 
 /** Pattern name for a node, falling back to its stored pattern id. */

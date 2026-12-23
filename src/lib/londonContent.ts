@@ -1,19 +1,31 @@
 import { repertoire } from "../data";
+import {
+  LONDON_COMPACT_FORMAT,
+  decodeLondonCompact,
+} from "./londonCompact";
 
 export interface LondonEngineLine {
   engine: string;
   depth: number;
   multiPv?: number;
   toleranceCp?: number;
+  hardCapCp?: number;
   bestMove: string;
   bestMoveUci?: string;
   bestCp: number;
   playedCp: number;
   lossCp: number;
   pass?: boolean;
+  withinHardCap?: boolean;
   chosenIsEngineBest?: boolean;
   chosenBy?: string;
+  londonChoice?: boolean;
+  exception?: boolean;
+  label?: string | null;
   rootCommitment?: boolean;
+  londonMove?: string;
+  londonMoveCp?: number;
+  londonMoveLossCp?: number;
 }
 
 export interface LondonAlternative {
@@ -50,11 +62,18 @@ export interface LondonNode {
   prompt: string;
   why: string;
   textSource: "authored" | "engine";
-  chosenBy: "engine" | "london-book" | "repertoire-root";
+  chosenBy:
+    | "engine"
+    | "london-book"
+    | "repertoire-root"
+    | "london-choice"
+    | "confirm-exception"
+    | "side-lesson";
   engine: LondonEngineLine;
   alternatives: LondonAlternative[];
   replies: LondonReply[];
   terminal: boolean;
+  middlegamePlan?: string;
   aliases: LondonAlias[];
 }
 
@@ -82,13 +101,63 @@ export interface LondonTeachingOrderEntry {
 export interface LondonLegacyLine {
   lineId: string;
   name: string;
-  eco: string;
+  eco?: string;
   moves: string[];
   mappedTo: string;
   matchedPlies: number;
   legacyPlies: number;
   relation: string;
   referenceOnly: boolean;
+}
+
+export interface LondonSideLesson {
+  id: string;
+  variationId: string;
+  title?: string;
+  attachNode: string;
+  sharedPosition?: string;
+  sharedMainMove?: string;
+  alternativeMove: string;
+  alternativeUci?: string;
+  moves?: string[];
+  tailAfterAlternative?: string[];
+  why?: string;
+  engine?: Record<string, unknown>;
+  sideLessonOnly?: boolean;
+}
+
+export interface LondonSideNode {
+  id: string;
+  parent: string | null;
+  path: string[];
+  correct: string;
+  correctUci?: string;
+  prompt?: string;
+  why?: string;
+  fen?: string;
+  engine?: Record<string, unknown>;
+  replies?: Array<{ san: string; child: string }>;
+}
+
+export interface LondonSideFamily {
+  id: string;
+  name?: string;
+  parentNode: string;
+  entryMove: string;
+  entryWhy?: string;
+  rootSideNode: string;
+  nodes: Record<string, LondonSideNode>;
+}
+
+export interface LondonMiddlegamePlan {
+  id: string;
+  name: string;
+  structure: string;
+  pieceTargets: string;
+  pawnBreaks: string;
+  plans: string;
+  blackCounterplay: string;
+  patternIds: string[];
 }
 
 export interface LondonTree {
@@ -120,6 +189,14 @@ export interface LondonTree {
   families: LondonFamily[];
   nodes: Record<string, LondonNode>;
   legacyLines: LondonLegacyLine[];
+  sideLessons?: LondonSideLesson[];
+  sideFamilies?: LondonSideFamily[];
+  coverage?: Array<Record<string, unknown>>;
+  idDiff?: Record<string, unknown>;
+  middlegameEntry?: {
+    plans?: LondonMiddlegamePlan[];
+    [key: string]: unknown;
+  };
 }
 
 export interface LondonPattern {
@@ -128,7 +205,7 @@ export interface LondonPattern {
   trigger: string;
   cue: string;
   response: string;
-  idea: string;
+  idea?: string | null;
   strategy: string;
   exampleNode: string;
   miniFen: string;
@@ -221,7 +298,10 @@ function isValidNode(
   if (
     value.chosenBy !== "engine" &&
     value.chosenBy !== "london-book" &&
-    value.chosenBy !== "repertoire-root"
+    value.chosenBy !== "repertoire-root" &&
+    value.chosenBy !== "london-choice" &&
+    value.chosenBy !== "confirm-exception" &&
+    value.chosenBy !== "side-lesson"
   ) {
     return false;
   }
@@ -274,7 +354,8 @@ function isValidFamily(
 
 function isValidLegacyLine(value: unknown, nodes: Record<string, unknown>): boolean {
   if (!isRecord(value)) return false;
-  if (!isString(value.lineId) || !isString(value.name) || !isString(value.eco)) return false;
+  if (!isString(value.lineId) || !isString(value.name)) return false;
+  if (value.eco !== undefined && !isString(value.eco)) return false;
   if (!isStringArray(value.moves)) return false;
   if (!isString(value.mappedTo) || !isRecord(nodes[value.mappedTo])) return false;
   if (!isFiniteNumber(value.matchedPlies) || !isFiniteNumber(value.legacyPlies)) return false;
@@ -347,6 +428,15 @@ export function parseLondonContent(
   rawTree: unknown,
   rawPatterns: unknown,
 ): LondonContent | null {
+  if (
+    isRecord(rawTree) &&
+    isRecord(rawPatterns) &&
+    rawTree.format === LONDON_COMPACT_FORMAT &&
+    rawPatterns.format === LONDON_COMPACT_FORMAT
+  ) {
+    const decoded = decodeLondonCompact(rawTree, rawPatterns);
+    return decoded ? parseLondonContent(decoded.tree, decoded.patterns) : null;
+  }
   const tree = parseTree(rawTree);
   const patterns = parsePatterns(rawPatterns);
   if (!tree || !patterns) return null;

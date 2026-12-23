@@ -83,7 +83,7 @@ describe("London tree primitives", () => {
     expect(families.map((family) => family.teachingOrder)).toEqual([
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
     ]);
-    expect(familyById(tree, "d5")?.nodeCount).toBe(78);
+    expect(familyById(tree, "d5")?.nodeCount).toBe(69);
     expect(familyForNode(tree, tree.nodes.d5)?.id).toBe("d5");
     expect(familyForNode(tree, tree.nodes.root)).toBeNull();
     expect(nextFamily(tree, "d5")?.id).toBe("nf6");
@@ -93,21 +93,21 @@ describe("London tree primitives", () => {
 
   it("looks up transpositions by positionKey and keeps one node per position", () => {
     const keys = new Set(nodes.map((node) => node.positionKey));
-    expect(keys.size).toBe(153);
+    expect(keys.size).toBe(197);
     for (const node of nodes) {
       expect(nodeByPositionKey(tree, node.positionKey)?.id).toBe(node.id);
     }
     expect(nodeByPositionKey(tree, "not-a-position")).toBeNull();
-    expect(nodes.some((node) => node.aliases.length > 0)).toBe(true);
+    expect(nodes.every((node) => node.aliases.length === 0)).toBe(true);
   });
 
   it("builds a unique depth-first teaching sequence and next position never repeats", () => {
     const sequence = teachingSequence(tree);
-    expect(sequence).toHaveLength(153);
-    expect(new Set(sequence.map((node) => node.id)).size).toBe(153);
+    expect(sequence).toHaveLength(197);
+    expect(new Set(sequence.map((node) => node.id)).size).toBe(197);
     expect(sequence[0].id).toBe("root");
     expect(sequence[1].id).toBe("d5");
-    expect(sequence[2].id).toBe("d5-e6");
+    expect(sequence[2].id).toBe(tree.nodes.d5.replies[0].child);
     for (let index = 0; index < sequence.length; index += 1) {
       const current = sequence[index];
       const next = nextPosition(tree, current.id);
@@ -137,8 +137,8 @@ describe("London tree primitives", () => {
     expect(correctMove(castle!)).toMatchObject({ from: "e1", to: "g1" });
   });
 
-  it("accepts only node.correct on all 153 nodes and misses every other legal move", () => {
-    expect(nodes).toHaveLength(153);
+  it("accepts only node.correct on all 197 nodes and misses every other legal move", () => {
+    expect(nodes).toHaveLength(197);
     for (const node of nodes) {
       const legal = legalMoves(node);
       const matching = legal.find(
@@ -180,22 +180,22 @@ describe("London tree primitives", () => {
   });
 
   it("builds miss text only from stored engine and alternatives", () => {
-    const node = tree.nodes.d5;
-    const alt = node.alternatives[0];
-    expect(missMessage(node, alt.san)).toBe(
-      `That move (${alt.san}) is worth ${formatCp(alt.evalCp)}; the best is ${node.engine.bestMove} (${formatCp(node.engine.bestCp)}).`,
+    const d5 = tree.nodes.d5;
+    const alt = d5.alternatives[0];
+    expect(missMessage(d5, alt.san)).toBe(
+      `That move (${alt.san}) is worth ${formatCp(alt.evalCp)}; the best is ${d5.engine.bestMove} (${formatCp(d5.engine.bestCp)}).`,
     );
-    expect(missMessage(node, alt.uci)).toBe(
-      `That move (${alt.san}) is worth ${formatCp(alt.evalCp)}; the best is ${node.engine.bestMove} (${formatCp(node.engine.bestCp)}).`,
+    expect(missMessage(d5, alt.uci)).toBe(
+      `That move (${alt.san}) is worth ${formatCp(alt.evalCp)}; the best is ${d5.engine.bestMove} (${formatCp(d5.engine.bestCp)}).`,
     );
-    expect(missMessage(node, "e4")).toBe(
-      `The best is ${node.engine.bestMove} (${formatCp(node.engine.bestCp)}).`,
+    expect(missMessage(d5, "e4")).toBe(
+      `The best is ${d5.engine.bestMove} (${formatCp(d5.engine.bestCp)}).`,
     );
-    expect(missMessage({ ...node, alternatives: [] }, alt.san)).toBe(
-      `The best is ${node.engine.bestMove} (${formatCp(node.engine.bestCp)}).`,
+    expect(missMessage({ ...d5, alternatives: [] }, alt.san)).toBe(
+      `The best is ${d5.engine.bestMove} (${formatCp(d5.engine.bestCp)}).`,
     );
-    expect(missNote(node)).toBe(
-      `${engineLabel(node)}. Best: ${node.correct}. ${node.why}`,
+    expect(missNote(d5)).toBe(
+      `${engineLabel(d5)}. Best: ${d5.correct}. ${d5.why}`,
     );
   });
 
@@ -219,8 +219,8 @@ describe("London tree primitives", () => {
     }
     expect(patternById(patterns, "missing")).toBeNull();
     expect(patternNodes(tree, null)).toEqual([]);
-    expect(patternById(patterns, "pat-london-setup")?.nodeCount).toBe(1);
-    expect(patternById(patterns, "pat-ne5-outpost")?.nodeCount).toBe(1);
+    expect(patternById(patterns, "pat-london-setup")?.nodeCount).toBe(25);
+    expect(patternById(patterns, "pat-pawn-triangle")?.nodeCount).toBe(10);
   });
 
   it("marks Engine-says only when chosenBy and textSource are both engine", () => {

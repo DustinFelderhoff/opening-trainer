@@ -11,6 +11,7 @@ import {
   type LondonPatterns,
   type LondonTree,
 } from "./londonContent";
+import { decodeLondonCompact } from "./londonCompact";
 
 const ACTUAL_TREE = JSON.parse(
   readFileSync(new URL("../../content/london/tree.json", import.meta.url), "utf8"),
@@ -172,13 +173,105 @@ afterEach(() => {
 });
 
 describe("londonContent parsing", () => {
-  it("accepts the generated tree.json + patterns.json pair", () => {
+  it("accepts the promoted compact live tree.js + patterns.json pair", () => {
     const content = parseLondonContent(ACTUAL_TREE, ACTUAL_PATTERNS);
     expect(content).not.toBeNull();
-    expect(Object.keys(content!.tree.nodes)).toHaveLength(153);
+    expect((ACTUAL_TREE as { format?: string }).format).toBe(
+      "london-next-compact/1",
+    );
+    expect(Object.keys(content!.tree.nodes)).toHaveLength(197);
     expect(content!.tree.families).toHaveLength(10);
     expect(content!.patterns.patterns).toHaveLength(14);
+    expect(content!.tree.sideLessons).toHaveLength(6);
+    expect(content!.tree.sideFamilies).toHaveLength(1);
     expect(content!.tree.nodes[content!.tree.root].correct).toBe("d4");
+  });
+
+  it("decodes compact output equal to the full next tree for all nodes, patterns and side lessons", () => {
+    const fullTree = JSON.parse(
+      readFileSync(new URL("../../content/london/next/tree.json", import.meta.url), "utf8"),
+    );
+    const fullPatterns = JSON.parse(
+      readFileSync(new URL("../../content/london/next/patterns.json", import.meta.url), "utf8"),
+    );
+    const compactTree = JSON.parse(
+      readFileSync(new URL("../../content/london/next/compact/tree.json", import.meta.url), "utf8"),
+    );
+    const compactPatterns = JSON.parse(
+      readFileSync(new URL("../../content/london/next/compact/patterns.json", import.meta.url), "utf8"),
+    );
+    const decoded = decodeLondonCompact(compactTree, compactPatterns);
+    expect(decoded).not.toBeNull();
+    expect(Object.keys(decoded!.tree.nodes)).toHaveLength(197);
+    const fields = [
+      "parent",
+      "lastBlackMove",
+      "positionKey",
+      "correct",
+      "correctUci",
+      "pattern",
+      "why",
+      "prompt",
+      "textSource",
+      "chosenBy",
+    ] as const;
+    const engineFields = [
+      "engine",
+      "depth",
+      "multiPv",
+      "toleranceCp",
+      "hardCapCp",
+      "bestMove",
+      "bestCp",
+      "playedCp",
+      "lossCp",
+      "pass",
+      "withinHardCap",
+      "chosenIsEngineBest",
+      "chosenBy",
+      "londonChoice",
+      "exception",
+      "label",
+      "rootCommitment",
+      "londonMove",
+      "londonMoveCp",
+      "londonMoveLossCp",
+    ] as const;
+    for (const [id, node] of Object.entries(fullTree.nodes) as Array<[string, any]>) {
+      const d = decoded!.tree.nodes[id];
+      expect(d, id).toBeTruthy();
+      for (const field of fields) {
+        expect(d[field], `${id}.${field}`).toEqual(node[field]);
+      }
+      expect(d.terminal).toBe(node.terminal);
+      expect(d.path).toEqual(node.path);
+      expect(d.fen).toEqual(node.fen);
+      expect(d.alternatives).toEqual(node.alternatives.map((a: any) => ({ ...a })));
+      expect(d.replies).toEqual(node.replies);
+      expect(d.middlegamePlan).toBe(node.middlegamePlan);
+      for (const field of engineFields) {
+        expect(d.engine[field], `${id}.engine.${field}`).toEqual(node.engine[field]);
+      }
+    }
+    expect(decoded!.tree.families.map((f) => f.nodes)).toEqual(
+      fullTree.families.map((f: any) => f.nodes),
+    );
+    expect(decoded!.tree.sideLessons).toEqual(fullTree.sideLessons);
+    expect(decoded!.tree.sideFamilies).toEqual(fullTree.sideFamilies);
+    expect(decoded!.tree.coverage).toEqual(fullTree.coverage);
+    expect(decoded!.tree.idDiff).toEqual(fullTree.idDiff);
+    for (const pattern of fullPatterns.patterns as any[]) {
+      const d = decoded!.patterns.patterns.find((p) => p.id === pattern.id);
+      expect(d, pattern.id).toBeTruthy();
+      for (const field of ["name", "trigger", "cue", "response", "strategy"]) {
+        expect((d as any)[field]).toBe(pattern[field]);
+      }
+      expect(d!.nodeIds).toEqual(pattern.nodeIds);
+      expect(d!.nodeCount).toBe(pattern.nodeCount);
+      expect(d!.exampleNode).toBe(pattern.exampleNode);
+      expect(d!.miniFen).toBe(pattern.miniFen);
+    }
+    expect(decodeLondonCompact({ ...compactTree, format: "other" }, compactPatterns)).toBeNull();
   });
 
   it("rejects schema, root, patternsFile and pattern-membership failures", () => {
