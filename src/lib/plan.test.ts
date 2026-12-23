@@ -22,9 +22,9 @@ function loadCore() {
 }
 
 const PROFILE: ProfileData = {
-  username: "stinger005",
+  username: "demo-player",
   chesscom: {
-    username: "stinger005",
+    username: "demo-player",
     fetchedAt: "2026-12-20T00:00:00.000Z",
     rapid: 910,
     blitz: 407,

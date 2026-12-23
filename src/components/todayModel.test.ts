@@ -371,13 +371,13 @@ describe("drillStatusLine", () => {
     complete: false,
   };
 
-  it("returns null for result phase and calm cursor>0 without an opponent reply", () => {
+  it("returns null at a calm start, cursor>0 without a reply and in result phase", () => {
     expect(drillStatusLine({ ...base, phase: "result" })).toBeNull();
     expect(drillStatusLine({ ...base, cursor: 2 })).toBeNull();
+    expect(drillStatusLine(base)).toBeNull();
   });
 
-  it("shows Your move at cursor 0, opponent reply, empty line and illegal notice", () => {
-    expect(drillStatusLine(base)).toEqual({ text: "Your move.", tone: "muted" });
+  it("shows opponent reply, empty line and illegal notice", () => {
     expect(
       drillStatusLine({ ...base, cursor: 1, lastOpponentMove: "Nf6" }),
     ).toEqual({ text: "Opponent played Nf6.", tone: "muted" });

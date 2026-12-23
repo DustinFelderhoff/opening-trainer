@@ -145,6 +145,23 @@ export function PuzzleIcon(props: IconProps) {
   );
 }
 
+export function HintIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="10" r="5" />
+      <path d="M9 18h6M10 21h4" />
+    </Svg>
+  );
+}
+
+export function LotusIcon(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 4l3 8H9z" />
+    </Svg>
+  );
+}
+
 export function CrushIcon(props: IconProps) {
   return (
     <Svg {...props}>

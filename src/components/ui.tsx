@@ -1,5 +1,5 @@
 import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { ChevronDownIcon, ChevronLeftIcon } from "./Icons";
+import { ChevronDownIcon, ChevronLeftIcon, LotusIcon } from "./Icons";
 
 export type ButtonVariant =
   | "primary"
@@ -10,7 +10,7 @@ export type ButtonVariant =
 export type ButtonSize = "md" | "sm";
 
 const BUTTON_BASE =
-  "inline-flex items-center justify-center gap-2 font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+  "inline-flex items-center justify-center font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 
 const BUTTON_SIZES: Record<ButtonSize, string> = {
   md: "min-h-12 rounded-panel px-4 text-row",
@@ -30,6 +30,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: ButtonVariant;
   size?: ButtonSize;
   block?: boolean;
+  stacked?: boolean;
   icon?: ReactNode;
   iconRight?: ReactNode;
 }
@@ -38,6 +39,7 @@ export function Button({
   variant = "secondary",
   size = "md",
   block = false,
+  stacked = false,
   icon,
   iconRight,
   className,
@@ -48,7 +50,7 @@ export function Button({
   return (
     <button
       type={type}
-      className={`${BUTTON_BASE} ${BUTTON_SIZES[size]} ${BUTTON_VARIANTS[variant]}${block ? " w-full" : ""}${className ? ` ${className}` : ""}`}
+      className={`${BUTTON_BASE} ${stacked ? "flex-col gap-0.5" : "gap-2"} ${BUTTON_SIZES[size]} ${BUTTON_VARIANTS[variant]}${block ? " w-full" : ""}${className ? ` ${className}` : ""}`}
       {...rest}
     >
       {icon}
@@ -148,7 +150,7 @@ export function ProgressBar({
 }
 
 export interface StatusLineProps {
-  tone?: "muted" | "warning";
+  tone?: "muted" | "warning" | "success";
   children: ReactNode;
   className?: string;
 }
@@ -162,11 +164,171 @@ export function StatusLine({
     <p
       data-status-line={tone}
       className={`text-body leading-snug ${
-        tone === "warning" ? "font-semibold text-brick-text" : "text-ink-soft"
+        tone === "muted"
+          ? "text-ink-soft"
+          : `font-semibold ${
+              tone === "warning" ? "text-brick-text" : "text-pine-text"
+            }`
       }${className ? ` ${className}` : ""}`}
     >
       {children}
     </p>
+  );
+}
+
+export interface CoachBubbleProps {
+  heading: ReactNode;
+  side?: "white" | "black";
+  tone?: "muted" | "warning" | "success";
+  children?: ReactNode;
+  note?: { text: string; tone?: "muted" | "success" };
+}
+
+export function CoachBubble({
+  heading,
+  side,
+  tone = "muted",
+  children,
+  note,
+}: CoachBubbleProps) {
+  return (
+    <div data-coach-bubble={tone} className="flex h-20 shrink-0 items-start gap-2">
+      <span
+        aria-hidden="true"
+        className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper-deep text-pine-text"
+      >
+        <LotusIcon className="h-5 w-5" />
+      </span>
+      <div
+        className={`flex h-20 min-h-0 min-w-0 flex-1 flex-col rounded-panel border px-3 py-1.5 ${
+          tone === "success"
+            ? "border-sage-deep bg-sage/70"
+            : tone === "warning"
+              ? "border-brick/30 bg-card"
+              : "border-paper-deep bg-card"
+        }`}
+      >
+        <p
+          data-coach-heading
+          className="flex shrink-0 items-center gap-1.5 text-row font-bold leading-snug text-ink"
+        >
+          {side ? (
+            <span
+              aria-hidden="true"
+              className={`h-3.5 w-3.5 rounded-sm border-2 ${
+                side === "white"
+                  ? "border-ink bg-ink"
+                  : "border-ink-soft bg-card"
+              }`}
+            />
+          ) : null}
+          <span className="min-w-0 truncate">{heading}</span>
+        </p>
+        <div
+          role="region"
+          aria-label="Coach"
+          tabIndex={0}
+          className="min-h-0 flex-1 overflow-y-auto"
+        >
+          {children ? <StatusLine tone={tone}>{children}</StatusLine> : null}
+          {note ? (
+            <p
+              className={`text-body leading-snug ${
+                note.tone === "success"
+                  ? "font-semibold text-pine-text"
+                  : "text-ink-soft"
+              }`}
+            >
+              {note.text}
+            </p>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PracticeActionBar({
+  columns = 3,
+  children,
+  className,
+}: {
+  columns?: 2 | 3;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label="Practice actions"
+      data-practice-actions
+      className={`grid h-12 shrink-0 gap-2 ${
+        columns === 2 ? "grid-cols-2" : "grid-cols-3"
+      }${className ? ` ${className}` : ""}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+export interface PracticeShellProps {
+  back: { label: string; onClick: () => void };
+  title: string;
+  coach: CoachBubbleProps;
+  meter: {
+    value: number;
+    max: number;
+    label: string;
+    count?: string;
+    trailing?: ReactNode;
+  };
+  actions: ReactNode;
+  actionColumns?: 2 | 3;
+  children: ReactNode;
+}
+
+export function PracticeShell({
+  back,
+  title,
+  coach,
+  meter,
+  actions,
+  actionColumns = 3,
+  children,
+}: PracticeShellProps) {
+  return (
+    <>
+      <PlayerHeader
+        layout="compact"
+        centerTitle
+        back={back}
+        title={title}
+      />
+      <CoachBubble {...coach} />
+      <div className="puzzle-board-area -mx-4">{children}</div>
+      <div
+        data-practice-meter
+        className="flex h-11 shrink-0 items-center gap-3"
+      >
+        <ProgressBar
+          value={meter.value}
+          max={Math.max(1, meter.max)}
+          label={meter.label}
+          size="sm"
+          className="min-w-0 flex-1"
+        />
+        {meter.count ? (
+          <span
+            data-practice-count
+            className="shrink-0 text-body font-semibold tabular-nums text-ink"
+          >
+            {meter.count}
+          </span>
+        ) : null}
+        {meter.trailing}
+      </div>
+      <PracticeActionBar columns={actionColumns}>{actions}</PracticeActionBar>
+    </>
   );
 }
 

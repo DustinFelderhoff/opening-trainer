@@ -6,11 +6,14 @@ import {
   Alert,
   BackButton,
   Button,
+  CoachBubble,
   Disclosure,
   Eyebrow,
   IconButton,
   Pill,
   PlayerHeader,
+  PracticeActionBar,
+  PracticeShell,
   ProgressBar,
   ScreenHeader,
   SegmentedControl,
@@ -165,6 +168,18 @@ describe("Button", () => {
     expect(html(<Button variant="danger-outline">Del</Button>)).toContain(
       "text-brick-text",
     );
+  });
+
+  it("stacks icon above label when stacked", () => {
+    const out = html(
+      <Button size="sm" stacked>
+        Forward
+      </Button>,
+    );
+    expect(out).toContain("flex-col");
+    expect(out).toContain("gap-0.5");
+    expect(out).not.toContain("gap-2");
+    expect(html(<Button>Row</Button>)).toContain("gap-2");
   });
 });
 
@@ -391,6 +406,168 @@ describe("StatusLine", () => {
     expect(warning).toContain('data-status-line="warning"');
     expect(warning).toContain("font-semibold");
     expect(warning).toContain("text-brick-text");
+
+    const success = html(<StatusLine tone="success">Passed</StatusLine>);
+    expect(success).toContain('data-status-line="success"');
+    expect(success).toContain("font-semibold");
+    expect(success).toContain("text-pine-text");
+  });
+});
+
+describe("CoachBubble", () => {
+  it("renders a fixed 80px non-live coach row with avatar, heading and side mark", () => {
+    const out = html(
+      <CoachBubble heading="White to move" side="white">
+        Play d4.
+      </CoachBubble>,
+    );
+    expect(out).toContain('data-coach-bubble="muted"');
+    expect(out).toContain("h-20");
+    expect(out).toContain("shrink-0");
+    expect(out).toContain('aria-hidden="true"');
+    expect(out).toContain("bg-paper-deep");
+    expect(out).toContain("text-pine-text");
+    expect(out).toContain("data-coach-heading");
+    expect(out).toContain("border-ink bg-ink");
+    expect(out).toContain("White to move");
+    expect(out).toContain('role="region"');
+    expect(out).toContain('aria-label="Coach"');
+    expect(out).toContain("tabindex=\"0\"");
+    expect(out).toContain("overflow-y-auto");
+    expect(out).toContain('data-status-line="muted"');
+    expect(out).toContain("Play d4.");
+    expect(out).not.toContain('role="status"');
+    expect(out).not.toContain("aria-live");
+    expect(out).not.toContain("<h2");
+  });
+
+  it("supports warning/success tones, black side mark and a note", () => {
+    const warning = html(
+      <CoachBubble
+        heading="Missed on move 2"
+        tone="warning"
+        note={{ text: "Try again", tone: "muted" }}
+      >
+        You missed.
+      </CoachBubble>,
+    );
+    expect(warning).toContain('data-coach-bubble="warning"');
+    expect(warning).toContain("border-brick/30");
+    expect(warning).toContain('data-status-line="warning"');
+    expect(warning).toContain("text-ink-soft");
+    expect(warning).toContain("Try again");
+    expect(warning).not.toContain("h-3.5 w-3.5");
+
+    const success = html(
+      <CoachBubble
+        heading="Passed — clean line!"
+        tone="success"
+        note={{ text: "+10 XP", tone: "success" }}
+      >
+        Next review further out.
+      </CoachBubble>,
+    );
+    expect(success).toContain('data-coach-bubble="success"');
+    expect(success).toContain("border-sage-deep");
+    expect(success).toContain("bg-sage/70");
+    expect(success).toContain('data-status-line="success"');
+    expect(success).toContain("font-semibold text-pine-text");
+    expect(success).toContain("+10 XP");
+
+    const black = html(
+      <CoachBubble heading="Black to move" side="black">
+        Line
+      </CoachBubble>,
+    );
+    expect(black).toContain("border-ink-soft bg-card");
+  });
+});
+
+describe("PracticeActionBar", () => {
+  it("renders a labelled fixed-height 3-column group by default", () => {
+    const out = html(
+      <PracticeActionBar>
+        <Button>A</Button>
+      </PracticeActionBar>,
+    );
+    expect(out).toContain('role="group"');
+    expect(out).toContain('aria-label="Practice actions"');
+    expect(out).toContain("data-practice-actions");
+    expect(out).toContain("h-12");
+    expect(out).toContain("grid-cols-3");
+    expect(out).toContain("gap-2");
+  });
+
+  it("supports two columns and layout className", () => {
+    const out = html(
+      <PracticeActionBar columns={2} className="mt-1">
+        <Button>A</Button>
+      </PracticeActionBar>,
+    );
+    expect(out).toContain("grid-cols-2");
+    expect(out).not.toContain("grid-cols-3");
+    expect(out).toContain("mt-1");
+  });
+});
+
+describe("PracticeShell", () => {
+  it("renders the five fixed regions in order with one progress bar", () => {
+    const out = html(
+      <PracticeShell
+        back={{ label: "Openings", onClick: () => {} }}
+        title="London System"
+        coach={{ heading: "White to move", side: "white", children: "Go" }}
+        meter={{ value: 1, max: 3, label: "Drill progress" }}
+        actions={<Button>Next</Button>}
+      >
+        <div data-testid="board" />
+      </PracticeShell>,
+    );
+    const indexes = [
+      "<header",
+      "data-coach-bubble",
+      'data-testid="board"',
+      "data-practice-meter",
+      "data-practice-actions",
+    ].map((token) => out.indexOf(token));
+    expect(indexes.every((index) => index >= 0)).toBe(true);
+    expect(indexes).toEqual([...indexes].sort((a, b) => a - b));
+    expect(out.match(/role="progressbar"/g)).toHaveLength(1);
+    expect(out).toContain('aria-label="Drill progress"');
+    expect(out).toContain("puzzle-board-area");
+    expect(out).toContain("-mx-4");
+    expect(out).toContain("min-h-12");
+    expect(out).toContain("h-11");
+    expect(out).toContain("h-12");
+    expect(out).toContain("grid-cols-3");
+    expect(out).toContain(">London System</h1>");
+  });
+
+  it("clamps max below 1 so the progress bar still renders with count and trailing", () => {
+    const out = html(
+      <PracticeShell
+        back={{ label: "Back", onClick: () => {} }}
+        title="Line"
+        coach={{ heading: "White to move" }}
+        meter={{
+          value: 0,
+          max: 0,
+          label: "Learn progress",
+          count: "Step 0 of 0",
+          trailing: <button type="button">Explain</button>,
+        }}
+        actions={<Button>Back</Button>}
+        actionColumns={2}
+      >
+        <span />
+      </PracticeShell>,
+    );
+    expect(out.match(/role="progressbar"/g)).toHaveLength(1);
+    expect(out).toContain('aria-valuemax="1"');
+    expect(out).toContain("data-practice-count");
+    expect(out).toContain("Step 0 of 0");
+    expect(out).toContain("Explain");
+    expect(out).toContain("grid-cols-2");
   });
 });
 

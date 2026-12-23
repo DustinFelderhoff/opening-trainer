@@ -186,7 +186,6 @@ export function drillStatusLine(input: {
 }): DrillStatusLine | null {
   const {
     phase,
-    cursor,
     complete,
     lastOpponentMove,
     replayMove,
@@ -215,7 +214,6 @@ export function drillStatusLine(input: {
   if (lastOpponentMove) {
     return { text: `Opponent played ${lastOpponentMove}.`, tone: "muted" };
   }
-  if (cursor === 0) return { text: "Your move.", tone: "muted" };
   return null;
 }
 

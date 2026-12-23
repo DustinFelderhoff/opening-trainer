@@ -5,9 +5,17 @@ import {
   type BoardArrow,
   type BoardMarker,
 } from "../components/ChessBoard";
-import { Button, PlayerHeader, ProgressBar, StatusLine } from "../components/ui";
 import {
-  drillLabels,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  HintIcon,
+} from "../components/Icons";
+import {
+  Button,
+  PracticeShell,
+  type CoachBubbleProps,
+} from "../components/ui";
+import {
   drillProgressBar,
   drillResultLabels,
   drillStatusLine,
@@ -16,6 +24,7 @@ import {
 import { sideToMoveName } from "../lib/chessText";
 import {
   createDrill,
+  expectedMove,
   fenAfterMoves,
   isOwnPieceAt,
   isUserTurn,
@@ -23,6 +32,7 @@ import {
   retryMissedMove,
   userMoveProgress,
   type DrillState,
+  type ExpectedMove,
 } from "../lib/drill";
 import {
   MISS_REPLAY_MS,
@@ -38,7 +48,7 @@ import {
   type DrillResultSummary,
   type DrillSessionView,
 } from "../lib/drillSession";
-import { formatMoveLabel, formatMoveSequence } from "../lib/moveText";
+import { formatMoveLabel } from "../lib/moveText";
 import type { OpeningLine } from "../lib/types";
 
 export interface DrillSessionInfo {
@@ -71,16 +81,6 @@ interface DrillScreenProps {
 
 const ILLEGAL_MOVE = "That move isn't legal — try again.";
 
-function welcomeMessage(state: DrillState): string {
-  if (state.complete) {
-    return "This line has no moves.";
-  }
-  if (state.lastOpponentMove) {
-    return `Opponent played ${state.lastOpponentMove}.`;
-  }
-  return "Your move.";
-}
-
 export function DrillScreen({
   line,
   session = null,
@@ -96,7 +96,7 @@ export function DrillScreen({
   const drillRef = useRef(drill);
   const [flow, setFlow] = useState<DrillSessionView>(() => startDrill());
   const flowRef = useRef(flow);
-  const [message, setMessage] = useState(() => welcomeMessage(drill));
+  const [notice, setNotice] = useState<string | null>(null);
   const [retryFeedback, setRetryFeedback] = useState<{
     text: string;
     announcement: string;
@@ -107,6 +107,9 @@ export function DrillScreen({
   const gradedRef = useRef(false);
   const onGradeRef = useRef(onGrade);
   onGradeRef.current = onGrade;
+  const [browsePly, setBrowsePly] = useState<number | null>(null);
+  const [hint, setHint] = useState<ExpectedMove | null>(null);
+  const hintPlyRef = useRef<number | null>(null);
 
   const updateFlow = (next: DrillSessionView) => {
     flowRef.current = next;
@@ -142,9 +145,11 @@ export function DrillScreen({
     updateFlow(retried.view);
     setResult(null);
     missPlyRef.current = null;
+    hintPlyRef.current = null;
     setGradeOutcome(null);
     setRetryFeedback(null);
-    setMessage(welcomeMessage(retried.drill));
+    setHint(null);
+    setBrowsePly(null);
     // gradedRef stays true: retries are ungraded and earn no XP.
   };
 
@@ -160,6 +165,9 @@ export function DrillScreen({
   };
 
   const attemptMove = (from: string, to: string): AttemptOutcome => {
+    if (browsePly !== null) {
+      return "ignored";
+    }
     const currentFlow = flowRef.current;
     if (currentFlow.phase === "replay" || currentFlow.phase === "result") {
       return "ignored";
@@ -179,14 +187,13 @@ export function DrillScreen({
         drillRef.current = moveResult.state;
         setDrill(moveResult.state);
         setRetryFeedback(null);
+        setNotice(null);
         updateFlow(startDrill());
         if (moveResult.lineComplete) {
           completeLine(
             moveResult.state,
             currentFlow.missPly ?? missPlyRef.current,
           );
-        } else {
-          setMessage("Correct. Continuing.");
         }
         return "correct";
       }
@@ -207,18 +214,17 @@ export function DrillScreen({
     if (moveResult.correct) {
       drillRef.current = moveResult.state;
       setDrill(moveResult.state);
+      setHint(null);
+      setBrowsePly(null);
+      setNotice(null);
       if (moveResult.lineComplete) {
         completeLine(moveResult.state, missPlyRef.current);
-      } else if (moveResult.opponentMove) {
-        setMessage(`Opponent played ${moveResult.opponentMove}.`);
-      } else {
-        setMessage("Correct. Keep going.");
       }
       return "correct";
     }
 
     if (moveResult.illegal) {
-      setMessage(ILLEGAL_MOVE);
+      setNotice(ILLEGAL_MOVE);
       return "ignored";
     }
 
@@ -226,6 +232,8 @@ export function DrillScreen({
     drillRef.current = moveResult.state;
     setDrill(moveResult.state);
     setRetryFeedback(null);
+    setHint(null);
+    setBrowsePly(null);
     const missFlow = onWrongMove(currentFlow, moveResult.state);
     if (missFlow.missPly !== null) {
       missPlyRef.current = missPlyRef.current ?? missFlow.missPly;
@@ -234,7 +242,11 @@ export function DrillScreen({
     return "wrong";
   };
 
-  const fen = fenAfterMoves(line.moves, replayFenIndex(flow, drill));
+  const isBrowsing = browsePly !== null;
+  const fen = fenAfterMoves(
+    line.moves,
+    isBrowsing ? browsePly : replayFenIndex(flow, drill),
+  );
   const progress = userMoveProgress(drill);
   const bar = drillProgressBar({
     session,
@@ -243,14 +255,16 @@ export function DrillScreen({
     completed: Boolean(result),
   });
   const retryExpected = flow.phase === "retry" ? flow.retryExpected : null;
-  const markers: BoardMarker[] = retryExpected
+  const activeHint = isBrowsing ? null : hint;
+  const guideMove = retryExpected ?? activeHint;
+  const markers: BoardMarker[] = guideMove
     ? [
-        { square: retryExpected.from, kind: "danger" },
-        { square: retryExpected.to, kind: "target" },
+        { square: guideMove.from, kind: "danger" },
+        { square: guideMove.to, kind: "target" },
       ]
     : [];
-  const arrows: BoardArrow[] = retryExpected
-    ? [{ from: retryExpected.from, to: retryExpected.to, kind: "warning" }]
+  const arrows: BoardArrow[] = guideMove
+    ? [{ from: guideMove.from, to: guideMove.to, kind: "warning" }]
     : [];
 
   const playerName = line.color === "white" ? "White" : "Black";
@@ -259,10 +273,6 @@ export function DrillScreen({
     drill.cursor > 0
       ? formatMoveLabel(drill.cursor - 1, drill.moves[drill.cursor - 1])
       : null;
-  const playedMoves =
-    drill.cursor > 0
-      ? formatMoveSequence(drill.moves.slice(0, drill.cursor))
-      : "none";
   const boardLabel = `Chessboard for ${line.name}. ${sideToMove} to move. ${
     lastMovePlayed ? `Last move ${lastMovePlayed}.` : "Starting position."
   }`;
@@ -274,22 +284,48 @@ export function DrillScreen({
         }.`
       : flow.phase === "retry" && flow.retryExpected
         ? `${boardPrefix}Your missed move: play ${flow.retryExpected.san}.`
-        : `${boardPrefix}Side to move: ${sideToMove}. ${
-            lastMovePlayed ? `Last move ${lastMovePlayed}.` : "No moves played yet."
-          }${
-            drill.lastOpponentMove && !result
-              ? ` Opponent auto-played ${drill.lastOpponentMove}.`
+        : `${boardPrefix}${
+            isBrowsing
+              ? `Reviewing move ${browsePly} of ${drill.cursor}. `
               : ""
-          } ${result ? "Line complete." : "Your move — play the line from memory."} Moves played: ${playedMoves}.`;
+          }${
+            activeHint
+              ? `Hint shown: play ${activeHint.san} (${activeHint.from} to ${activeHint.to}). `
+              : ""
+          }${sideToMove} to move.`;
 
-  let announcement = message;
-  if (flow.phase === "result" && result) {
+  const browseLabel =
+    isBrowsing && browsePly > 0
+      ? formatMoveLabel(browsePly - 1, line.moves[browsePly - 1])
+      : null;
+  const browseText = isBrowsing
+    ? browseLabel
+      ? `Reviewing ${browseLabel}.`
+      : "Starting position."
+    : null;
+
+  const drilling = flow.phase === "drilling";
+  const resultPhase = flow.phase === "result" && result ? result : null;
+  const mistakeWord = resultPhase?.mistakes === 1 ? "mistake" : "mistakes";
+
+  const status = drillStatusLine({
+    phase: flow.phase,
+    cursor: drill.cursor,
+    complete: drill.complete,
+    lastOpponentMove: drill.lastOpponentMove,
+    replayMove: Math.min(flow.replayPly + 1, Math.max(1, flow.replayTo)),
+    replayTo: flow.replayTo,
+    retryExpected,
+    retryFeedback: retryFeedback?.text ?? null,
+    notice,
+  });
+
+  let announcement = status?.text ?? "Your move.";
+  if (resultPhase) {
     announcement = `${
-      result.passed
+      resultPhase.passed
         ? "Line complete — clean sheet."
-        : `Line complete with ${result.mistakes} ${
-            result.mistakes === 1 ? "mistake" : "mistakes"
-          }.`
+        : `Line complete with ${resultPhase.mistakes} ${mistakeWord}.`
     }${
       gradeOutcome && gradeOutcome.xpGained > 0
         ? ` +${gradeOutcome.xpGained} XP${
@@ -307,45 +343,63 @@ export function DrillScreen({
     announcement =
       retryFeedback?.announcement ??
       `Now play ${expected.san}. From ${expected.from} to ${expected.to}.`;
+  } else if (isBrowsing) {
+    announcement = `Reviewing ${browseLabel ?? "start"}.`;
+  } else if (activeHint) {
+    announcement = `Hint. Play ${activeHint.san}. From ${activeHint.from} to ${activeHint.to}.`;
   }
 
-  const status = drillStatusLine({
-    phase: flow.phase,
-    cursor: drill.cursor,
-    complete: drill.complete,
-    lastOpponentMove: drill.lastOpponentMove,
-    replayMove: Math.min(flow.replayPly + 1, Math.max(1, flow.replayTo)),
-    replayTo: flow.replayTo,
-    retryExpected,
-    retryFeedback: retryFeedback?.text ?? null,
-    notice:
-      flow.phase === "drilling" && message === ILLEGAL_MOVE
-        ? ILLEGAL_MOVE
-        : null,
-  });
+  const canHint =
+    drilling &&
+    !isBrowsing &&
+    isUserTurn(drill) &&
+    hint === null &&
+    expectedMove(drill) !== null;
+  const canBack = drilling && (browsePly ?? drill.cursor) > 0;
+  const canForward = drilling && isBrowsing;
+
+  const handleHint = () => {
+    const state = drillRef.current;
+    const exp = expectedMove(state);
+    if (!canHint || !exp) return;
+    setHint(exp);
+    if (hintPlyRef.current !== state.cursor) {
+      hintPlyRef.current = state.cursor;
+      missPlyRef.current ??= state.cursor;
+      const next = { ...state, mistakes: state.mistakes + 1 };
+      drillRef.current = next;
+      setDrill(next);
+    }
+  };
+
+  const handleBack = () => {
+    setHint(null);
+    setBrowsePly(Math.max(0, (browsePly ?? drill.cursor) - 1));
+  };
+
+  const handleForward = () => {
+    const next = (browsePly ?? 0) + 1;
+    setBrowsePly(next >= drill.cursor ? null : next);
+  };
 
   const isSession = Boolean(session);
-  const labels = drillLabels({
-    session: isSession,
-    backLabel,
-    doneLabel,
-    exitLabel,
-  });
+  const headerBack = isSession
+    ? (exitLabel ?? "End session")
+    : (backLabel ?? "Openings");
   const hasNext = session
     ? (session.hasNext ?? session.index + 1 < session.total)
     : exitLabel !== undefined &&
       doneLabel !== undefined &&
       doneLabel !== exitLabel;
   const resultActions =
-    flow.phase === "result" && result
-      ? drillResultLabels({
-          session: isSession,
-          passed: result.passed,
-          hasNext,
-          doneLabel,
-          exitLabel,
-        })
-      : null;
+    resultPhase &&
+    drillResultLabels({
+      session: isSession,
+      passed: resultPhase.passed,
+      hasNext,
+      doneLabel,
+      exitLabel,
+    });
   const runAction = (action: DrillResultAction) => {
     if (action.role === "retry") {
       resetForRetry();
@@ -360,6 +414,48 @@ export function DrillScreen({
     }
   };
 
+  const passed = resultPhase?.passed;
+  const coach: CoachBubbleProps = resultPhase
+    ? {
+        heading: passed
+          ? "Passed — clean line!"
+          : drillMissTitle(resultPhase.missPly),
+        tone: passed ? "success" : "warning",
+        children: passed
+          ? "Next review further out."
+          : `You made ${resultPhase.mistakes} ${mistakeWord}. Drill this line again to lock it in.`,
+        note:
+          passed && gradeOutcome
+            ? gradeOutcome.xpGained > 0
+              ? {
+                  text: `+${gradeOutcome.xpGained} XP${
+                    gradeOutcome.masteryBonus ? " · Mastered" : ""
+                  }`,
+                  tone: "success",
+                }
+              : session
+                ? {
+                    text: `Best ${gradeOutcome.bestInterval ?? 0}d · next ${gradeOutcome.intervalAfterDays}d`,
+                    tone: "muted",
+                  }
+                : undefined
+            : undefined,
+      }
+    : {
+        heading: `${sideToMove} to move`,
+        side: sideToMove === "White" ? "white" : "black",
+        tone: browseText
+          ? "muted"
+          : activeHint
+            ? "warning"
+            : (status?.tone ?? "muted"),
+        children:
+          browseText ??
+          (activeHint
+            ? `Play ${activeHint.san} (${activeHint.from} → ${activeHint.to})`
+            : status?.text),
+      };
+
   return (
     <div className="player-screen">
       <p
@@ -370,30 +466,62 @@ export function DrillScreen({
       >
         {announcement}
       </p>
-      <div className="shrink-0">
-        <PlayerHeader
-          layout="compact"
-          centerTitle
-          back={{ label: labels.headerBack, onClick: onExit }}
-          title={line.name}
-        />
-        <ProgressBar
-          value={bar.value}
-          max={bar.max}
-          label={bar.label}
-          size="sm"
-          className="mt-1"
-        />
-      </div>
-
-      <div className="puzzle-board-area -mx-4">
+      <PracticeShell
+        back={{ label: headerBack, onClick: onExit }}
+        title={line.name}
+        coach={coach}
+        meter={bar}
+        actionColumns={resultActions ? 2 : 3}
+        actions={
+          resultActions ? (
+            [resultActions.primary, resultActions.secondary].map((action, index) =>
+              action ? (
+                <Button
+                  key={action.role}
+                  variant={index ? "secondary" : "primary"}
+                  block
+                  className={
+                    !index && !resultActions.secondary ? "col-span-2" : "px-2!"
+                  }
+                  onClick={() => runAction(action)}
+                >
+                  {action.label}
+                </Button>
+              ) : null,
+            )
+          ) : (
+            (
+              [
+                ["Hint", HintIcon, canHint, handleHint],
+                ["Back", ChevronLeftIcon, canBack, handleBack],
+                ["Forward", ChevronRightIcon, canForward, handleForward],
+              ] as const
+            ).map(([label, Icon, enabled, onClick]) => (
+              <Button
+                key={label}
+                variant="secondary"
+                size="sm"
+                stacked
+                block
+                icon={<Icon className="h-5 w-5" />}
+                disabled={!enabled}
+                onClick={onClick}
+              >
+                {label}
+              </Button>
+            ))
+          )
+        }
+      >
         <ChessBoard
           fen={fen}
           orientation={line.color}
           interactiveColor={
-            flow.phase === "drilling" || flow.phase === "retry"
-              ? line.color
-              : undefined
+            isBrowsing
+              ? undefined
+              : flow.phase === "drilling" || flow.phase === "retry"
+                ? line.color
+                : undefined
           }
           markers={markers}
           arrows={arrows}
@@ -402,73 +530,7 @@ export function DrillScreen({
           ariaLabel={boardLabel}
           ariaDescription={boardDescription}
         />
-      </div>
-
-      <div className="player-slot">
-        {result && resultActions ? (
-          <section
-            className={`flex min-h-0 flex-1 flex-col rounded-panel border p-3 shadow-sm ${
-              result.passed
-                ? "border-sage-deep bg-sage/70"
-                : "border-amber/25 bg-amber-soft/75"
-            }`}
-          >
-            <h2 className="font-display text-section font-semibold leading-tight text-ink">
-              {result.passed
-                ? "Passed — clean line!"
-                : drillMissTitle(result.missPly)}
-            </h2>
-            <p className="mt-1 text-sm leading-snug text-ink-soft">
-              {result.passed
-                ? "Clean line. Next review further out."
-                : `You made ${result.mistakes} ${
-                    result.mistakes === 1 ? "mistake" : "mistakes"
-                  }. Drill this line again to lock it in.`}
-            </p>
-            {result.passed && gradeOutcome && gradeOutcome.xpGained > 0 && (
-              <p className="mt-1 text-sm font-bold text-pine">
-                +{gradeOutcome.xpGained} XP
-                {gradeOutcome.masteryBonus
-                  ? " · Mastery bonus: +50 XP · Mastered"
-                  : ""}
-              </p>
-            )}
-            {result.passed &&
-              session &&
-              gradeOutcome &&
-              gradeOutcome.xpGained === 0 && (
-                <p className="mt-1 text-sm leading-snug text-ink-soft">
-                  Retention best: {gradeOutcome.bestInterval ?? 0} days · next{" "}
-                  {gradeOutcome.intervalAfterDays} days
-                </p>
-              )}
-            <div className="mt-auto grid grid-cols-2 gap-2 pt-2">
-              <Button
-                variant="primary"
-                className={
-                  resultActions.secondary ? "px-2!" : "col-span-2"
-                }
-                onClick={() => runAction(resultActions.primary)}
-              >
-                {resultActions.primary.label}
-              </Button>
-              {resultActions.secondary && (
-                <Button
-                  variant="secondary"
-                  className="px-2!"
-                  onClick={() => runAction(resultActions.secondary!)}
-                >
-                  {resultActions.secondary.label}
-                </Button>
-              )}
-            </div>
-          </section>
-        ) : status ? (
-          <StatusLine tone={status.tone} className="pt-1">
-            {status.text}
-          </StatusLine>
-        ) : null}
-      </div>
+      </PracticeShell>
     </div>
   );
 }
