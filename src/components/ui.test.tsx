@@ -18,6 +18,7 @@ import {
   ScreenHeader,
   SegmentedControl,
   StatusLine,
+  Toggle,
 } from "./ui";
 
 const html = (node: ReactNode) => renderToStaticMarkup(node);
@@ -568,6 +569,36 @@ describe("PracticeShell", () => {
     expect(out).toContain("Step 0 of 0");
     expect(out).toContain("Explain");
     expect(out).toContain("grid-cols-2");
+  });
+});
+
+describe("Toggle", () => {
+  it("renders a switch with label, track and knob for both states", () => {
+    const off = html(
+      <Toggle checked={false} onChange={() => {}} label="Explain" description="Why each move" />,
+    );
+    expect(off).toContain('type="button"');
+    expect(off).toContain('role="switch"');
+    expect(off).toContain('aria-checked="false"');
+    expect(off).toContain("min-h-11");
+    expect(off).toContain("rounded-control");
+    expect(off).toContain("text-body");
+    expect(off).toContain("hover:bg-paper");
+    expect(off).toContain("Explain");
+    expect(off).toContain("Why each move");
+    expect(off).toContain("bg-ink-soft/60");
+    expect(off).toContain("translate-x-0.5");
+    expect(off).not.toContain("bg-pine-light");
+    expect(off).toContain('aria-hidden="true"');
+
+    const on = html(<Toggle checked onChange={() => {}} label="Explain" />);
+    expect(on).toContain('aria-checked="true"');
+    expect(on).toContain("bg-pine-light");
+    expect(on).toContain("translate-x-4");
+    expect(on).toContain("bg-ink");
+    expect(on).not.toContain("bg-ink-soft/60");
+    expect(on).not.toContain("transition-transform bg-ink");
+    expect(on).not.toMatch(/#[0-9a-f]{3}/i);
   });
 });
 

@@ -271,6 +271,47 @@ export function PracticeActionBar({
   );
 }
 
+export function Toggle({
+  checked,
+  onChange,
+  label,
+  description,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  description?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      onClick={() => onChange(!checked)}
+      className="flex min-h-11 shrink-0 items-center gap-2 rounded-control text-body font-semibold text-ink transition-colors hover:bg-paper"
+    >
+      <span className="flex flex-col text-left">
+        {label}
+        {description ? (
+          <span className="font-normal text-ink-soft">{description}</span>
+        ) : null}
+      </span>
+      <span
+        aria-hidden="true"
+        className={`relative h-5 w-9 rounded-full transition-colors ${
+          checked ? "bg-pine-light" : "bg-ink-soft/60"
+        }`}
+      >
+        <span
+          className={`absolute top-0.5 h-4 w-4 rounded-full bg-ink transition-transform ${
+            checked ? "translate-x-4" : "translate-x-0.5"
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
 export interface PracticeShellProps {
   back: { label: string; onClick: () => void };
   title: string;
