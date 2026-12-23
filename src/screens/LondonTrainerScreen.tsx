@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChessBoard, type AttemptOutcome } from "../components/ChessBoard";
+import { Card } from "../components/Card";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -47,6 +48,20 @@ import { formatMoveLabel } from "../lib/moveText";
 import type { ProgressData, ReviewMode } from "../lib/types";
 
 export type TrainerMode = "walkthrough" | "recall" | "miss" | "leaf";
+
+export function londonGradeTarget(
+  id: string,
+  passed: boolean,
+  scheduled: boolean,
+): { lineId: string; passed: boolean; mode: ReviewMode; advance: boolean } {
+  const side = id.startsWith("side:");
+  return {
+    lineId: `london:${id}`,
+    passed,
+    mode: side ? "practice" : scheduled ? "session" : "practice",
+    advance: !side,
+  };
+}
 
 export type SideDrill =
   | { kind: "lesson"; id: string; done: boolean; missed: string | null }
@@ -699,94 +714,94 @@ export function LondonTrainerView({
           (plan || branchLessons.length > 0 || branchFamilies.length > 0) && (
             <div className="mt-2 space-y-2 px-4 text-left">
               {plan && (
-                <section
-                  data-middlegame-plan={plan.id}
-                  className="rounded-2xl border border-paper-deep bg-card p-3 text-sm leading-snug text-ink-soft shadow-sm"
-                >
-                  <p className="text-base font-semibold text-ink">
-                    Middlegame plan: {plan.name}
-                  </p>
-                  <p className="mt-1">
-                    <strong className="text-ink">Structure:</strong>{" "}
-                    {plan.structure}
-                  </p>
-                  <p>
-                    <strong className="text-ink">Piece targets:</strong>{" "}
-                    {plan.pieceTargets}
-                  </p>
-                  <p>
-                    <strong className="text-ink">Pawn breaks:</strong>{" "}
-                    {plan.pawnBreaks}
-                  </p>
-                  <p>
-                    <strong className="text-ink">Plans:</strong> {plan.plans}
-                  </p>
-                  <p>
-                    <strong className="text-ink">Black counterplay:</strong>{" "}
-                    {plan.blackCounterplay}
-                  </p>
-                  <div className="mt-1 flex flex-wrap gap-1">
-                    {plan.patternIds.map((patternId) => (
-                      <Pill key={patternId} tone="neutral">
-                        {patternById(content.patterns, patternId)?.name ??
-                          patternId}
-                      </Pill>
-                    ))}
-                  </div>
-                </section>
+                <div data-middlegame-plan={plan.id}>
+                  <Card padding="sm">
+                    <div className="text-sm leading-snug text-ink-soft">
+                      <p className="text-base font-semibold text-ink">
+                        Middlegame plan: {plan.name}
+                      </p>
+                      <p className="mt-1">
+                        <strong className="text-ink">Structure:</strong>{" "}
+                        {plan.structure}
+                      </p>
+                      <p>
+                        <strong className="text-ink">Piece targets:</strong>{" "}
+                        {plan.pieceTargets}
+                      </p>
+                      <p>
+                        <strong className="text-ink">Pawn breaks:</strong>{" "}
+                        {plan.pawnBreaks}
+                      </p>
+                      <p>
+                        <strong className="text-ink">Plans:</strong> {plan.plans}
+                      </p>
+                      <p>
+                        <strong className="text-ink">Black counterplay:</strong>{" "}
+                        {plan.blackCounterplay}
+                      </p>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        {plan.patternIds.map((patternId) => (
+                          <Pill key={patternId} tone="neutral">
+                            {patternById(content.patterns, patternId)?.name ??
+                              patternId}
+                          </Pill>
+                        ))}
+                      </div>
+                    </div>
+                  </Card>
+                </div>
               )}
               {(branchLessons.length > 0 || branchFamilies.length > 0) && (
-                <section
-                  data-side-options
-                  className="rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
-                >
-                  <p className="text-base font-semibold text-ink">
-                    Another way players handle this
-                  </p>
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    {branchLessons.map((lesson) => (
-                      <Button
-                        key={lesson.id}
-                        variant="secondary"
-                        size="sm"
-                        onClick={() =>
-                          setState((current) => ({
-                            ...current,
-                            side: {
-                              kind: "lesson",
-                              id: lesson.id,
-                              done: false,
-                              missed: null,
-                            },
-                          }))
-                        }
-                      >
-                        {`${lesson.title ?? "Another way players handle this"}: ${lesson.alternativeMove}`}
-                      </Button>
-                    ))}
-                    {branchFamilies.map((family) => (
-                      <Button
-                        key={family.id}
-                        variant="secondary"
-                        size="sm"
-                        onClick={() =>
-                          setState((current) => ({
-                            ...current,
-                            side: {
-                              kind: "family",
-                              familyId: family.id,
-                              nodeId: family.rootSideNode,
-                              done: false,
-                              missed: null,
-                            },
-                          }))
-                        }
-                      >
-                        {family.name ?? "Jobava London side family"}
-                      </Button>
-                    ))}
-                  </div>
-                </section>
+                <div data-side-options>
+                  <Card padding="sm">
+                    <p className="text-base font-semibold text-ink">
+                      Another way players handle this
+                    </p>
+                    <div className="mt-1 flex flex-wrap gap-2">
+                      {branchLessons.map((lesson) => (
+                        <Button
+                          key={lesson.id}
+                          variant="secondary"
+                          size="sm"
+                          onClick={() =>
+                            setState((current) => ({
+                              ...current,
+                              side: {
+                                kind: "lesson",
+                                id: lesson.id,
+                                done: false,
+                                missed: null,
+                              },
+                            }))
+                          }
+                        >
+                          {`${lesson.title ?? "Another way players handle this"}: ${lesson.alternativeMove}`}
+                        </Button>
+                      ))}
+                      {branchFamilies.map((family) => (
+                        <Button
+                          key={family.id}
+                          variant="secondary"
+                          size="sm"
+                          onClick={() =>
+                            setState((current) => ({
+                              ...current,
+                              side: {
+                                kind: "family",
+                                familyId: family.id,
+                                nodeId: family.rootSideNode,
+                                done: false,
+                                missed: null,
+                              },
+                            }))
+                          }
+                        >
+                          {family.name ?? "Jobava London side family"}
+                        </Button>
+                      ))}
+                    </div>
+                  </Card>
+                </div>
               )}
             </div>
           )}
@@ -843,14 +858,10 @@ export function LondonTrainerScreen({
         nodeId={nodeId}
         progress={progress}
         onIntroduce={(id) => onIntroduce?.(`london:${id}`)}
-        onGrade={(id, passed) =>
-          onGrade?.(
-            `london:${id}`,
-            passed,
-            scheduled ? "session" : "practice",
-            true,
-          )
-        }
+        onGrade={(id, passed) => {
+          const target = londonGradeTarget(id, passed, scheduled);
+          onGrade?.(target.lineId, target.passed, target.mode, target.advance);
+        }}
         onExit={onExit}
       />
     );

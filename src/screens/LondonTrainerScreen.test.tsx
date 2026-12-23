@@ -6,7 +6,7 @@ import {
   type LondonContent,
 } from "../lib/londonContent";
 import { missMessage, missNote } from "../lib/londonTree";
-import { commitLondonNodeGrade, introduceLondonNode } from "../lib/londonSrs";
+import { commitLondonNodeGrade, introduceLondonNode, isLondonNodeMastered, londonFamilyMastery, londonNodeStatus, londonPatternMastery, londonTreeMastery } from "../lib/londonSrs";
 import { emptyProgress } from "../lib/progress";
 import type { ProgressData } from "../lib/types";
 import { newCard } from "../lib/srs";
@@ -21,6 +21,7 @@ import {
   applyTrainerRetry,
   applyTrainerTryIt,
   initialTrainerState,
+  londonGradeTarget,
   openTrainerNode,
   type LondonTrainerViewProps,
   type TrainerState,
@@ -368,6 +369,7 @@ describe("LondonTrainerView", () => {
     expect(decoded(out)).toContain(plan.blackCounterplay);
     expect(out).toContain("Another way players handle this");
     expect(out).toContain("Jobava London");
+    expect(decoded(out)).toContain("2.Nc3");
     expect(actionButtons(out).map((button) => button.text)).toEqual([
       "Next position",
       "Next family",
@@ -710,5 +712,187 @@ describe("LondonTrainerView", () => {
     hintTwice();
     expect(progress.reviews).toHaveLength(1);
     expect(progress.cards["london:root"].lapses).toBe(1);
+  });
+
+  it("treats an old mastered card on a moved-move id as not mastered and grades the new move", () => {
+    const progress = emptyProgress();
+    progress.cards["london:d5"] = {
+      ...newCard("london:d5", "2026-12-23"),
+      intervalDays: 40,
+      reps: 8,
+      due: "2027-01-30",
+    };
+    expect(tree.nodes.d5).toBeUndefined();
+    expect(isLondonNodeMastered(progress, "d5~Bf4")).toBe(false);
+    expect(londonNodeStatus(progress, "d5~Bf4")).toBe("new");
+    expect(londonTreeMastery(progress, tree).mastered).toBe(0);
+    expect(initialTrainerState(tree, "d5", progress).nodeId).toBe("root");
+    const node = tree.nodes["d5~Bf4"];
+    const onGrade = vi.fn();
+    renderView(
+      { ...initialTrainerState(tree, "d5~Bf4", progress), mode: "recall" },
+      content,
+      { onGrade },
+    );
+    const attempt = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    const oldMove = node.alternatives[0].uci;
+    expect(attempt(oldMove.slice(0, 2), oldMove.slice(2, 4))).toBe("wrong");
+    expect(onGrade).toHaveBeenLastCalledWith("d5~Bf4", false);
+    onGrade.mockClear();
+    renderView(
+      { ...initialTrainerState(tree, "d5~Bf4", progress), mode: "recall" },
+      content,
+      { onGrade },
+    );
+    const correct = node.correctUci;
+    const retry = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(retry(correct.slice(0, 2), correct.slice(2, 4))).toBe("correct");
+    expect(onGrade).toHaveBeenCalledWith("d5~Bf4", true);
+  });
+
+  it("accepts every side-lesson alternative only inside its side drill, never at main recall", () => {
+    for (const lesson of tree.sideLessons ?? []) {
+      const attach = tree.nodes[lesson.attachNode];
+      expect(attach, lesson.id).toBeTruthy();
+      const alt = lesson.alternativeUci!;
+      const mainGrade = vi.fn();
+      renderView(
+        { ...initialTrainerState(tree, lesson.attachNode), mode: "recall" },
+        content,
+        { onGrade: mainGrade },
+      );
+      const mainAttempt = boardProps.current?.onAttempt as (
+        from: string,
+        to: string,
+      ) => string;
+      expect(
+        mainAttempt(alt.slice(0, 2), alt.slice(2, 4)),
+        `${lesson.id} main`,
+      ).toBe("wrong");
+      expect(mainGrade).toHaveBeenCalledWith(lesson.attachNode, false);
+
+      const sideGrade = vi.fn();
+      renderView(
+        {
+          ...initialTrainerState(tree, lesson.attachNode),
+          mode: "recall",
+          side: { kind: "lesson", id: lesson.id, done: false, missed: null },
+        },
+        content,
+        { onGrade: sideGrade },
+      );
+      expect(boardProps.current?.fen).toBe(lesson.sharedPosition);
+      const sideAttempt = boardProps.current?.onAttempt as (
+        from: string,
+        to: string,
+      ) => string;
+      expect(
+        sideAttempt(alt.slice(0, 2), alt.slice(2, 4)),
+        `${lesson.id} side`,
+      ).toBe("correct");
+      expect(sideGrade).toHaveBeenCalledWith(`side:${lesson.id}`, true);
+    }
+  });
+
+  it("rejects the Jobava entry Nc3 at main nf6 recall and keeps side grading out of main rewards", () => {
+    const mainGrade = vi.fn();
+    renderView(
+      { ...initialTrainerState(tree, "nf6~Bf4"), mode: "recall" },
+      content,
+      { onGrade: mainGrade },
+    );
+    const mainAttempt = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(mainAttempt("b1", "c3")).toBe("wrong");
+    expect(mainGrade).toHaveBeenCalledWith("nf6~Bf4", false);
+
+    expect(londonGradeTarget("side:side-365-setup-order-alt", true, true)).toEqual({
+      lineId: "london:side:side-365-setup-order-alt",
+      passed: true,
+      mode: "practice",
+      advance: false,
+    });
+    expect(londonGradeTarget("root", true, true)).toEqual({
+      lineId: "london:root",
+      passed: true,
+      mode: "session",
+      advance: true,
+    });
+
+    const lesson = tree.sideLessons![0];
+    const attachId = lesson.attachNode;
+    const progress = emptyProgress();
+    progress.cards[`london:${attachId}`] = {
+      ...newCard(`london:${attachId}`, "2026-12-23"),
+      intervalDays: 25,
+      reps: 4,
+    };
+    const mainCard = progress.cards[`london:${attachId}`];
+    const rewards = progress.rewards;
+    const result = commitLondonNodeGrade(
+      progress,
+      `side:${lesson.id}`,
+      true,
+      false,
+      "2026-12-23",
+      "2026-12-23T12:00:00.000Z",
+    );
+    expect(result.progress.cards[`london:${attachId}`]).toBe(mainCard);
+    expect(result.progress.cards[`london:side:${lesson.id}`]).toBeTruthy();
+    expect(
+      result.progress.reviews.some((review) => review.lineId === `london:${attachId}`),
+    ).toBe(false);
+    expect(
+      result.progress.reviews.some(
+        (review) => review.lineId === `london:side:${lesson.id}`,
+      ),
+    ).toBe(true);
+    expect(result.progress.rewards).toBe(rewards);
+    expect(londonTreeMastery(result.progress, tree)).toEqual(
+      londonTreeMastery(progress, tree),
+    );
+    const family = tree.families.find((item) => item.id === tree.nodes[attachId].family)!;
+    expect(londonFamilyMastery(result.progress, family)).toEqual(
+      londonFamilyMastery(progress, family),
+    );
+    const pattern = content.patterns.patterns.find(
+      (item) => item.id === tree.nodes[attachId].pattern,
+    )!;
+    expect(londonPatternMastery(result.progress, pattern)).toEqual(
+      londonPatternMastery(progress, pattern),
+    );
+  });
+
+  it("guards an unknown leaf plan id and keeps Next position/family on the board", () => {
+    const broken = structuredClone(content);
+    broken.tree.nodes[nf6Leaf.id].middlegamePlan = "missing-plan";
+    const state = applyTrainerCorrect(broken.tree, {
+      ...initialTrainerState(broken.tree, nf6Leaf.id),
+      mode: "recall",
+    });
+    const out = renderView(state, broken);
+    expect(out).not.toContain("data-middlegame-plan=");
+    expect(actionButtons(out).map((button) => button.text)).toEqual([
+      "Next position",
+      "Next family",
+    ]);
+    expect(out).toContain('data-side-options');
+  });
+
+  it("shows no deviation badge on a normal <=15cp node", () => {
+    const normal = Object.values(tree.nodes).find(
+      (node) => !node.engine.label && !node.engine.exception && !node.engine.londonChoice,
+    )!;
+    const out = renderView(initialTrainerState(tree, normal.id));
+    expect(out).not.toContain("bg-amber-soft text-amber-text");
+    expect(out).not.toContain("bg-brick-soft text-brick-text");
   });
 });
