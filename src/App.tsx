@@ -9,7 +9,6 @@ import {
 import { BottomTabs, type Tab } from "./components/BottomTabs";
 import { LazyScreen } from "./components/LazyScreen";
 import { Alert, Button } from "./components/ui";
-import { LONDON_GUIDE_TITLE } from "./components/openingsGroups";
 import {
   BACK_TO_PATH,
   initialOpeningsUi,
@@ -97,7 +96,7 @@ import {
   saveProgress,
   setMetaValue,
 } from "./lib/storage";
-import type { Color, ProgressData } from "./lib/types";
+import type { ProgressData } from "./lib/types";
 import { DrillScreen, type GradeOutcome } from "./screens/DrillScreen";
 import { OpeningsScreen } from "./screens/OpeningsScreen";
 import {
@@ -168,7 +167,7 @@ const GAMES_PER_COLOR = 50;
 
 type View =
   | { kind: "tabs"; tab: Tab }
-  | { kind: "learn"; lineId: string; returnTo: LearnReturnTo; studyGuide?: boolean }
+  | { kind: "learn"; lineId: string; returnTo: LearnReturnTo }
   | { kind: "drill"; lineId: string; returnTo: LearnReturnTo }
   | { kind: "review"; gameId: string }
   | { kind: "plan"; returnTab: Tab }
@@ -208,10 +207,6 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: "tabs", tab: "today" });
   const previousTabRef = useRef<Tab>("today");
   const [session, setSession] = useState<ReviewSession | null>(null);
-  const [expandedGroups, setExpandedGroups] = useState<Record<Color, boolean>>({
-    white: true,
-    black: false,
-  });
   const [lastSummary, setLastSummary] = useState<SessionSummary | null>(null);
   const [lastSet, setLastSet] = useState<LastSetSummary | null>(null);
   const [notice, setNotice] = useState<{ tone: "success"; text: string } | null>(
@@ -577,17 +572,6 @@ export default function App() {
     setView({ kind: "learn", lineId, returnTo: "openings" });
   };
 
-  const handleOpenGuide = (lineId: string) => {
-    setNotice(null);
-    setPendingCardReturn(null);
-    pendingScrollRef.current = {
-      tab: "openings",
-      sourceLineId: lineId,
-      scrollY: window.scrollY,
-    };
-    setView({ kind: "learn", lineId, returnTo: "openings", studyGuide: true });
-  };
-
   const handleDrillFromOpenings = (lineId: string) => {
     setNotice(null);
     setPendingCardReturn(null);
@@ -815,8 +799,11 @@ export default function App() {
     }
   };
 
-  const handleToggleGroup = (color: Color) => {
-    setExpandedGroups((previous) => ({ ...previous, [color]: !previous[color] }));
+  const handleToggleFamily = (familyId: string, nextOpen: boolean) => {
+    setOpeningsUi((current) => ({
+      ...current,
+      expandedFamilies: { ...current.expandedFamilies, [familyId]: nextOpen },
+    }));
   };
 
   const resetPlayState = () => {
@@ -1306,9 +1293,8 @@ export default function App() {
       content = (
         <OpeningsScreen
           progress={progress}
-          expanded={expandedGroups}
-          onToggleGroup={handleToggleGroup}
-          onOpenGuide={handleOpenGuide}
+          expandedFamilies={openingsUi.expandedFamilies}
+          onToggleFamily={handleToggleFamily}
           onLearn={handleLearn}
           onDrill={handleDrillFromOpenings}
           query={openingsUi.query}
@@ -1318,16 +1304,13 @@ export default function App() {
             )
           }
           selectedColor={openingsUi.selectedColor}
-          onSelectedColorChange={(color) => {
+          onSelectedColorChange={(color) =>
             setOpeningsUi((current) =>
               current.selectedColor === color
                 ? current
                 : { ...current, selectedColor: color },
-            );
-            setExpandedGroups((previous) =>
-              previous[color] ? previous : { ...previous, [color]: true },
-            );
-          }}
+            )
+          }
           pendingScrollRef={pendingScrollRef}
         />
       );
@@ -1566,12 +1549,11 @@ export default function App() {
           onBack={handleLearnExit}
           render={(Screen) => (
             <Screen
-              key={`${line.id}${view.studyGuide ? "-guide" : ""}`}
+              key={line.id}
               line={line}
               lineIntroduced={Boolean(
                 progress.introduced[line.id] || progress.cards[line.id],
               )}
-              guideTitle={view.studyGuide ? LONDON_GUIDE_TITLE : undefined}
               backLabel={learnBackLabel(view.returnTo)}
               onExit={handleLearnExit}
               onDrill={handleLearnDrill}

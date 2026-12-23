@@ -1,37 +1,33 @@
 import { useLayoutEffect, useRef, type MutableRefObject } from "react";
-import { OPENING_GROUPS, linesForGroup } from "../data";
+import { linesForGroup, repertoire } from "../data";
 import type { PendingScroll } from "../components/todayModel";
+import { mainLines } from "../lib/lessonContent";
 import { distinguishingMovesByLine, lineButtonLabel } from "../lib/moveText";
 import { lineStatus, todayISO, type LineStatus } from "../lib/progress";
 import type { Color, ProgressData } from "../lib/types";
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  CloseIcon,
-  SearchIcon,
-} from "../components/Icons";
+import { CheckIcon, CloseIcon, SearchIcon } from "../components/Icons";
 import { MasteryBar } from "../components/MasteryBar";
 import {
   Button,
+  Disclosure,
+  Eyebrow,
   IconButton,
+  Pill,
   ScreenHeader,
   SegmentedControl,
   StickyNext,
 } from "../components/ui";
 import {
-  LONDON_GUIDE_TITLE,
-  filterOpeningLines,
-  pickGroupDrillLineId,
-  pickStudyGuideRoot,
-  showsStudyGuide,
+  filterOpeningFamilies,
+  openingFamilies,
+  pickContinueLine,
   summarizeOpeningGroup,
 } from "../components/openingsGroups";
 
 interface OpeningsScreenProps {
   progress: ProgressData;
-  expanded: Record<Color, boolean>;
-  onToggleGroup: (color: Color) => void;
-  onOpenGuide: (lineId: string) => void;
+  expandedFamilies: Record<string, boolean>;
+  onToggleFamily: (familyId: string, nextOpen: boolean) => void;
   onLearn: (lineId: string) => void;
   onDrill: (lineId: string) => void;
   query: string;
@@ -77,9 +73,8 @@ function StatusBadge({ status, id }: { status: LineStatus; id?: string }) {
 
 export function OpeningsScreen({
   progress,
-  expanded,
-  onToggleGroup,
-  onOpenGuide,
+  expandedFamilies,
+  onToggleFamily,
   onLearn,
   onDrill,
   query,
@@ -95,33 +90,23 @@ export function OpeningsScreen({
   const wasSearchingRef = useRef(isSearching);
   const whiteCount = linesForGroup("white").length;
   const blackCount = linesForGroup("black").length;
-  const groups = OPENING_GROUPS.map((group) => {
-    const allLines = linesForGroup(group.color);
-    return {
-      group,
-      allLines,
-      visibleLines: filterOpeningLines(allLines, query),
-    };
-  });
-  const noMatches = isSearching && groups.every((g) => g.visibleLines.length === 0);
-  const stickyGroup =
-    !isSearching && expanded[selectedColor]
-      ? groups.find(({ group }) => group.color === selectedColor)
-      : undefined;
-  const stickyGuide = stickyGroup
-    ? showsStudyGuide(selectedColor, query)
-      ? pickStudyGuideRoot(stickyGroup.allLines)
-      : null
+  const allFamilies = openingFamilies(repertoire.openings, mainLines);
+  const visibleFamilies = isSearching
+    ? filterOpeningFamilies(allFamilies, query)
+    : allFamilies.filter((family) => family.color === selectedColor);
+  const noMatches = isSearching && visibleFamilies.length === 0;
+  const defaultOpenId = allFamilies.find(
+    (family) => family.color === selectedColor,
+  )?.id;
+  const stickyFamily = isSearching
+    ? undefined
+    : visibleFamilies.find(
+        (family) =>
+          expandedFamilies[family.id] ?? family.id === defaultOpenId,
+      );
+  const stickyLine = stickyFamily
+    ? pickContinueLine(stickyFamily, progress, today)
     : null;
-  const stickyLine =
-    stickyGroup && !stickyGuide
-      ? stickyGroup.allLines.find(
-          (line) =>
-            line.id ===
-            (pickGroupDrillLineId(stickyGroup.allLines, progress, today) ??
-              stickyGroup.allLines[0]?.id),
-        )
-      : undefined;
 
   useLayoutEffect(() => {
     if (!isSearching && wasSearchingRef.current) {
@@ -146,7 +131,7 @@ export function OpeningsScreen({
     if (typeof pending.scrollY === "number") {
       window.scrollTo({ top: pending.scrollY, left: 0, behavior: "auto" });
     }
-  }, [pendingScrollRef, query, expanded]);
+  }, [pendingScrollRef, query, expandedFamilies]);
 
   return (
     <div className="space-y-3 pb-20">
@@ -205,139 +190,78 @@ export function OpeningsScreen({
           </Button>
         </div>
       ) : (
-      <div className="space-y-3">
-        {groups
-          .filter(({ group, visibleLines }) =>
-            isSearching ? visibleLines.length > 0 : group.color === selectedColor,
-          )
-          .map(({ group, allLines, visibleLines }) => {
-          const distinguishingMoves = distinguishingMovesByLine(allLines);
-          const open = expanded[group.color] || isSearching;
-          const summary = summarizeOpeningGroup(allLines, progress);
-          const guideRoot = showsStudyGuide(group.color, query)
-            ? pickStudyGuideRoot(allLines)
-            : null;
-          const guideDrillLineId = guideRoot
-            ? pickGroupDrillLineId(allLines, progress, today)
-            : null;
-
-          return (
-            <section
-              key={group.color}
-              className="overflow-hidden rounded-3xl border border-paper-deep bg-card shadow-sm"
-            >
-              <div>
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  aria-controls={`opening-group-${group.color}`}
-                  onClick={() => onToggleGroup(group.color)}
-                  className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-paper/60"
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
-                      group.color === "white" ? "bg-pine" : "bg-amber"
-                    }`}
-                  >
-                    <span
-                      className={`block h-5 w-5 rounded-full border-2 ${
-                        group.color === "white"
-                          ? "border-paper bg-paper"
-                          : "border-paper bg-pine"
-                      }`}
-                    />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-bold uppercase tracking-[0.16em] text-amber">
-                      {group.sideLabel} repertoire
-                    </span>
-                    <span className="mt-0.5 block font-display text-xl font-semibold leading-tight text-ink">
-                      {group.title}
-                    </span>
-                    <span className="mt-1 block text-sm leading-snug text-ink-soft">
-                      {summary.total} lines · {summary.mastered} mastered ·{" "}
-                      {summary.learning} learning · {summary.fresh} new
-                    </span>
-                  </span>
-                  <ChevronDownIcon
-                    className={`h-5 w-5 shrink-0 text-ink-soft transition-transform ${
-                      open ? "rotate-180" : ""
-                    }`}
-                  />
-                </button>
-                <div className="px-4 pb-3">
-                  <MasteryBar
-                    label={group.title}
-                    mastered={summary.mastered}
-                    total={summary.total}
-                  />
-                  <p className="mt-1 text-sm text-ink-soft">
-                    {summary.mastered}/{summary.total} mastered
-                  </p>
-                </div>
-              </div>
-
-              {open && (
-                <div id={`opening-group-${group.color}`} className="border-t border-paper-deep">
-                  {isSearching && (
-                    <p className="px-4 pt-3 text-sm text-ink-soft">
-                      {visibleLines.length} of {allLines.length} lines match “{trimmedQuery}”
-                    </p>
-                  )}
-
-                  {guideRoot ? (
-                    <ul className="divide-y divide-paper-deep">
-                      <li
-                        data-line-id={guideRoot.id}
-                        className="relative flex items-stretch gap-2 px-3 py-2"
+        <div className="space-y-3">
+          {visibleFamilies.map((family) => {
+            const open =
+              isSearching ||
+              (expandedFamilies[family.id] ?? family.id === defaultOpenId);
+            const summary = summarizeOpeningGroup(family.lines, progress);
+            const allTotal =
+              allFamilies.find((item) => item.id === family.id)?.lines.length ??
+              family.lines.length;
+            const distinguishingMoves = distinguishingMovesByLine(family.lines);
+            return (
+              <section
+                key={family.id}
+                className="overflow-hidden rounded-3xl border border-paper-deep bg-card shadow-sm"
+              >
+                <Disclosure
+                  id={`opening-family-${family.id}`}
+                  open={open}
+                  onToggle={() => onToggleFamily(family.id, !open)}
+                  trigger={
+                    <span className="flex items-center gap-3 px-4 py-3">
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${
+                          family.color === "white" ? "bg-pine" : "bg-amber"
+                        }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => onOpenGuide(guideRoot.id)}
-                          aria-label={LONDON_GUIDE_TITLE}
-                          aria-describedby="london-guide-summary"
-                          className="absolute inset-0 rounded-xl transition-colors hover:bg-paper/60"
+                        <span
+                          className={`block h-5 w-5 rounded-full border-2 ${
+                            family.color === "white"
+                              ? "border-paper bg-paper"
+                              : "border-paper bg-pine"
+                          }`}
                         />
-                        <div className="pointer-events-none relative min-w-0 flex-1 px-1.5 py-1">
-                          <span className="block text-base font-semibold leading-snug text-ink">
-                            {LONDON_GUIDE_TITLE}
-                          </span>
-                          <span
-                            id="london-guide-summary"
-                            className="mt-0.5 block text-sm leading-snug text-ink-soft"
-                          >
-                            {summary.total} lines · {summary.mastered} mastered ·{" "}
-                            {summary.learning} learning · {summary.fresh} new
-                          </span>
-                          <span className="mt-2 block">
-                            <MasteryBar
-                              label="London lines"
-                              mastered={summary.mastered}
-                              total={summary.total}
-                            />
-                          </span>
-                          <span className="mt-1 block text-sm text-ink-soft">
-                            {summary.mastered}/{summary.total} mastered
-                          </span>
-                        </div>
-                        {guideDrillLineId && (
-                          <button
-                            type="button"
-                            onClick={() => onDrill(guideDrillLineId)}
-                            className="relative min-h-11 min-w-11 shrink-0 self-center rounded-xl border border-paper-deep bg-card px-3 text-sm font-semibold text-pine transition-colors hover:bg-paper"
-                          >
-                            Drill
-                          </button>
-                        )}
-                      </li>
-                    </ul>
-                  ) : (
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <Eyebrow as="span" tone="accent" className="block">
+                          {family.color === "white" ? "White" : "Black"} repertoire
+                        </Eyebrow>
+                        <span className="mt-0.5 block font-display text-xl font-semibold leading-tight text-ink">
+                          {family.name}
+                        </span>
+                        <span className="mt-1 block text-sm leading-snug text-ink-soft">
+                          {summary.total} variants · {summary.mastered} mastered ·{" "}
+                          {summary.learning} learning · {summary.fresh} new
+                        </span>
+                      </span>
+                    </span>
+                  }
+                >
+                  <div className="px-4 pb-3">
+                    <MasteryBar
+                      label={family.name}
+                      mastered={summary.mastered}
+                      total={summary.total}
+                    />
+                    <p className="mt-1 text-sm text-ink-soft">
+                      {summary.mastered}/{summary.total} mastered
+                    </p>
+                  </div>
+                  <div className="border-t border-paper-deep">
+                    {isSearching && (
+                      <p className="px-4 pt-3 text-sm text-ink-soft">
+                        {family.lines.length} of {allTotal} lines match “{trimmedQuery}”
+                      </p>
+                    )}
                     <ul className="divide-y divide-paper-deep">
-                      {visibleLines.map((line) => {
+                      {family.lines.map((line) => {
                         const status = lineStatus(progress, line.id);
                         const movesHint = distinguishingMoves[line.id];
                         const statusId = `line-status-${line.id}`;
+                        const isMain = line.id === family.mainLineId;
                         return (
                           <li
                             key={line.id}
@@ -355,8 +279,15 @@ export function OpeningsScreen({
                                 {line.eco}
                               </span>
                               <span className="min-w-0 flex-1">
-                                <span className="line-clamp-2 text-base font-semibold leading-snug text-ink">
-                                  {line.name}
+                                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                                  <span className="line-clamp-2 min-w-0 text-base font-semibold leading-snug text-ink">
+                                    {line.name}
+                                  </span>
+                                  {isMain && (
+                                    <Pill tone="accent" uppercase>
+                                      Main line
+                                    </Pill>
+                                  )}
                                 </span>
                                 <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm leading-snug text-ink-soft">
                                   <StatusBadge status={status} id={statusId} />
@@ -379,27 +310,18 @@ export function OpeningsScreen({
                         );
                       })}
                     </ul>
-                  )}
-                </div>
-              )}
-            </section>
-          );
-        })}
-      </div>
+                  </div>
+                </Disclosure>
+              </section>
+            );
+          })}
+        </div>
       )}
 
-      {(stickyGuide || stickyLine) && (
+      {stickyLine && (
         <StickyNext label="Openings next step">
-          <Button
-            variant="primary"
-            block
-            onClick={() =>
-              stickyGuide
-                ? onOpenGuide(stickyGuide.id)
-                : stickyLine && onLearn(stickyLine.id)
-            }
-          >
-            Continue · {stickyGuide ? LONDON_GUIDE_TITLE : stickyLine?.name}
+          <Button variant="primary" block onClick={() => onLearn(stickyLine.id)}>
+            Continue · {stickyLine.name}
           </Button>
         </StickyNext>
       )}

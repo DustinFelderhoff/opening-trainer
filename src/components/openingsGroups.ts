@@ -1,8 +1,7 @@
 import { isDue } from "../lib/srs";
 import { lineStatus } from "../lib/progress";
+import type { MainLinesContent } from "../lib/lessonContent";
 import type { Color, OpeningLine, ProgressData } from "../lib/types";
-
-export const LONDON_GUIDE_TITLE = "London System study guide";
 
 export interface OpeningGroupSummary {
   total: number;
@@ -12,7 +11,15 @@ export interface OpeningGroupSummary {
   percent: number;
 }
 
-/** Status counts and mastership percentage for one side's opening group. */
+export interface OpeningFamily {
+  id: string;
+  name: string;
+  color: Color;
+  mainLineId: string;
+  lines: OpeningLine[];
+}
+
+/** Status counts and mastership percentage for one family's lines. */
 export function summarizeOpeningGroup(
   lines: OpeningLine[],
   progress: ProgressData,
@@ -53,55 +60,88 @@ export function filterOpeningLines(
   );
 }
 
-/** White shows one London study guide entry; searching lists matching lines. */
-export function showsStudyGuide(color: Color, query: string): boolean {
-  return color === "white" && query.trim().length === 0;
-}
-
-/**
- * Representative line for the London study guide entry: the shortest line named
- * exactly "London System" (a48-london-system), else the shortest group line.
- * The guide itself walks the whole colour tree from the initial position.
- */
-export function pickStudyGuideRoot(lines: OpeningLine[]): OpeningLine | null {
-  if (lines.length === 0) {
-    return null;
-  }
-  const exact = lines.filter((line) => line.name === "London System");
-  const pool = exact.length > 0 ? exact : lines;
-  return [...pool].sort(
-    (a, b) => a.moves.length - b.moves.length || a.id.localeCompare(b.id),
-  )[0];
-}
-
-/**
- * Next learned line to drill inside a group: only lines with a saved card are
- * drillable; prefers the earliest due card, then an unmastered card, else the
- * first learned line. Returns null when no line has been learned yet.
- */
-export function pickGroupDrillLineId(
+/** Builds opening families from main-lines content with the main line pinned first. */
+export function openingFamilies(
   lines: OpeningLine[],
+  mainLines: MainLinesContent | null | undefined,
+): OpeningFamily[] {
+  const byId = new Map(lines.map((line) => [line.id, line]));
+  const listed = new Set<string>();
+  const families: OpeningFamily[] = [];
+  for (const opening of mainLines?.openings ?? []) {
+    const familyLines: OpeningLine[] = [];
+    for (const lineId of [opening.mainLineId, ...opening.lineIds]) {
+      if (listed.has(lineId)) continue;
+      const line = byId.get(lineId);
+      if (!line) continue;
+      listed.add(lineId);
+      familyLines.push(line);
+    }
+    if (familyLines.length === 0) continue;
+    families.push({
+      id: opening.id,
+      name: opening.name,
+      color: opening.color,
+      mainLineId: familyLines[0].id,
+      lines: familyLines,
+    });
+  }
+  for (const color of ["white", "black"] as const) {
+    const familyLines = lines.filter(
+      (line) => line.color === color && !listed.has(line.id),
+    );
+    if (familyLines.length === 0) continue;
+    families.push({
+      id: `other-${color}`,
+      name: `Other ${color === "white" ? "White" : "Black"} openings`,
+      color,
+      mainLineId: familyLines[0].id,
+      lines: familyLines,
+    });
+  }
+  return families;
+}
+
+/** Keeps families with lines matching the query, preserving family and line order. */
+export function filterOpeningFamilies(
+  families: OpeningFamily[],
+  query: string,
+): OpeningFamily[] {
+  if (query.trim().length === 0) return families;
+  return families
+    .map((family) => ({
+      ...family,
+      lines: filterOpeningLines(family.lines, query),
+    }))
+    .filter((family) => family.lines.length > 0);
+}
+
+/** Next line to continue in a family: due, then new, then learning, then main. */
+export function pickContinueLine(
+  family: OpeningFamily,
   progress: ProgressData,
   today: string,
-): string | null {
-  const learned = lines.filter((line) => Boolean(progress.cards[line.id]));
-  if (learned.length === 0) {
-    return null;
-  }
-  const ids = new Set(learned.map((line) => line.id));
+): OpeningLine | null {
   const due = Object.values(progress.cards)
-    .filter((card) => ids.has(card.lineId) && isDue(card, today))
+    .filter(
+      (card) =>
+        isDue(card, today) &&
+        family.lines.some((line) => line.id === card.lineId),
+    )
     .sort(
       (a, b) =>
         a.due.localeCompare(b.due) ||
         a.reps - b.reps ||
         a.lineId.localeCompare(b.lineId),
     )[0];
-  if (due) {
-    return due.lineId;
-  }
-  const unmastered = learned.find(
-    (line) => lineStatus(progress, line.id) !== "mastered",
+  return (
+    family.lines.find((line) => line.id === due?.lineId) ??
+    family.lines.find((line) => !progress.cards[line.id]) ??
+    family.lines.find(
+      (line) => lineStatus(progress, line.id) !== "mastered",
+    ) ??
+    family.lines.find((line) => line.id === family.mainLineId) ??
+    family.lines[0] ??
+    null
   );
-  return (unmastered ?? learned[0]).id;
 }
