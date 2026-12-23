@@ -84,6 +84,10 @@ import {
   mergeImportedUsername,
   normalizeChesscomUsername,
 } from "./lib/profile";
+import {
+  dismissUsernamePrompt,
+  loadUsernamePromptDismissed,
+} from "./lib/usernamePrompt";
 import { ensurePersisted } from "./lib/persist";
 import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "./lib/puzzle";
 import { loadCorePack } from "./lib/puzzleContent";
@@ -286,6 +290,7 @@ export default function App() {
     date: string;
     extra: number;
   } | null>(null);
+  const [usernamePromptDismissed, setUsernamePromptDismissed] = useState(false);
   // Node id for today's new London position; "" when only London due positions are due.
   const [londonToday, setLondonToday] = useState<string | null>(null);
   const [londonEpoch, setLondonEpoch] = useState(0);
@@ -437,8 +442,9 @@ export default function App() {
         .catch(() => null),
       getMetaValue("newLinesPerDay").catch(() => undefined),
       getMetaValue("newLinesBoost").catch(() => undefined),
+      loadUsernamePromptDismissed(),
     ])
-      .then(([data, storedPack, rawPerDay, rawBoost]) => {
+      .then(([data, storedPack, rawPerDay, rawBoost, promptDismissed]) => {
         if (cancelled) {
           return;
         }
@@ -447,6 +453,7 @@ export default function App() {
         const boostExtra = readNewLinesBoost(rawBoost, today);
         setNewLinesPerDay(perDay);
         setNewLinesBoost(boostExtra > 0 ? { date: today, extra: boostExtra } : null);
+        setUsernamePromptDismissed(promptDismissed);
         const hasDuePersonal = storedPack
           ? dueCoachPuzzleIds(storedPack, data, today).length +
               dueCoachOpeningCardIds(storedPack, data, today).length >
@@ -1238,6 +1245,15 @@ export default function App() {
     setStorageError(null);
   };
 
+  const handleDismissUsernamePrompt = () => {
+    setUsernamePromptDismissed(true);
+    void dismissUsernamePrompt().catch(() => {
+      setStorageError(
+        "Could not save settings on this device. Export a backup from Settings before closing the app.",
+      );
+    });
+  };
+
   const handleResetProgress = async () => {
     coachAbortRef.current?.abort();
     coachAbortRef.current = null;
@@ -1249,6 +1265,7 @@ export default function App() {
     setFocusFlowState(emptyFocusFlowState());
     setNewLinesPerDay(NEW_LINES_PER_DAY);
     setNewLinesBoost(null);
+    setUsernamePromptDismissed(false);
     finishCoachRun(null);
     resetPlayState();
     setStorageError(null);
@@ -1372,6 +1389,9 @@ export default function App() {
           onOpeningCardAttempt={handleOpeningCardAttempt}
           onShowLine={handleShowLine}
           onReviewGame={handleReviewGame}
+          usernamePromptDismissed={usernamePromptDismissed}
+          onSaveUsername={handleSaveUsername}
+          onDismissUsernamePrompt={handleDismissUsernamePrompt}
           onBoardPlayerChange={setBoardPlayer}
           onOpenPlan={() => {
             setNotice(null);

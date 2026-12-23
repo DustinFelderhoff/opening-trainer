@@ -593,9 +593,9 @@ describe("puzzle, POTD, checkpoints and badges", () => {
 
   it("plans puzzle band/focus from aggregates + retained log and picks a sorted set", () => {
     const profile: ProfileData = {
-      username: "demo-player",
+      username: "testplayer",
       chesscom: {
-        username: "demo-player",
+        username: "testplayer",
         fetchedAt: "2026-12-20T00:00:00.000Z",
         rapid: 910,
         blitz: 407,

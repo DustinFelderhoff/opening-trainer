@@ -1,7 +1,7 @@
 import { startingBandFromStats } from "./rewards";
 import type { BandId, ChesscomSnapshot, ProfileData } from "./types";
 
-const USERNAME_RE = /^[a-z0-9_-]{2,30}$/;
+const USERNAME_RE = /^[a-z0-9_-]{3,25}$/;
 const BAND_IDS: readonly BandId[] = [
   "800-999",
   "1000-1199",

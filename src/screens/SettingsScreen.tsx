@@ -175,7 +175,7 @@ export function SettingsScreen({
     }
     const normalized = normalizeChesscomUsername(raw);
     if (!normalized) {
-      setUsernameError("Use 2–30 letters, digits, underscores or hyphens.");
+      setUsernameError("Use 3–25 letters, digits, underscores or hyphens.");
       return;
     }
     setUsernameError(null);

@@ -128,6 +128,9 @@ interface TodayScreenProps {
   ) => void;
   onShowLine: (lineId: string, context?: ShowLineContext) => void;
   onReviewGame: (gameId: string) => void;
+  usernamePromptDismissed?: boolean;
+  onSaveUsername?: (username: string) => Promise<void>;
+  onDismissUsernamePrompt?: () => void;
   onBoardPlayerChange?: (mode: BoardPlayerMode) => void;
   onOpenPlan?: () => void;
   onOpenFocusFlow?: () => void;
@@ -191,6 +194,9 @@ export function TodayScreen({
   onOpeningCardAttempt,
   onShowLine,
   onReviewGame,
+  usernamePromptDismissed = false,
+  onSaveUsername,
+  onDismissUsernamePrompt,
   onBoardPlayerChange,
   onOpenPlan,
   onOpenFocusFlow,
@@ -874,6 +880,9 @@ export function TodayScreen({
               coachPack={coachPack}
               coachRun={coachRun}
               username={progress.profile?.username ?? null}
+              usernamePromptDismissed={usernamePromptDismissed}
+              onSaveUsername={onSaveUsername}
+              onDismissUsernamePrompt={onDismissUsernamePrompt}
               onAnalyseGames={onAnalyseGames}
               onCancelAnalysis={onCancelAnalysis}
               onOpenSettings={onOpenSettings}

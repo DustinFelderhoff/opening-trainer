@@ -5,6 +5,8 @@ import { normalizeChesscomUsername } from "../lib/profile";
 import { Alert, Button } from "./ui";
 import { ChevronDownIcon } from "./Icons";
 import { gamesSummaryLine } from "./todayModel";
+import { shouldShowUsernamePrompt } from "../lib/usernamePrompt";
+import { UsernamePrompt } from "./UsernamePrompt";
 
 interface ChesscomGamesProps {
   coachPack: CoachPack | null;
@@ -17,6 +19,9 @@ interface ChesscomGamesProps {
     error: string | null;
   };
   username?: string | null;
+  usernamePromptDismissed?: boolean;
+  onSaveUsername?: (username: string) => Promise<void>;
+  onDismissUsernamePrompt?: () => void;
   onAnalyseGames?: () => void;
   onCancelAnalysis?: () => void;
   onOpenSettings?: () => void;
@@ -45,6 +50,9 @@ export function ChesscomGames({
   coachPack,
   coachRun,
   username,
+  usernamePromptDismissed = false,
+  onSaveUsername,
+  onDismissUsernamePrompt,
   onAnalyseGames,
   onCancelAnalysis,
   onOpenSettings,
@@ -61,6 +69,9 @@ export function ChesscomGames({
   const running = Boolean(coachRun?.running);
   const effectiveUsername =
     username ?? normalizeChesscomUsername(coachPack?.username);
+  const showUsernamePrompt =
+    shouldShowUsernamePrompt(effectiveUsername, usernamePromptDismissed) &&
+    Boolean(onSaveUsername && onDismissUsernamePrompt);
   const anyReview = games.some((game) => Boolean(game.review));
   const reviewCount = games.filter((game) => Boolean(game.review)).length;
   const summary = gamesSummaryLine({
@@ -115,6 +126,12 @@ export function ChesscomGames({
           }`}
         />
       </button>
+      {showUsernamePrompt && onSaveUsername && onDismissUsernamePrompt && (
+        <UsernamePrompt
+          onSave={onSaveUsername}
+          onDismiss={onDismissUsernamePrompt}
+        />
+      )}
       {/* Always visible outside the disclosure: live progress and failures must
           be announced and actionable even while the games list is collapsed. */}
       {running && coachRun && (
@@ -141,7 +158,7 @@ export function ChesscomGames({
           Evaluations of your latest public Chess.com games, analysed on this device.
         </p>
 
-        {!effectiveUsername && (
+        {!effectiveUsername && !showUsernamePrompt && (
           <p className="rounded-xl bg-paper px-3 py-2 text-sm leading-relaxed text-ink-soft">
             Save your Chess.com username in Settings to get your latest games.{" "}
             {onOpenSettings && (
