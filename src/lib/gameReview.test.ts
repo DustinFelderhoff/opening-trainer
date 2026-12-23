@@ -8,8 +8,6 @@ import {
   type ReviewAnalysisLike,
 } from "./gameReview";
 import {
-  classificationLabel,
-  classificationMark,
   deriveLegacyMoves,
   formatEvalText,
   keyMomentsOf,
@@ -162,11 +160,6 @@ describe("game review accuracy helpers", () => {
     expect(formatEvalText({ kind: "terminal", winner: "draw" })).toBe("½-½");
     expect(formatEvalText(null)).toBe("—");
     expect(formatEvalText(undefined)).toBe("—");
-    expect(classificationMark("blunder")).toBe("??");
-    expect(classificationMark("mistake")).toBe("?");
-    expect(classificationMark("inaccuracy")).toBe("?!");
-    expect(classificationMark("ok")).toBe("");
-    expect(classificationLabel("inaccuracy")).toBe("Inaccuracy");
   });
 
   it("replays only the legal SAN prefix and truncates illegal/truncated reviews", () => {

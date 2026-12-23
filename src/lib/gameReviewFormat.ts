@@ -77,25 +77,6 @@ export const REVIEW_SETTINGS = {
   replayDelayMs: 350,
 } as const;
 
-// Kept until GameReview moves to the B-R2 shell (old move-list badges).
-export const CLASSIFICATION_MARKS: Record<CoachMoveClassification, string> = {
-  ok: "",
-  inaccuracy: "?!",
-  mistake: "?",
-  blunder: "??",
-};
-
-export function classificationMark(classification: CoachMoveClassification): string {
-  return CLASSIFICATION_MARKS[classification] ?? "";
-}
-
-export function classificationLabel(classification: CoachMoveClassification): string {
-  if (classification === "inaccuracy") return "Inaccuracy";
-  if (classification === "mistake") return "Mistake";
-  if (classification === "blunder") return "Blunder";
-  return "OK";
-}
-
 function isEvalWhite(value: unknown): value is CoachEvalWhite {
   if (!value || typeof value !== "object") return false;
   const v = value as Record<string, unknown>;

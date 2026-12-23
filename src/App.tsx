@@ -1090,6 +1090,11 @@ export default function App() {
     setView({ kind: "review", gameId });
   };
 
+  const handleOpenReviewGame = (gameId: string) => {
+    setNotice(null);
+    setView({ kind: "review", gameId });
+  };
+
   const handleShowLine = (lineId: string, context?: ShowLineContext) => {
     const line = findLine(lineId);
     if (!line) return;
@@ -1576,6 +1581,22 @@ export default function App() {
       coachPack?.games.find(
         (game) => game.id === view.gameId && game.review,
       ) ?? null;
+    const reviewGames = coachPack?.games ?? [];
+    const reviewIndex = reviewGame
+      ? reviewGames.findIndex((game) => game.id === reviewGame.id)
+      : -1;
+    const nextReviewed =
+      reviewIndex >= 0
+        ? reviewGames.slice(reviewIndex + 1).find((game) => game.review)
+        : undefined;
+    const reviewNextGame = nextReviewed
+      ? { id: nextReviewed.id, opponent: nextReviewed.opponent.username }
+      : null;
+    const reviewPuzzles = reviewGame
+      ? (coachPack?.puzzles ?? []).filter(
+          (puzzle) => puzzle.source.gameUrl === reviewGame.url,
+        )
+      : [];
     const exitReview = () => {
       if (pendingScrollRef.current?.tab === "today") {
         skipScrollResetRef.current = true;
@@ -1591,7 +1612,16 @@ export default function App() {
           </p>
         }
         onBack={exitReview}
-        render={(Screen) => <Screen game={reviewGame} onExit={exitReview} />}
+        render={(Screen) => (
+          <Screen
+            key={reviewGame.id}
+            game={reviewGame}
+            puzzles={reviewPuzzles}
+            nextGame={reviewNextGame}
+            onOpenGame={handleOpenReviewGame}
+            onExit={exitReview}
+          />
+        )}
       />
     ) : (
       <div className="rounded-3xl border border-paper-deep bg-card p-6 text-center shadow-sm">

@@ -46,6 +46,12 @@ function resultLabel(result: string): string {
   return "Draw";
 }
 
+function accuracyPercent(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? `${value.toFixed(1)}%`
+    : "—";
+}
+
 export function ChesscomGames({
   coachPack,
   coachRun,
@@ -248,10 +254,18 @@ export function ChesscomGames({
                     </p>
                     <p className="mt-1 text-ink-soft">
                       <strong className="font-semibold text-ink">Evaluation:</strong>{" "}
-                      {game.avgWinPctLossPerUserMove}% win chance lost per move ·{" "}
+                      {game.review
+                        ? null
+                        : `${game.avgWinPctLossPerUserMove}% win chance lost per move · `}
                       {game.counts.inaccuracy} inaccuracies · {game.counts.mistake}{" "}
                       mistakes · {game.counts.blunder} blunders
                     </p>
+                    {game.review ? (
+                      <p className="mt-1 text-ink-soft">
+                        Accuracy: you {accuracyPercent(game.review.accuracy.user)} · opp{" "}
+                        {accuracyPercent(game.review.accuracy.opponent)}
+                      </p>
+                    ) : null}
                     <p className="mt-1">
                       <a
                         href={game.url}

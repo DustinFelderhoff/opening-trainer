@@ -1,322 +1,515 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChessBoard, type BoardArrow } from "./ChessBoard";
-import { Button, PlayerHeader } from "./ui";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { ChessBoard, type BoardArrow, type BoardMarker } from "./ChessBoard";
+import { ReviewMeter, type ReviewMeterPoint } from "./ReviewMeter";
+import {
+  Button,
+  Pill,
+  PracticeShell,
+  type CoachBubbleProps,
+  type PracticeShellProps,
+} from "./ui";
+import { ChevronLeftIcon, ChevronRightIcon } from "./Icons";
 import type {
-  CoachEvalWhite,
   CoachGame,
-  CoachGameReview,
   CoachGameReviewMove,
-  CoachMoveClassification,
+  CoachPuzzle,
+  CoachVerdict,
 } from "../lib/coachPack";
 import {
-  classificationLabel,
-  classificationMark,
-  computeAccuracy,
+  accuracyText,
+  clearMoveLine,
+  deriveLegacyMoves,
+  explainReviewMove,
   formatEvalText,
+  keyMomentsOf,
+  moveHeading,
   replaySanPrefix,
+  resultLabel,
+  verdictLabel,
+  verdictTone,
 } from "../lib/gameReviewFormat";
 
-const EMPTY: CoachGameReviewMove[] = [];
-
-function label(result: string): string {
-  return result === "win" ? "Win" : result === "loss" ? "Loss" : "Draw";
+export interface GameReviewProps {
+  game: CoachGame;
+  /** Pack puzzles for this game (source.gameUrl === game.url); used by retry in B-R3. */
+  puzzles: CoachPuzzle[];
+  nextGame?: { id: string; opponent: string } | null;
+  onOpenGame: (gameId: string) => void;
+  onExit: () => void;
 }
 
-function badgeClass(c: CoachMoveClassification): string {
-  return c === "blunder"
-    ? "border-brick/40 bg-brick-soft text-brick"
-    : c === "mistake"
-      ? "border-amber/40 bg-amber-soft text-amber"
-      : c === "inaccuracy"
-        ? "border-amber/25 bg-amber-soft/60 text-amber-soft"
-        : "border-paper-deep bg-paper text-ink-soft";
+export interface ReviewKeyEventLike {
+  key: string;
+  defaultPrevented?: boolean;
+  target?: { tagName?: string; isContentEditable?: boolean } | null;
 }
 
-function accuracyText(value: number | null | undefined): string {
-  return typeof value === "number" && Number.isFinite(value) ? `${value.toFixed(1)}%` : "—";
-}
-
-function prefixAccuracy(review: CoachGameReview, played: CoachGameReviewMove[]) {
-  if (played.length === review.moves.length) return review.accuracy;
-  const user: number[] = [];
-  const opponent: number[] = [];
-  let previous: CoachEvalWhite | null = review.startEval ?? null;
-  for (const move of played) {
-    const after: CoachEvalWhite | null = move.evalAfter ?? null;
-    if (previous && after) (move.byUser ? user : opponent).push(move.winPctLoss);
-    previous = after;
+/** Maps a window keydown to the next review step, or null when ignored. */
+export function reviewKeyStep(
+  event: ReviewKeyEventLike,
+  step: number,
+  max: number,
+): number | null {
+  if (event.defaultPrevented) return null;
+  const target = event.target;
+  if (
+    target &&
+    (target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.isContentEditable)
+  ) {
+    return null;
   }
-  return { user: computeAccuracy(user), opponent: computeAccuracy(opponent) };
+  if (event.key === "ArrowLeft") return Math.max(0, step - 1);
+  if (event.key === "ArrowRight") return Math.min(max, step + 1);
+  if (event.key === "Home") return 0;
+  if (event.key === "End") return max;
+  return null;
 }
 
-export function GameReview({ game, onExit }: { game: CoachGame; onExit: () => void }) {
-  const review = game.review ?? null;
-  const storedMoves = review?.moves ?? EMPTY;
-  const [index, setIndex] = useState(-1);
-  const listRef = useRef<HTMLDivElement | null>(null);
+function moverColor(move: Pick<CoachGameReviewMove, "ply">): "white" | "black" {
+  return move.ply % 2 === 1 ? "white" : "black";
+}
 
-  useEffect(() => setIndex(-1), [game.id]);
+function isFlagged(grade: CoachVerdict | null): boolean {
+  return grade === "inaccuracy" || grade === "mistake" || grade === "blunder";
+}
 
-  const replay = useMemo(() => replaySanPrefix(storedMoves), [storedMoves]);
+function finitePct(value: number | null | undefined): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return Math.max(0, Math.min(100, value));
+}
 
-  const moves = replay.moves;
-  const last = moves.length - 1;
-  const current = Math.max(-1, Math.min(last, index));
+function accuracyNumber(value: number | null | undefined): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? value.toFixed(1)
+    : "—";
+}
+
+function resultTone(result: string): "success" | "danger" | "neutral" {
+  if (result === "win") return "success";
+  if (result === "loss") return "danger";
+  return "neutral";
+}
+
+export function GameReview({
+  game,
+  nextGame,
+  onOpenGame,
+  onExit,
+}: GameReviewProps) {
+  const review = game.review!;
+  const [step, setStep] = useState(0);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        setIndex((v) => Math.max(-1, Math.min(last, v) - 1));
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        setIndex((v) => Math.min(last, Math.min(last, v) + 1));
-      } else if (e.key === "Home") {
-        e.preventDefault();
-        setIndex(-1);
-        if (listRef.current) listRef.current.scrollTop = 0;
-      } else if (e.key === "End") {
-        e.preventDefault();
-        setIndex(last);
-      }
+    setStep(0);
+  }, [game.id]);
+
+  const derived = useMemo(() => deriveLegacyMoves(review), [review]);
+  const replay = useMemo(() => replaySanPrefix(derived), [derived]);
+  const moves = replay.moves;
+  const fens = replay.fens;
+  const maxStep = moves.length;
+  const current = Math.max(0, Math.min(maxStep, step));
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as {
+        tagName?: string;
+        isContentEditable?: boolean;
+      } | null;
+      const next = reviewKeyStep(
+        {
+          key: event.key,
+          defaultPrevented: event.defaultPrevented,
+          target,
+        },
+        current,
+        maxStep,
+      );
+      if (next === null) return;
+      event.preventDefault();
+      setStep(next);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [last]);
+  }, [current, maxStep]);
 
-  useEffect(() => {
-    const box = listRef.current;
-    if (!box) return;
-    if (current < 0) {
-      box.scrollTop = 0;
-      return;
+  const keyMoments = useMemo(() => keyMomentsOf(moves), [moves]);
+  const keyPlies = keyMoments.map((moment) => moment.ply);
+  const dangerPlies = keyMoments
+    .filter((moment) => moment.grade === "blunder" || moment.missed !== null)
+    .map((moment) => moment.ply);
+
+  const points = useMemo<ReviewMeterPoint[]>(() => {
+    const startKnown = review.startEval != null;
+    const list: ReviewMeterPoint[] = [
+      {
+        winPctWhite: startKnown ? finitePct(review.startWinPctWhite) : null,
+      },
+    ];
+    for (const entry of moves) {
+      list.push({
+        winPctWhite:
+          entry.evalAfter != null ? finitePct(entry.winPctWhiteAfter) : null,
+      });
     }
-    const active = box.querySelector<HTMLElement>('[aria-current="true"]');
-    if (!active) return;
-    const top = active.offsetTop;
-    const bottom = top + active.offsetHeight;
-    if (top < box.scrollTop) box.scrollTop = top;
-    else if (bottom > box.scrollTop + box.clientHeight) box.scrollTop = bottom - box.clientHeight;
-  }, [current]);
-
-  const move = current >= 0 ? moves[current] ?? null : null;
-  const evalNow = move ? move.evalAfter : review?.startEval ?? null;
-  const evalKnown = evalNow !== null && evalNow !== undefined;
-  const winPct = Math.max(
-    0,
-    Math.min(100, move ? move.winPctWhiteAfter : review?.startWinPctWhite ?? 50),
-  );
-  const evalText = formatEvalText(evalNow);
-  const points = useMemo(() => {
-    const values = [review?.startWinPctWhite ?? 50, ...moves.map((m) => m.winPctWhiteAfter)];
-    return values
-      .map((v, i) => {
-        const x = values.length <= 1 ? 0 : (i / (values.length - 1)) * 100;
-        return `${x.toFixed(1)},${(30 - (Math.max(0, Math.min(100, v)) / 100) * 30).toFixed(1)}`;
-      })
-      .join(" ");
+    return list;
   }, [review, moves]);
-  const markerX = moves.length ? ((current + 1) / moves.length) * 100 : 0;
 
-  if (!review) {
-    return (
-      <div className="player-screen">
-        <PlayerHeader
-          layout="compact"
-          back={{ label: "Back", onClick: onExit }}
-          title="Game review"
-        />
-        <p className="rounded-panel border border-paper-deep bg-card p-4 text-sm text-ink-soft">
-          No review data is stored for this game. Run Get latest games to enable reviews.
-        </p>
-      </div>
-    );
+  const opening = game.opening.ecoName ?? game.opening.ecoCode ?? "Opening";
+  const isSummary = current === 0 || current === maxStep;
+  const shownMove =
+    current >= 1 && current <= maxStep - 1 ? moves[current - 1] ?? null : null;
+  const moveText =
+    current === 0
+      ? "Starting position"
+      : current === maxStep
+        ? "Final position"
+        : shownMove
+          ? moveHeading(shownMove)
+          : "Starting position";
+
+  const countBands = (byUser: boolean) => {
+    let inaccuracy = 0;
+    let mistake = 0;
+    let blunder = 0;
+    for (const entry of moves) {
+      if (entry.byUser !== byUser) continue;
+      if (entry.grade === "inaccuracy") inaccuracy += 1;
+      else if (entry.grade === "mistake") mistake += 1;
+      else if (entry.grade === "blunder") blunder += 1;
+    }
+    return { inaccuracy, mistake, blunder };
+  };
+  const userCounts = countBands(true);
+  const opponentCounts = countBands(false);
+
+  const summaryLine1 = `${opening}. You played ${
+    game.userColor === "white" ? "White" : "Black"
+  }. Your accuracy ${accuracyText(review.accuracy.user)}, opponent ${accuracyText(
+    review.accuracy.opponent,
+  )}.${
+    keyMoments.length > 0 ? ` Key moments: ${keyMoments.length}.` : ""
+  }`;
+  const summaryLine2 = `You: ${userCounts.inaccuracy} inaccuracies, ${userCounts.mistake} mistakes, ${userCounts.blunder} blunders · Opponent: ${opponentCounts.inaccuracy}, ${opponentCounts.mistake}, ${opponentCounts.blunder}.`;
+  const summaryBody = (
+    <>
+      <span className="block">{summaryLine1}</span>
+      <span className="block">{summaryLine2}</span>
+    </>
+  );
+  const summaryNote = game.timeClass
+    ? `${resultLabel(game.result)} · ${game.timeClass}`
+    : undefined;
+
+  let moveBody: string | null = null;
+  let moveBadge: ReactNode = undefined;
+  let bubbleTone: CoachBubbleProps["tone"] = "muted";
+  let moveNote: CoachBubbleProps["note"] = undefined;
+
+  const markers: BoardMarker[] = [];
+  const arrows: BoardArrow[] = [];
+
+  if (shownMove) {
+    const grade = shownMove.grade ?? null;
+    const missed = shownMove.missed ?? null;
+    const label = verdictLabel(grade, missed);
+    if (label) {
+      moveBadge = (
+        <Pill tone={verdictTone(grade, missed)}>{label}</Pill>
+      );
+    }
+    if (missed || grade === "mistake" || grade === "blunder") {
+      bubbleTone = "warning";
+    } else if (grade === "best" || grade === "excellent") {
+      bubbleTone = "success";
+    }
+    if (!grade) {
+      moveBody = "No evaluation is stored for this move.";
+    } else if (isFlagged(grade)) {
+      moveBody =
+        typeof shownMove.why === "string" && shownMove.why
+          ? shownMove.why
+          : explainReviewMove(shownMove);
+    } else {
+      moveBody = clearMoveLine(shownMove);
+    }
+    const bestDiffers =
+      Boolean(shownMove.bestMoveSan) &&
+      (shownMove.bestMoveUci
+        ? shownMove.bestMoveUci !== shownMove.uci
+        : shownMove.bestMoveSan !== shownMove.san);
+    const bestSan = bestDiffers ? shownMove.bestMoveSan : null;
+    moveNote = {
+      text: `Eval ${formatEvalText(shownMove.evalAfter)}${
+        bestSan ? ` · Best ${bestSan}` : ""
+      }`,
+    };
+    if (shownMove.uci.length >= 4) {
+      markers.push(
+        { square: shownMove.uci.slice(0, 2), kind: "danger" },
+        { square: shownMove.uci.slice(2, 4), kind: "target" },
+      );
+    }
+    if (
+      isFlagged(grade) &&
+      shownMove.bestMoveUci &&
+      shownMove.bestMoveUci.length >= 4 &&
+      shownMove.bestMoveUci !== shownMove.uci
+    ) {
+      arrows.push({
+        from: shownMove.bestMoveUci.slice(0, 2),
+        to: shownMove.bestMoveUci.slice(2, 4),
+        kind: "warning",
+      });
+    }
   }
+
+  let announcement: string;
+  if (moves.length === 0) {
+    announcement =
+      "Moves unavailable. This game's stored moves could not be replayed.";
+  } else if (isSummary) {
+    announcement = `Game summary. Your accuracy ${accuracyNumber(
+      review.accuracy.user,
+    )} percent, opponent ${accuracyNumber(
+      review.accuracy.opponent,
+    )} percent. ${keyMoments.length} key moments.`;
+  } else {
+    const verdictWord = shownMove
+      ? verdictLabel(shownMove.grade ?? null, shownMove.missed ?? null) ??
+        "no verdict"
+      : "no verdict";
+    announcement = `${moveText}, ${
+      shownMove?.byUser ? "your move" : "opponent move"
+    }, ${verdictWord}. ${moveBody ?? ""} Evaluation ${formatEvalText(
+      shownMove?.evalAfter,
+    )}.`;
+  }
+
+  const passedKeys = keyPlies.filter((ply) => ply <= current).length;
+  const keyCount = `${passedKeys}/${keyPlies.length}`;
+  const previousKey = [...keyPlies].reverse().find((ply) => ply < current);
+  const nextKey = keyPlies.find((ply) => ply > current);
+  const nextKeyIndex = nextKey !== undefined ? keyPlies.indexOf(nextKey) + 1 : 0;
+
+  const valueText = (target: number): string => {
+    if (moves.length === 0) return "Review unavailable";
+    if (target <= 0) return "Starting position";
+    if (target >= maxStep) return "Final position";
+    const entry = moves[target - 1];
+    if (!entry) return "Starting position";
+    const label = (
+      verdictLabel(entry.grade ?? null, entry.missed ?? null) ?? "no verdict"
+    ).toLowerCase();
+    return `After ${moveHeading(entry)}, ${label}, evaluation ${formatEvalText(
+      entry.evalAfter,
+    )}`;
+  };
+
+  const seek = (target: number) => {
+    setStep(Math.max(0, Math.min(maxStep, target)));
+  };
+
+  const meterNode = (
+    <ReviewMeter
+      points={points}
+      step={current}
+      onSeek={seek}
+      valueText={valueText}
+      keyPlies={keyPlies}
+      dangerPlies={dangerPlies}
+      keyCount={keyCount}
+      onPrevMistake={() => {
+        if (previousKey !== undefined) seek(previousKey);
+      }}
+      prevDisabled={previousKey === undefined}
+    />
+  );
+
+  let coach: CoachBubbleProps;
+  let actions: ReactNode;
+  let meter: PracticeShellProps["meter"];
 
   if (moves.length === 0) {
-    return (
-      <div className="player-screen">
-        <PlayerHeader
-          layout="compact"
-          back={{ label: "Back", onClick: onExit }}
-          title="Game review"
-        />
-        <p
-          role="status"
-          className="rounded-panel border border-paper-deep bg-card p-4 text-sm text-ink-soft"
+    coach = {
+      heading: "Moves unavailable",
+      children: "This game's stored moves could not be replayed.",
+      tall: true,
+    };
+    meter = { value: 0, max: 1, label: "Review progress" };
+    actions = (
+      <Button
+        variant="secondary"
+        block
+        className="col-span-3"
+        onClick={onExit}
+      >
+        Back
+      </Button>
+    );
+  } else if (isSummary) {
+    coach = {
+      heading: "Game summary",
+      badge: <Pill tone={resultTone(game.result)}>{resultLabel(game.result)}</Pill>,
+      children: summaryBody,
+      note: summaryNote ? { text: summaryNote } : undefined,
+      tall: true,
+    };
+    meter = { node: meterNode, label: "Evaluation meter" };
+    actions =
+      current === maxStep ? (
+        <>
+          <Button
+            variant="secondary"
+            size="sm"
+            block
+            onClick={() => seek(current - 1)}
+          >
+            Back
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            block
+            onClick={() => seek(0)}
+          >
+            Review again
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            block
+            disabled={!nextGame}
+            aria-label={
+              nextGame ? `Next game vs ${nextGame.opponent}` : undefined
+            }
+            onClick={() => {
+              if (nextGame) onOpenGame(nextGame.id);
+            }}
+          >
+            Next game
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button
+            variant="secondary"
+            size="sm"
+            stacked
+            block
+            icon={<ChevronLeftIcon className="h-5 w-5" />}
+            disabled
+            onClick={() => seek(0)}
+          >
+            Back
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            stacked
+            block
+            icon={<ChevronRightIcon className="h-5 w-5" />}
+            onClick={() => seek(current + 1)}
+          >
+            Forward
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            block
+            disabled={nextKey === undefined}
+            aria-label={
+              nextKey !== undefined
+                ? `Next mistake, key moment ${nextKeyIndex} of ${keyPlies.length}`
+                : undefined
+            }
+            onClick={() => {
+              if (nextKey !== undefined) seek(nextKey);
+            }}
+          >
+            Next mistake
+          </Button>
+        </>
+      );
+  } else {
+    coach = {
+      heading: moveText,
+      side: shownMove ? moverColor(shownMove) : undefined,
+      tone: bubbleTone,
+      badge: moveBadge,
+      children: moveBody ?? undefined,
+      note: moveNote,
+      tall: true,
+    };
+    meter = { node: meterNode, label: "Evaluation meter" };
+    actions = (
+      <>
+        <Button
+          variant="secondary"
+          size="sm"
+          stacked
+          block
+          icon={<ChevronLeftIcon className="h-5 w-5" />}
+          disabled={current <= 0}
+          onClick={() => seek(current - 1)}
         >
-          Moves unavailable — this game&apos;s stored moves could not be replayed.
-        </p>
-      </div>
+          Back
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          stacked
+          block
+          icon={<ChevronRightIcon className="h-5 w-5" />}
+          disabled={current >= maxStep}
+          onClick={() => seek(current + 1)}
+        >
+          Forward
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          block
+          disabled={nextKey === undefined}
+          aria-label={
+            nextKey !== undefined
+              ? `Next mistake, key moment ${nextKeyIndex} of ${keyPlies.length}`
+              : undefined
+          }
+          onClick={() => {
+            if (nextKey !== undefined) seek(nextKey);
+          }}
+        >
+          Next mistake
+        </Button>
+      </>
     );
   }
-
-  const fen = replay.fens[Math.min(current + 1, replay.fens.length - 1)] ?? replay.fens[0];
-  const arrows: BoardArrow[] =
-    move && move.classification !== "ok" && move.bestMoveUci && move.bestMoveUci.length >= 4
-      ? [{ from: move.bestMoveUci.slice(0, 2), to: move.bestMoveUci.slice(2, 4), kind: "warning" }]
-      : [];
-  const moveText = move
-    ? `${Math.floor((move.ply + 1) / 2)}${move.ply % 2 === 1 ? "." : "..."} ${move.san}`
-    : "Start position";
-  const opening = game.opening.ecoName ?? game.opening.ecoCode ?? "Opening";
-  const evalStatus = evalKnown ? `Evaluation ${evalText}.` : "Evaluation unavailable.";
-  const status = move
-    ? `${moveText}, ${move.byUser ? "your move" : "opponent move"}, ${classificationLabel(move.classification)}. ${evalStatus}`
-    : `Start position. ${evalStatus}`;
-  const accuracy = prefixAccuracy(review, moves);
-  const counts = { inaccuracy: 0, mistake: 0, blunder: 0 };
-  for (const entry of moves) {
-    if (entry.byUser && entry.classification !== "ok") counts[entry.classification] += 1;
-  }
-  const nav = [
-    ["First move", "|◀", -1, current <= -1],
-    ["Previous move", "◀", current - 1, current <= -1],
-    ["Next move", "▶", current + 1, current >= last],
-    ["Last move", "▶|", last, current >= last],
-  ] as const;
 
   return (
     <div className="player-screen">
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {status}
+        {announcement}
       </p>
-      <PlayerHeader
-        layout="compact"
+      <PracticeShell
         back={{ label: "Back", onClick: onExit }}
         title="Game review"
-        meta={`vs ${game.opponent.username}${game.opponent.rating ? ` (${game.opponent.rating})` : ""} · ${label(game.result)}`}
-      />
-
-      <div className="puzzle-board-area -mx-4">
+        coach={coach}
+        meter={meter}
+        actions={actions}
+      >
         <ChessBoard
-          fen={fen}
+          fen={fens[current] ?? fens[0]}
           orientation={game.userColor}
+          markers={markers}
           arrows={arrows}
           animatePosition
           ariaLabel={`Game review board, you played ${game.userColor}, ${moveText}.`}
-          ariaDescription={`Game review. ${status}`}
+          ariaDescription={`Game review. ${announcement}`}
         />
-      </div>
-
-      <div className="flex shrink-0 flex-col gap-0.5">
-        <div
-          ref={listRef}
-          id="game-review-moves"
-          className="review-moves relative rounded-xl bg-card ring-1 ring-paper-deep"
-          role="list"
-          aria-label="Moves"
-        >
-          {moves.map((entry, i) => {
-            const active = current === i;
-            const mark = classificationMark(entry.classification);
-            return (
-              <button
-                key={i}
-                type="button"
-                role="listitem"
-                onClick={() => {
-                  setIndex(i);
-                }}
-                aria-current={active ? "true" : undefined}
-                aria-label={`Move ${entry.ply}: ${entry.san}${entry.classification !== "ok" ? `, ${classificationLabel(entry.classification)}` : ""}`}
-                className={`min-h-11 min-w-0 truncate rounded-control px-2 text-left text-sm font-semibold tabular-nums ${
-                  active ? "bg-pine text-white" : "text-ink hover:bg-paper-deep"
-                }`}
-              >
-                <span className="text-ink-soft">
-                  {Math.floor((entry.ply + 1) / 2)}
-                  {entry.ply % 2 === 1 ? "." : "..."}
-                </span>{" "}
-                {entry.san}
-                {mark && (
-                  <span className={active ? "ml-0.5 font-bold text-amber-soft" : "ml-0.5 font-bold text-amber"}>
-                    {mark}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="grid min-w-0 flex-1 grid-cols-4 gap-1">
-            {nav.map(([name, symbol, target, disabled]) => (
-              <Button
-                key={name}
-                variant="secondary"
-                size="sm"
-                aria-label={name}
-                disabled={disabled}
-                onClick={() => setIndex(Math.max(-1, Math.min(last, target)))}
-                className="px-1!"
-              >
-                {symbol}
-              </Button>
-            ))}
-          </div>
-          <div className="flex w-24 shrink-0 items-center gap-1.5">
-            <div
-              className="h-2 min-w-0 flex-1 overflow-hidden rounded-full border border-paper-deep bg-sand"
-              role="img"
-              aria-label={
-                evalKnown
-                  ? `White winning chances ${Math.round(winPct)} percent`
-                  : "Evaluation unavailable"
-              }
-            >
-              <div className="h-full bg-ink" style={{ width: `${winPct}%` }} />
-            </div>
-            <span className="shrink-0 text-sm font-bold tabular-nums text-ink">
-              {evalText}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex h-5 items-center gap-2">
-          <div
-            className="h-4 w-16 shrink-0 overflow-hidden rounded border border-paper-deep bg-card p-0.5"
-            role="img"
-            aria-label={
-              current < 0
-                ? "Evaluation graph, start position"
-                : `Evaluation graph, after move ${current + 1} of ${moves.length}`
-            }
-          >
-            <svg viewBox="0 0 100 30" preserveAspectRatio="none" className="h-full w-full" aria-hidden="true">
-              <line x1="0" y1="15" x2="100" y2="15" stroke="var(--color-paper-deep)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
-              <polyline points={points} fill="none" stroke="var(--color-sage-deep)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-              <line x1={markerX} y1="0" x2={markerX} y2="30" stroke="var(--color-amber)" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-            </svg>
-          </div>
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">
-            {moveText}
-          </span>
-          {move && (
-            <span className={`shrink-0 rounded-lg border px-2 text-sm font-bold leading-none ${badgeClass(move.classification)}`}>
-              {classificationLabel(move.classification)}
-              {classificationMark(move.classification) ? ` ${classificationMark(move.classification)}` : ""}
-            </span>
-          )}
-        </div>
-
-        <div className="flex min-h-7 h-auto flex-col justify-center text-sm leading-none text-ink-soft">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="shrink-0 font-semibold text-ink">
-              You {accuracyText(accuracy.user)} · Opp {accuracyText(accuracy.opponent)}
-            </span>
-            <span className="min-w-0 flex-1 truncate" title={opening}>
-              {opening}
-            </span>
-          </div>
-          <span>
-            {counts.inaccuracy} inacc · {counts.mistake} mis · {counts.blunder} blunder
-          </span>
-        </div>
-      </div>
+      </PracticeShell>
     </div>
   );
 }
