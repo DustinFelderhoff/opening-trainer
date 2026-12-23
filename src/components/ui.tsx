@@ -147,6 +147,29 @@ export function ProgressBar({
   );
 }
 
+export interface StatusLineProps {
+  tone?: "muted" | "warning";
+  children: ReactNode;
+  className?: string;
+}
+
+export function StatusLine({
+  tone = "muted",
+  children,
+  className,
+}: StatusLineProps) {
+  return (
+    <p
+      data-status-line={tone}
+      className={`text-body leading-snug ${
+        tone === "warning" ? "font-semibold text-brick-text" : "text-ink-soft"
+      }${className ? ` ${className}` : ""}`}
+    >
+      {children}
+    </p>
+  );
+}
+
 export interface EyebrowProps {
   children: ReactNode;
   as?: "p" | "span" | "div";
@@ -270,6 +293,7 @@ export interface PlayerHeaderProps {
   caption?: ReactNode;
   belowBack?: ReactNode;
   layout?: "stacked" | "compact";
+  centerTitle?: boolean;
   className?: string;
 }
 
@@ -283,6 +307,7 @@ export function PlayerHeader({
   caption,
   belowBack,
   layout = "stacked",
+  centerTitle = false,
   className,
 }: PlayerHeaderProps) {
   if (layout === "compact") {
@@ -291,7 +316,9 @@ export function PlayerHeader({
         className={`flex min-h-12 shrink-0 items-center gap-2${className ? ` ${className}` : ""}`}
       >
         {back && <BackButton {...back} />}
-        <div className="min-w-0 flex-1">
+        <div
+          className={`min-w-0 flex-1${centerTitle ? " text-center" : ""}`}
+        >
           <h1
             className={`truncate font-display text-section font-semibold leading-tight text-ink${hideTitle ? " sr-only" : ""}`}
           >

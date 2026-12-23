@@ -14,6 +14,7 @@ import {
   ProgressBar,
   ScreenHeader,
   SegmentedControl,
+  StatusLine,
 } from "./ui";
 
 const html = (node: ReactNode) => renderToStaticMarkup(node);
@@ -332,6 +333,26 @@ describe("PlayerHeader", () => {
     expect(out).toContain("3 / 10");
   });
 
+  it("centers the compact title only when centerTitle is set", () => {
+    const centered = html(
+      <PlayerHeader
+        layout="compact"
+        centerTitle
+        back={{ label: "Openings", onClick: () => {} }}
+        title="London"
+      />,
+    );
+    expect(centered).toContain("text-center");
+    const normal = html(
+      <PlayerHeader
+        layout="compact"
+        back={{ label: "Openings", onClick: () => {} }}
+        title="London"
+      />,
+    );
+    expect(normal).not.toContain("text-center");
+  });
+
   it("stacked renders belowBack between the back row and eyebrow", () => {
     const out = html(
       <PlayerHeader
@@ -353,6 +374,23 @@ describe("PlayerHeader", () => {
     expect(out).toContain("mt-2");
     expect(out).toContain("Your move 1 of 5");
     expect(out.match(/<h1/g)?.length).toBe(1);
+  });
+});
+
+describe("StatusLine", () => {
+  it("renders tone-driven non-live text with token classes only", () => {
+    const muted = html(<StatusLine>Your move.</StatusLine>);
+    expect(muted).toContain('data-status-line="muted"');
+    expect(muted).toContain("text-body");
+    expect(muted).toContain("leading-snug");
+    expect(muted).toContain("text-ink-soft");
+    expect(muted).not.toContain('role="status"');
+    expect(muted).not.toContain("aria-live");
+
+    const warning = html(<StatusLine tone="warning">Illegal</StatusLine>);
+    expect(warning).toContain('data-status-line="warning"');
+    expect(warning).toContain("font-semibold");
+    expect(warning).toContain("text-brick-text");
   });
 });
 

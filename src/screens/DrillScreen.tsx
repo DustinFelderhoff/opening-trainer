@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { BoardInstruction } from "../components/BoardInstruction";
 import {
   ChessBoard,
   type AttemptOutcome,
   type BoardArrow,
   type BoardMarker,
 } from "../components/ChessBoard";
-import { Button, Pill, PlayerHeader, ProgressBar } from "../components/ui";
+import { Button, PlayerHeader, ProgressBar, StatusLine } from "../components/ui";
 import {
   drillLabels,
+  drillProgressBar,
   drillResultLabels,
+  drillStatusLine,
   type DrillResultAction,
 } from "../components/todayModel";
 import { sideToMoveName } from "../lib/chessText";
@@ -75,9 +76,9 @@ function welcomeMessage(state: DrillState): string {
     return "This line has no moves.";
   }
   if (state.lastOpponentMove) {
-    return `Opponent played ${state.lastOpponentMove}. Your move — tap a piece, then its target square.`;
+    return `Opponent played ${state.lastOpponentMove}.`;
   }
-  return "Your move. Tap a piece, then its target square to play the line from memory.";
+  return "Your move.";
 }
 
 export function DrillScreen({
@@ -209,7 +210,7 @@ export function DrillScreen({
       if (moveResult.lineComplete) {
         completeLine(moveResult.state, missPlyRef.current);
       } else if (moveResult.opponentMove) {
-        setMessage(`Correct. Opponent played ${moveResult.opponentMove}.`);
+        setMessage(`Opponent played ${moveResult.opponentMove}.`);
       } else {
         setMessage("Correct. Keep going.");
       }
@@ -235,6 +236,12 @@ export function DrillScreen({
 
   const fen = fenAfterMoves(line.moves, replayFenIndex(flow, drill));
   const progress = userMoveProgress(drill);
+  const bar = drillProgressBar({
+    session,
+    played: progress.played,
+    total: progress.total,
+    completed: Boolean(result),
+  });
   const retryExpected = flow.phase === "retry" ? flow.retryExpected : null;
   const markers: BoardMarker[] = retryExpected
     ? [
@@ -275,20 +282,6 @@ export function DrillScreen({
               : ""
           } ${result ? "Line complete." : "Your move — play the line from memory."} Moves played: ${playedMoves}.`;
 
-  let instruction = message;
-  if (flow.phase === "replay") {
-    const replayTo = Math.max(1, flow.replayTo);
-    const moveIndex = Math.min(flow.replayPly + 1, replayTo);
-    instruction = `Watching the line — move ${moveIndex} of ${replayTo}${
-      flow.missSan ? `. The line move was ${flow.missSan}` : ""
-    }.`;
-  } else if (flow.phase === "retry" && flow.retryExpected) {
-    const expected = flow.retryExpected;
-    instruction =
-      retryFeedback?.text ??
-      `Missed move ${(flow.missPly ?? 0) + 1}. Play ${expected.san} (${expected.from} → ${expected.to}) to continue.`;
-  }
-
   let announcement = message;
   if (flow.phase === "result" && result) {
     announcement = `${
@@ -315,6 +308,21 @@ export function DrillScreen({
       retryFeedback?.announcement ??
       `Now play ${expected.san}. From ${expected.from} to ${expected.to}.`;
   }
+
+  const status = drillStatusLine({
+    phase: flow.phase,
+    cursor: drill.cursor,
+    complete: drill.complete,
+    lastOpponentMove: drill.lastOpponentMove,
+    replayMove: Math.min(flow.replayPly + 1, Math.max(1, flow.replayTo)),
+    replayTo: flow.replayTo,
+    retryExpected,
+    retryFeedback: retryFeedback?.text ?? null,
+    notice:
+      flow.phase === "drilling" && message === ILLEGAL_MOVE
+        ? ILLEGAL_MOVE
+        : null,
+  });
 
   const isSession = Boolean(session);
   const labels = drillLabels({
@@ -362,40 +370,21 @@ export function DrillScreen({
       >
         {announcement}
       </p>
-      {session ? (
-        <div className="shrink-0">
-          <PlayerHeader
-            layout="compact"
-            back={{ label: labels.headerBack, onClick: onExit }}
-            right={
-              <Pill tone="neutral" className="shrink-0">
-                Line {session.index + 1} of {session.total}
-              </Pill>
-            }
-            title={line.name}
-            meta={`Drill · You play ${playerName} · Move ${Math.min(
-              progress.played + 1,
-              progress.total,
-            )} of ${progress.total}`}
-          />
-          <ProgressBar
-            value={session.index + (result ? 1 : 0)}
-            max={session.total}
-            label="Review session progress"
-            className="mt-1"
-          />
-        </div>
-      ) : (
+      <div className="shrink-0">
         <PlayerHeader
           layout="compact"
+          centerTitle
           back={{ label: labels.headerBack, onClick: onExit }}
           title={line.name}
-          meta={`Drill · You play ${playerName} · ${line.eco} · Move ${Math.min(
-            progress.played + 1,
-            progress.total,
-          )} of ${progress.total}`}
         />
-      )}
+        <ProgressBar
+          value={bar.value}
+          max={bar.max}
+          label={bar.label}
+          size="sm"
+          className="mt-1"
+        />
+      </div>
 
       <div className="puzzle-board-area -mx-4">
         <ChessBoard
@@ -431,7 +420,7 @@ export function DrillScreen({
             </h2>
             <p className="mt-1 text-sm leading-snug text-ink-soft">
               {result.passed
-                ? "You recalled every move. The next review is scheduled further out."
+                ? "Clean line. Next review further out."
                 : `You made ${result.mistakes} ${
                     result.mistakes === 1 ? "mistake" : "mistakes"
                   }. Drill this line again to lock it in.`}
@@ -474,14 +463,11 @@ export function DrillScreen({
               )}
             </div>
           </section>
-        ) : (
-          <BoardInstruction
-            tone={flow.phase === "drilling" ? "calm" : "warning"}
-            announce={false}
-          >
-            {instruction}
-          </BoardInstruction>
-        )}
+        ) : status ? (
+          <StatusLine tone={status.tone} className="pt-1">
+            {status.text}
+          </StatusLine>
+        ) : null}
       </div>
     </div>
   );

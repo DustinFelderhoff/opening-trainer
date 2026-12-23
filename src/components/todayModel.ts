@@ -2,6 +2,7 @@
 // components so the layout decisions can be unit tested.
 
 import type { Tab } from "./BottomTabs";
+import type { DrillPhase } from "../lib/drillSession";
 import type { PuzzleFocusFilter } from "../lib/puzzleContent";
 import type { BandId } from "../lib/types";
 
@@ -164,6 +165,92 @@ export function drillResultLabels({
     );
   }
   return { primary: { label: exitLabel, role: "exit" } };
+}
+
+export interface DrillStatusLine {
+  text: string;
+  tone: "muted" | "warning";
+}
+
+/** One-line status under the drill board; null leaves the slot calm/empty. */
+export function drillStatusLine(input: {
+  phase: DrillPhase;
+  cursor: number;
+  complete: boolean;
+  lastOpponentMove?: string | null;
+  replayMove?: number;
+  replayTo?: number;
+  retryExpected?: { san: string; from: string; to: string } | null;
+  retryFeedback?: string | null;
+  notice?: string | null;
+}): DrillStatusLine | null {
+  const {
+    phase,
+    cursor,
+    complete,
+    lastOpponentMove,
+    replayMove,
+    replayTo,
+    retryExpected,
+    retryFeedback,
+    notice,
+  } = input;
+  if (phase === "result") return null;
+  if (phase === "replay") {
+    return {
+      text: `Replaying… ${replayMove ?? 1} of ${Math.max(1, replayTo ?? 1)}`,
+      tone: "muted",
+    };
+  }
+  if (phase === "retry") {
+    if (!retryExpected) return null;
+    return {
+      text:
+        retryFeedback ??
+        `Play ${retryExpected.san} (${retryExpected.from} → ${retryExpected.to})`,
+      tone: "warning",
+    };
+  }
+  if (notice) return { text: notice, tone: "warning" };
+  if (complete) return { text: "This line has no moves.", tone: "muted" };
+  if (lastOpponentMove) {
+    return { text: `Opponent played ${lastOpponentMove}.`, tone: "muted" };
+  }
+  if (cursor === 0) return { text: "Your move.", tone: "muted" };
+  return null;
+}
+
+export interface DrillProgressBar {
+  value: number;
+  max: number;
+  label: string;
+}
+
+/** Header progress bar values for solo drill (user moves) and review sessions (line index). */
+export function drillProgressBar(input: {
+  session?: { index: number; total: number } | null;
+  played: number;
+  total: number;
+  completed?: boolean;
+}): DrillProgressBar {
+  const { session, played, total, completed = false } = input;
+  if (session && session.total > 0) {
+    return {
+      value: Math.min(session.index + (completed ? 1 : 0), session.total),
+      max: session.total,
+      label: `Review session progress, line ${session.index + 1} of ${
+        session.total
+      }, move ${played} of ${Math.max(1, total)}`,
+    };
+  }
+  return {
+    value: played,
+    max: Math.max(1, total),
+    label:
+      total > 0
+        ? `Drill progress, move ${played} of ${total}`
+        : "Drill progress",
+  };
 }
 
 export type OpeningCardActionName = "onNext" | "onExit" | "onShowLine";

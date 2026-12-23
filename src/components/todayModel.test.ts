@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   drillLabels,
+  drillProgressBar,
   drillResultLabels,
+  drillStatusLine,
   focusFlowLabel,
   initialOpeningsUi,
   formatSessionSummary,
@@ -342,6 +344,118 @@ describe("session and set summaries", () => {
         hasUnintroduced: false,
       }),
     ).toEqual({ kind: "focus", label: "Start focus flow" });
+  });
+});
+
+describe("drillStatusLine", () => {
+  const base = {
+    phase: "drilling" as const,
+    cursor: 0,
+    complete: false,
+  };
+
+  it("returns null for result phase and calm cursor>0 without an opponent reply", () => {
+    expect(drillStatusLine({ ...base, phase: "result" })).toBeNull();
+    expect(drillStatusLine({ ...base, cursor: 2 })).toBeNull();
+  });
+
+  it("shows Your move at cursor 0, opponent reply, empty line and illegal notice", () => {
+    expect(drillStatusLine(base)).toEqual({ text: "Your move.", tone: "muted" });
+    expect(
+      drillStatusLine({ ...base, cursor: 1, lastOpponentMove: "Nf6" }),
+    ).toEqual({ text: "Opponent played Nf6.", tone: "muted" });
+    expect(drillStatusLine({ ...base, complete: true })).toEqual({
+      text: "This line has no moves.",
+      tone: "muted",
+    });
+    expect(
+      drillStatusLine({
+        ...base,
+        notice: "That move isn't legal — try again.",
+      }),
+    ).toEqual({
+      text: "That move isn't legal — try again.",
+      tone: "warning",
+    });
+  });
+
+  it("shows replay progress and retry prompt/feedback", () => {
+    expect(
+      drillStatusLine({
+        ...base,
+        phase: "replay",
+        replayMove: 2,
+        replayTo: 5,
+      }),
+    ).toEqual({ text: "Replaying… 2 of 5", tone: "muted" });
+    expect(drillStatusLine({ ...base, phase: "replay" })).toEqual({
+      text: "Replaying… 1 of 1",
+      tone: "muted",
+    });
+    expect(
+      drillStatusLine({
+        ...base,
+        phase: "retry",
+        retryExpected: { san: "Nc3", from: "b1", to: "c3" },
+      }),
+    ).toEqual({ text: "Play Nc3 (b1 → c3)", tone: "warning" });
+    expect(
+      drillStatusLine({
+        ...base,
+        phase: "retry",
+        retryExpected: { san: "Nc3", from: "b1", to: "c3" },
+        retryFeedback: "Not quite — play Nc3.",
+      }),
+    ).toEqual({ text: "Not quite — play Nc3.", tone: "warning" });
+    expect(drillStatusLine({ ...base, phase: "retry" })).toBeNull();
+  });
+});
+
+describe("drillProgressBar", () => {
+  it("reports solo user-move progress and empty lines", () => {
+    expect(
+      drillProgressBar({ session: null, played: 2, total: 5, completed: false }),
+    ).toEqual({ value: 2, max: 5, label: "Drill progress, move 2 of 5" });
+    expect(drillProgressBar({ played: 0, total: 0, completed: false })).toEqual({
+      value: 0,
+      max: 1,
+      label: "Drill progress",
+    });
+  });
+
+  it("reports review session position with a completion nudge", () => {
+    expect(
+      drillProgressBar({
+        session: { index: 0, total: 3 },
+        played: 2,
+        total: 5,
+        completed: false,
+      }),
+    ).toEqual({
+      value: 0,
+      max: 3,
+      label: "Review session progress, line 1 of 3, move 2 of 5",
+    });
+    expect(
+      drillProgressBar({
+        session: { index: 0, total: 3 },
+        played: 5,
+        total: 5,
+        completed: true,
+      }),
+    ).toEqual({
+      value: 1,
+      max: 3,
+      label: "Review session progress, line 1 of 3, move 5 of 5",
+    });
+    expect(
+      drillProgressBar({
+        session: { index: 2, total: 3 },
+        played: 5,
+        total: 5,
+        completed: true,
+      }).value,
+    ).toBe(3);
   });
 });
 
