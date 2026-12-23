@@ -241,6 +241,27 @@ describe("explanations and whyForMove", () => {
     await expect(loadExplanations()).resolves.toEqual(emptyExplanations());
   });
 
+  it("clears the memo on failure so a later call can retry", async () => {
+    const failing = vi.fn().mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", failing);
+    await expect(loadExplanations("https://example.test/")).resolves.toEqual(
+      emptyExplanations(),
+    );
+    expect(failing).toHaveBeenCalledTimes(1);
+    const succeeding = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        schema: 1,
+        explanations: { demo: { moves: ["d4"], reasons: ["Centre."] } },
+      }),
+    });
+    vi.stubGlobal("fetch", succeeding);
+    await expect(loadExplanations("https://example.test/")).resolves.toEqual({
+      lines: { demo: { moves: ["d4"], why: ["Centre."] } },
+    });
+    expect(succeeding).toHaveBeenCalledTimes(1);
+  });
+
   it("falls back to the extensionless runtime asset when the canonical URL fails", async () => {
     const fetchMock = vi
       .fn()

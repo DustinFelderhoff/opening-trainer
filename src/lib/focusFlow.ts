@@ -166,7 +166,8 @@ function buildOpeningPath(
     title: `Unit ${puzzleUnitIndex} · Puzzles`,
     nodes: [
       {
-        id: `${id}:u${puzzleUnitIndex}:puzzles`,
+        // Collision-proof against old saved per-unit `${id}:uK:puzzles` ids.
+        id: `${id}:puzzles`,
         kind: "puzzles",
         title: `Puzzles: ${openingLabel} set`,
         puzzleFocus: id,
@@ -288,7 +289,11 @@ export interface FocusPuzzleCandidate {
   rating: number | null;
 }
 
-/** Extracts the 1-based unit number from a node id like "tactics:u3:puzzles". */
+/**
+ * Extracts the 1-based unit number from a node id like "tactics:u3:puzzles".
+ * The trailing opening puzzles node ("london:puzzles") has no unit segment and
+ * therefore returns null (and slicePuzzlesForUnit treats it as the full pool).
+ */
 export function focusNodeUnitIndex(nodeId: string): number | null {
   const match = /:u(\d+):/.exec(nodeId);
   if (!match) return null;
@@ -345,6 +350,19 @@ export interface FocusFlowState {
   version: 1;
   lastFocus: FocusId | null;
   focuses: Partial<Record<FocusId, FocusProgressEntry>>;
+}
+
+/**
+ * Saved puzzle set position only when it belongs to `nodeId`; stale progress
+ * from an old/other node id is ignored (never resumed).
+ */
+export function focusSetProgressFor(
+  state: FocusFlowState,
+  focusId: FocusId,
+  nodeId: string,
+): FocusSetProgress | undefined {
+  const saved = state.focuses[focusId]?.setProgress;
+  return saved && saved.nodeId === nodeId ? saved : undefined;
 }
 
 /** Saves the active puzzle set position for a focus path (additive optional field). */
@@ -409,13 +427,11 @@ export function focusSubtitle(
   band: BandId,
   corePack: DecodedPuzzlePack | null | undefined,
 ): string {
-  const label = focusSetLabel(focusPoolCount(corePack, band, path.id), 1);
   if (path.id === "tactics") {
-    return label === "puzzle sets"
-      ? "Puzzle sets at your planned band"
-      : `${label} at your planned band`;
+    return `${FOCUS_PUZZLES_PER_SET}-puzzle sets at your planned band`;
   }
   if (path.id === "london" || path.id === "caro-kann") {
+    const label = focusSetLabel(focusPoolCount(corePack, band, path.id), 1);
     return `${path.id === "london" ? "White" : "Black"} repertoire · lessons, drills and ${label}`;
   }
   return path.subtitle;

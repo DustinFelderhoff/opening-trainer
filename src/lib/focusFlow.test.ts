@@ -16,6 +16,7 @@ import {
   focusNodeUnitIndex,
   focusPathNodes,
   focusPathProgress,
+  focusSetProgressFor,
   focusSubtitle,
   isNodeComplete,
   nextFocusNode,
@@ -102,7 +103,7 @@ describe("buildFocusPaths", () => {
     expect(london.units[22].title).toBe("Unit 23 · Puzzles");
     expect(london.units[22].nodes).toHaveLength(1);
     expect(london.units[22].nodes[0]).toMatchObject({
-      id: "london:u23:puzzles",
+      id: "london:puzzles",
       kind: "puzzles",
       puzzleFocus: "london",
       title: "Puzzles: London set",
@@ -143,7 +144,7 @@ describe("buildFocusPaths", () => {
     expect(learnIds).toEqual(focusLineIds(repertoire, "caro-kann"));
     const puzzleNodes = nodes.filter((node) => node.kind === "puzzles");
     expect(puzzleNodes).toHaveLength(1);
-    expect(puzzleNodes[0].id).toBe("caro-kann:u111:puzzles");
+    expect(puzzleNodes[0].id).toBe("caro-kann:puzzles");
     expect(puzzleNodes[0].title).toBe("Puzzles: Caro-Kann set");
   });
 
@@ -218,8 +219,8 @@ describe("buildFocusPaths", () => {
       expect(caroIds.has(`caro-kann:u${unit}:learn:${lineId}`)).toBe(true);
       expect(caroIds.has(`caro-kann:u${unit}:drill:${lineId}`)).toBe(true);
     }
-    expect(londonIds.has("london:u23:puzzles")).toBe(true);
-    expect(caroIds.has("caro-kann:u111:puzzles")).toBe(true);
+    expect(londonIds.has("london:puzzles")).toBe(true);
+    expect(caroIds.has("caro-kann:puzzles")).toBe(true);
   });
 
   it("builds one continuous Tactics unit available in every band", () => {
@@ -410,6 +411,66 @@ describe("focus flow progress", () => {
     );
     const state = selectFocus(emptyFocusFlowState(), "games");
     expect(pickCurrentFocus(state, bandPaths)).toBeNull();
+  });
+
+  it("never reinterprets old per-unit puzzle completions or stale setProgress", () => {
+    const london = paths[0];
+    const caro = paths[1];
+    const oldLondon = Array.from(
+      { length: 8 },
+      (_, index) => `london:u${index + 1}:puzzles`,
+    );
+    const oldCaro = Array.from(
+      { length: 37 },
+      (_, index) => `caro-kann:u${index + 1}:puzzles`,
+    );
+    const state = readFocusFlowState({
+      version: 1,
+      lastFocus: "london",
+      focuses: {
+        london: {
+          completed: oldLondon,
+          setProgress: {
+            nodeId: "london:u1:puzzles",
+            ids: ["p1", "p2", "p3", "p4", "p5"],
+            index: 2,
+          },
+        },
+        "caro-kann": {
+          completed: oldCaro,
+          setProgress: {
+            nodeId: "caro-kann:u1:puzzles",
+            ids: ["p1", "p2", "p3", "p4", "p5"],
+            index: 2,
+          },
+        },
+      },
+    });
+    expect(state.focuses.london?.completed).toHaveLength(8);
+    expect(state.focuses["caro-kann"]?.completed).toHaveLength(37);
+    // Old uK:puzzles completions are orphans: the new puzzles unit stays open.
+    expect(isNodeComplete(state, "london", "london:puzzles")).toBe(false);
+    expect(isNodeComplete(state, "caro-kann", "caro-kann:puzzles")).toBe(false);
+    expect(focusPathProgress(london, state)).toEqual({ done: 0, total: 45 });
+    expect(focusPathProgress(caro, state)).toEqual({ done: 0, total: 221 });
+    expect(nextFocusNode(london, state)?.id).toBe("london:u1:learn:d02-queen-s-pawn-game-london-system");
+    expect(
+      focusSetProgressFor(state, "london", "london:puzzles"),
+    ).toBeUndefined();
+    expect(
+      focusSetProgressFor(state, "caro-kann", "caro-kann:puzzles"),
+    ).toBeUndefined();
+    // A fresh setProgress for the new puzzles node still resumes.
+    const current = saveFocusSetProgress(state, "london", {
+      nodeId: "london:puzzles",
+      ids: ["n1", "n2"],
+      index: 1,
+    });
+    expect(focusSetProgressFor(current, "london", "london:puzzles")).toEqual({
+      nodeId: "london:puzzles",
+      ids: ["n1", "n2"],
+      index: 1,
+    });
   });
 
   it("loads saved progress with old tactics u2..u4 completions and keeps valid nodes", () => {
@@ -606,7 +667,30 @@ describe("focusSubtitle", () => {
       "White repertoire · lessons, drills and puzzle sets",
     );
     expect(focusSubtitle(paths[2], "800-999", null)).toBe(
-      "Puzzle sets at your planned band",
+      "5-puzzle sets at your planned band",
+    );
+  });
+
+  it("keeps the fixed 5-puzzle wording for Tactics independent of pool or unit count", () => {
+    const small = {
+      puzzles: [],
+      manifest: [entry("middlegame-tactics", "800-999", 3)],
+    } as unknown as DecodedPuzzlePack;
+    expect(focusSubtitle(paths[2], "800-999", small)).toBe(
+      "5-puzzle sets at your planned band",
+    );
+    expect(focusSubtitle(paths[2], "1200-1399", null)).toBe(
+      "5-puzzle sets at your planned band",
+    );
+  });
+
+  it("uses pool-derived puzzle set label for opening paths", () => {
+    const small = {
+      puzzles: [],
+      manifest: [entry("london", "800-999", 3)],
+    } as unknown as DecodedPuzzlePack;
+    expect(focusSubtitle(paths[0], "800-999", small)).toBe(
+      "White repertoire · lessons, drills and 3-puzzle sets",
     );
   });
 });
@@ -636,6 +720,7 @@ describe("slicePuzzlesForUnit", () => {
     expect(focusNodeUnitIndex("games:puzzle:pz-1")).toBeNull();
     expect(focusNodeUnitIndex("tactics:u0:puzzles")).toBeNull();
     expect(focusNodeUnitIndex("tactics:ux:puzzles")).toBeNull();
+    expect(focusNodeUnitIndex("london:puzzles")).toBeNull();
   });
 
   it("sorts by rating then id and partitions deterministically across units", () => {

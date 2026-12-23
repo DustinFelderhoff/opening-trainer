@@ -28,6 +28,7 @@ import {
   emptyFocusFlowState,
   focusPathNodes,
   focusPathProgress,
+  focusSetProgressFor,
   focusSubtitle,
   isNodeComplete,
   nextFocusNode,
@@ -308,7 +309,8 @@ export function FocusFlowScreen({
   const activeNodeKey = activeNode?.id ?? null;
   const activeNodeKind = activeNode?.kind ?? null;
   const activePuzzleFocus = activeNode?.puzzleFocus ?? null;
-  const activeUnitCount = currentFocus?.units.length ?? 1;
+  const activeUnitCount =
+    activeNode?.kind === "puzzles" ? 1 : (currentFocus?.units.length ?? 1);
   const activeFocusId = currentFocus?.id ?? null;
 
   useEffect(() => {
@@ -328,9 +330,14 @@ export function FocusFlowScreen({
         if (cancelled) return;
         const rewards = progressRef.current.rewards ?? emptyRewards();
         const unitCount = activeUnitCount > 0 ? activeUnitCount : 1;
-        const saved = activeFocusId
-          ? flowStateRef.current?.focuses[activeFocusId]?.setProgress
-          : undefined;
+        const saved =
+          activeFocusId && flowStateRef.current
+            ? focusSetProgressFor(
+                flowStateRef.current,
+                activeFocusId,
+                activeNodeKey,
+              )
+            : undefined;
         let picked: PuzzleRecord[] | null = null;
         let resumeIndex = 0;
         if (

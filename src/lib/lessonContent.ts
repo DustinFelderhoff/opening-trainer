@@ -255,11 +255,18 @@ export function loadExplanations(baseHref?: string): Promise<ExplanationsContent
       baseHref ??
       (typeof document !== "undefined" ? document.baseURI : "http://localhost/");
     explanationsPromise = (async () => {
+      const settle = (content: ExplanationsContent): ExplanationsContent => {
+        // Failures/empty results must not be memoized for the whole session.
+        if (Object.keys(content.lines).length === 0) {
+          explanationsPromise = null;
+        }
+        return content;
+      };
       const primary = await tryFetchJson(new URL(EXPLANATIONS_PATH, base).href);
       if (primary !== null && primary !== "invalid" && primary !== "offline") {
-        return readExplanations(primary);
+        return settle(readExplanations(primary));
       }
-      if (primary === "offline") return emptyExplanations();
+      if (primary === "offline") return settle(emptyExplanations());
       const fallback = await tryFetchJson(
         new URL(EXPLANATIONS_FALLBACK_PATH, base).href,
       );
@@ -268,9 +275,9 @@ export function loadExplanations(baseHref?: string): Promise<ExplanationsContent
         fallback !== "invalid" &&
         fallback !== "offline"
       ) {
-        return readExplanations(fallback);
+        return settle(readExplanations(fallback));
       }
-      return emptyExplanations();
+      return settle(emptyExplanations());
     })();
   }
   return explanationsPromise;
