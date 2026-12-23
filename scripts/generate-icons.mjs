@@ -188,7 +188,7 @@ function encodePng(width, height, rgba) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
+  ihdr[8] = 8;
   ihdr[9] = 3; // indexed palette
   ihdr[10] = 0;
   ihdr[11] = 0;
@@ -227,6 +227,99 @@ function encodePng(width, height, rgba) {
   return Buffer.concat(chunks);
 }
 
+const MAX_PALETTE_COLOURS = 16;
+const MAX_QUANTISE_RMSE = 1.03;
+
+/** Deterministic weighted agglomerative palette reduction to <= maxColors RGBA entries. */
+function quantizeRgba(rgba, maxColors = MAX_PALETTE_COLOURS) {
+  const counts = new Map();
+  for (let i = 0; i < rgba.length; i += 4) {
+    const key =
+      ((rgba[i] << 24) |
+        (rgba[i + 1] << 16) |
+        (rgba[i + 2] << 8) |
+        rgba[i + 3]) >>>
+      0;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const colourOf = (key) => [
+    (key >>> 24) & 255,
+    (key >>> 16) & 255,
+    (key >>> 8) & 255,
+    key & 255,
+  ];
+  const clusters = [...counts.entries()].map(([key, weight]) => ({
+    colour: colourOf(key),
+    weight,
+  }));
+  const distance = (a, b) => {
+    let sum = 0;
+    for (let k = 0; k < 4; k += 1) {
+      const d = a[k] - b[k];
+      sum += d * d;
+    }
+    return sum;
+  };
+  while (clusters.length > maxColors) {
+    let best = null;
+    for (let i = 0; i < clusters.length; i += 1) {
+      for (let j = i + 1; j < clusters.length; j += 1) {
+        const a = clusters[i];
+        const b = clusters[j];
+        const weight = a.weight + b.weight;
+        const cost = (a.weight * b.weight) / weight * distance(a.colour, b.colour);
+        if (best === null || cost < best.cost) best = { i, j, cost };
+      }
+    }
+    const a = clusters[best.i];
+    const b = clusters[best.j];
+    const weight = a.weight + b.weight;
+    const merged = a.colour.map((value, k) =>
+      Math.round((value * a.weight + b.colour[k] * b.weight) / weight),
+    );
+    clusters[best.i] = { colour: merged, weight };
+    clusters.splice(best.j, 1);
+  }
+  const palette = clusters.map((cluster) => cluster.colour);
+  const used = [];
+  const indexByColour = new Map();
+  const out = Buffer.alloc(rgba.length);
+  const sums = [0, 0, 0, 0];
+  let maxChannelRmse = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    const source = [rgba[i], rgba[i + 1], rgba[i + 2], rgba[i + 3]];
+    let bestIndex = 0;
+    let bestDistance = Infinity;
+    for (let p = 0; p < palette.length; p += 1) {
+      const d = distance(source, palette[p]);
+      if (d < bestDistance) {
+        bestDistance = d;
+        bestIndex = p;
+      }
+    }
+    let mapped = indexByColour.get(bestIndex);
+    if (mapped === undefined) {
+      mapped = used.length;
+      used.push(bestIndex);
+      indexByColour.set(bestIndex, mapped);
+    }
+    const target = palette[bestIndex];
+    for (let k = 0; k < 4; k += 1) {
+      out[i + k] = target[k];
+      const delta = source[k] - target[k];
+      sums[k] += delta * delta;
+    }
+  }
+  const pixels = rgba.length / 4;
+  for (let k = 0; k < 4; k += 1) {
+    maxChannelRmse = Math.max(maxChannelRmse, Math.sqrt(sums[k] / pixels));
+  }
+  if (maxChannelRmse > MAX_QUANTISE_RMSE) {
+    throw new Error(`icon palette quantisation RMSE ${maxChannelRmse.toFixed(3)} exceeds 1.03`);
+  }
+  return { rgba: out, maxChannelRmse, colours: used.length };
+}
+
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" rx="105" fill="#1f3a2e"/>
   <circle cx="256" cy="248" r="177" fill="#2a5542"/>
@@ -251,11 +344,14 @@ async function main() {
   ];
 
   for (const icon of icons) {
-    const pixels = render(icon.size, { rounded: icon.rounded });
-    const png = encodePng(icon.size, icon.size, pixels);
+    const rendered = render(icon.size, { rounded: icon.rounded });
+    const quantized = quantizeRgba(rendered);
+    const png = encodePng(icon.size, icon.size, quantized.rgba);
     const target = path.join(iconsDir, icon.name);
     await writeFile(target, png);
-    console.log(`Wrote public/icons/${icon.name} (${png.length} bytes)`);
+    console.log(
+      `Wrote public/icons/${icon.name} (${png.length} bytes, ${quantized.colours} colours, max RMSE ${quantized.maxChannelRmse.toFixed(3)}/255)`,
+    );
   }
 
   await writeFile(path.join(PUBLIC_DIR, "favicon.svg"), FAVICON_SVG, "utf8");
