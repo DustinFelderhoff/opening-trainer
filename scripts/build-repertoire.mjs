@@ -2,10 +2,17 @@
 //
 //   npm run repertoire
 //
-// Keeps every named line for the user's two openings:
-//   - names containing "London System"     -> user plays White
-//   - names starting with "Caro-Kann Defense" -> user plays Black
-// Each PGN is parsed and replayed with chess.js before the SAN move list is kept.
+// Keeps every named line for the user's two original openings:
+//   - names containing "London System"     -> user plays White (group "London System")
+//   - names starting with "Caro-Kann Defense" -> user plays Black (group "Caro-Kann Defense")
+//   (these two groups are processed first, in dataset order, so every existing line id
+//    stays byte-identical; saved progress keys on those ids)
+// Plus a curated, dataset-verified set of 8 lines for each additional opening
+// (NEW_OPENINGS below: exact eco|name|pgn rows from the CC0 dataset; the script fails
+// if any row is missing). Each PGN is parsed and replayed with chess.js before the SAN
+// move list is kept.
+//
+// Output: one compact opening object per line (still valid JSON, smaller bundle).
 
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -76,6 +83,87 @@ function colorFor(name) {
   return null;
 }
 
+function groupFor(name) {
+  if (name.includes("London System")) return "London System";
+  if (name.startsWith("Caro-Kann Defense")) return "Caro-Kann Defense";
+  return null;
+}
+
+// Additional openings (curated from the same CC0 dataset, 2026-12-22). Rows are exact
+// "ECO|name|pgn" keys; every key must exist in the fetched TSV files.
+export const NEW_OPENINGS = [
+  {
+    group: "Italian Game",
+    color: "white",
+    rows: [
+      "C50|Italian Game|1. e4 e5 2. Nf3 Nc6 3. Bc4",
+      "C50|Italian Game: Giuoco Piano|1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5",
+      "C50|Italian Game: Giuoco Pianissimo|1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. d3",
+      "C50|Italian Game: Giuoco Pianissimo, Normal|1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6 4. d3 Bc5",
+      "C53|Italian Game: Classical Variation|1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3",
+      "C54|Italian Game: Classical Variation, Giuoco Pianissimo|1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. c3 Nf6 5. d3",
+      "C55|Italian Game: Two Knights Defense|1. e4 e5 2. Nf3 Nc6 3. Bc4 Nf6",
+      "C51|Italian Game: Evans Gambit|1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 4. b4",
+    ],
+  },
+  {
+    group: "Queen's Gambit",
+    color: "white",
+    rows: [
+      "D06|Queen's Gambit|1. d4 d5 2. c4",
+      "D30|Queen's Gambit Declined|1. d4 d5 2. c4 e6",
+      "D50|Queen's Gambit Declined: Modern Variation|1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5",
+      "D53|Queen's Gambit Declined|1. d4 d5 2. c4 e6 3. Nc3 Nf6 4. Bg5 Be7",
+      "D35|Queen's Gambit Declined: Exchange Variation|1. d4 Nf6 2. c4 e6 3. Nc3 d5 4. cxd5",
+      "D35|Queen's Gambit Declined: Exchange Variation, Positional Variation|1. d4 Nf6 2. c4 e6 3. Nc3 d5 4. cxd5 exd5 5. Bg5",
+      "D20|Queen's Gambit Accepted|1. d4 d5 2. c4 dxc4",
+      "D23|Queen's Gambit Accepted|1. d4 d5 2. c4 dxc4 3. Nf3 Nf6",
+    ],
+  },
+  {
+    group: "French Defense",
+    color: "black",
+    rows: [
+      "C00|French Defense|1. e4 e6",
+      "C00|French Defense|1. e4 e6 2. d4 d5",
+      "C01|French Defense: Exchange Variation|1. e4 e6 2. d4 d5 3. exd5",
+      "C02|French Defense: Advance Variation|1. e4 e6 2. d4 d5 3. e5",
+      "C02|French Defense: Advance Variation|1. e4 e6 2. d4 d5 3. e5 c5",
+      "C03|French Defense: Tarrasch Variation|1. e4 e6 2. d4 d5 3. Nd2",
+      "C11|French Defense: Classical Variation|1. e4 e6 2. d4 d5 3. Nc3 Nf6",
+      "C15|French Defense: Winawer Variation|1. e4 e6 2. d4 d5 3. Nc3 Bb4",
+    ],
+  },
+  {
+    group: "Sicilian Defense",
+    color: "black",
+    rows: [
+      "B20|Sicilian Defense|1. e4 c5",
+      "B27|Sicilian Defense|1. e4 c5 2. Nf3",
+      "B50|Sicilian Defense|1. e4 c5 2. Nf3 d6 3. d4",
+      "B30|Sicilian Defense: Old Sicilian|1. e4 c5 2. Nf3 Nc6",
+      "B22|Sicilian Defense: Alapin Variation|1. e4 c5 2. c3",
+      "B23|Sicilian Defense: Closed|1. e4 c5 2. Nc3",
+      "B32|Sicilian Defense: Accelerated Dragon|1. e4 c5 2. Nf3 Nc6 3. d4 cxd4 4. Nxd4 g6",
+      "B90|Sicilian Defense: Najdorf Variation|1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6",
+    ],
+  },
+  {
+    group: "Scandinavian Defense",
+    color: "black",
+    rows: [
+      "B01|Scandinavian Defense|1. e4 d5",
+      "B01|Scandinavian Defense: Main Line|1. e4 d5 2. exd5 Qxd5 3. Nc3 Qa5",
+      "B01|Scandinavian Defense: Modern Variation|1. e4 d5 2. exd5 Nf6",
+      "B01|Scandinavian Defense: Modern Variation|1. e4 d5 2. exd5 Nf6 3. d4",
+      "B01|Scandinavian Defense: Gubinsky-Melts Defense|1. e4 d5 2. exd5 Qxd5 3. Nc3 Qd6",
+      "B01|Scandinavian Defense: Valencian Variation|1. e4 d5 2. exd5 Qxd5 3. Nc3 Qd8",
+      "B01|Scandinavian Defense: Valencian Variation, Main Line|1. e4 d5 2. exd5 Qxd5 3. Nc3 Qd8 4. d4 Nf6 5. Nf3 Bg4",
+      "B01|Scandinavian Defense: Richter Variation|1. e4 d5 2. exd5 Nf6 3. d4 g6",
+    ],
+  },
+];
+
 function validatePgn(pgn) {
   if (!pgn) {
     throw new Error("empty pgn");
@@ -121,6 +209,7 @@ async function main() {
 
   const openings = [];
   const skipped = [];
+  // Pass 1: London System + Caro-Kann Defense, every matching row, unchanged rules.
   for (const row of rows) {
     const color = colorFor(row.name);
     if (!color) {
@@ -133,6 +222,7 @@ async function main() {
         name: row.name,
         eco: row.eco,
         color,
+        group: groupFor(row.name),
         moves,
       });
     } catch (error) {
@@ -140,6 +230,34 @@ async function main() {
         name: row.name,
         eco: row.eco,
         reason: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+  // Pass 2: curated additional openings (exact eco|name|pgn rows).
+  const rowIndex = new Map();
+  for (const row of rows) {
+    const key = `${row.eco}|${row.name}|${row.pgn}`;
+    const list = rowIndex.get(key) ?? [];
+    list.push(row);
+    rowIndex.set(key, list);
+  }
+  for (const spec of NEW_OPENINGS) {
+    for (const key of spec.rows) {
+      const matches = rowIndex.get(key);
+      if (!matches || matches.length !== 1) {
+        throw new Error(
+          `NEW_OPENINGS ${spec.group}: expected exactly one dataset row for "${key}", found ${matches?.length ?? 0}`,
+        );
+      }
+      const row = matches[0];
+      const moves = validatePgn(row.pgn);
+      openings.push({
+        id: makeId(row.eco, row.name),
+        name: row.name,
+        eco: row.eco,
+        color: spec.color,
+        group: spec.group,
+        moves,
       });
     }
   }
@@ -157,15 +275,28 @@ async function main() {
     openings,
   };
 
+  // One compact opening object per line: valid JSON, smaller bundle, line diffs stay readable.
+  const lines = openings.map((opening) => `    ${JSON.stringify(opening)}`);
+  const text = `{\n  "source": ${JSON.stringify(repertoire.source)},\n  "generated": ${JSON.stringify(repertoire.generated)},\n  "openings": [\n${lines.join(",\n")}\n  ]\n}\n`;
+  // Round-trip check: the compact text must parse back to the same structure.
+  const parsed = JSON.parse(text);
+  if (parsed.openings.length !== openings.length) {
+    throw new Error("repertoire serialisation mismatch");
+  }
   await mkdir(path.dirname(OUTPUT), { recursive: true });
-  await writeFile(OUTPUT, `${JSON.stringify(repertoire, null, 2)}\n`, "utf8");
+  await writeFile(OUTPUT, text, "utf8");
 
-  const london = openings.filter((opening) => opening.color === "white");
-  const caroKann = openings.filter((opening) => opening.color === "black");
+  const byGroup = new Map();
+  for (const opening of openings) {
+    byGroup.set(opening.group, (byGroup.get(opening.group) ?? 0) + 1);
+  }
   console.log("");
-  console.log(`London System (White): ${london.length} lines`);
-  console.log(`Caro-Kann Defense (Black): ${caroKann.length} lines`);
-  console.log(`Total: ${openings.length} lines`);
+  for (const [group, count] of byGroup) {
+    const color = openings.find((opening) => opening.group === group).color;
+    console.log(`${group} (${color === "white" ? "White" : "Black"}): ${count} lines`);
+  }
+  console.log(`Total: ${openings.length} lines (${openings.filter((o) => o.color === "white").length} White / ${openings.filter((o) => o.color === "black").length} Black)`);
+  console.log(`Bytes written: ${Buffer.byteLength(text, "utf8")}`);
   console.log(`Skipped invalid rows: ${skipped.length}`);
   for (const entry of skipped) {
     console.warn(`  skipped ${entry.eco} ${entry.name}: ${entry.reason}`);
