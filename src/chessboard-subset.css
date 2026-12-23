@@ -30,6 +30,7 @@
 }
 
 .cm-chessboard.default .coordinates .coordinate {
+  fill: #b5936d;
   font-size: 7px;
   cursor: default;
 }

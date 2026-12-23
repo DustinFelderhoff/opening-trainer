@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { repertoire } from "../data";
+import { openingFamilies } from "../components/openingsGroups";
 import {
   clearExplanationsCacheForTests,
   emptyExplanations,
@@ -10,7 +12,9 @@ import {
   readMainLines,
   reasonForMove,
   whyForMove,
+  type ExplanationsContent,
 } from "./lessonContent";
+import { buildFocusPaths } from "./focusFlow";
 import { explainMove } from "./moveExplain";
 import type { OpeningLine, Repertoire } from "./types";
 
@@ -154,6 +158,89 @@ describe("readMainLines", () => {
     });
   });
 
+  it("accepts the compact index form with integrity checks and matches the documented shape", () => {
+    const rep: Repertoire = {
+      source: "test",
+      generated: "2026-12-22T00:00:00.000Z",
+      openings: [
+        line("a1", "white", { group: "Alpha" }),
+        line("a2", "white", { group: "Alpha" }),
+        line("b1", "black", { group: "Beta" }),
+      ],
+    };
+    const documented = {
+      openings: [
+        {
+          id: "alpha",
+          name: "Alpha",
+          color: "white",
+          mainLineId: "a2",
+          lineIds: ["a2", "a1"],
+        },
+        {
+          id: "beta",
+          name: "Beta",
+          color: "black",
+          mainLineId: "b1",
+          lineIds: ["b1"],
+        },
+      ],
+    };
+    const parsed = readMainLines(documented, rep);
+    expect(readMainLines({ schema: 1, openings: [1, 2] }, rep)).toEqual(parsed);
+    expect(readMainLines({ openings: [3] }, rep)).toEqual({ openings: [] });
+    expect(readMainLines({ openings: [-1] }, rep)).toEqual({ openings: [] });
+    expect(readMainLines({ openings: [1.5] }, rep)).toEqual({ openings: [] });
+    expect(readMainLines({ openings: [1, 1] }, rep)).toEqual({ openings: [] });
+    expect(readMainLines({ openings: [1] }, null)).toEqual({ openings: [] });
+    expect(readMainLines({ openings: [{}] }, rep)).toEqual({ openings: [] });
+    expect(readMainLines({ openings: ["1"] }, rep)).toEqual({ openings: [] });
+    expect(readMainLines("garbage", rep)).toEqual({ openings: [] });
+  });
+
+  it("hydrates the shipped main-lines to the same families from documented and compact shapes", () => {
+    const raw = JSON.parse(
+      readFileSync(new URL("../../content/lessons/main-lines.json", import.meta.url), "utf8"),
+    ) as {
+      lines: Array<{ opening: string; color: "white" | "black"; lineId: string }>;
+    };
+    const order = repertoire.openings.map((item) => item.id);
+    const seen = new Set<string>();
+    const documented: Array<Record<string, unknown>> = [];
+    const indices: number[] = [];
+    for (const item of raw.lines) {
+      const id = item.opening.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+      if (seen.has(id)) continue;
+      seen.add(id);
+      documented.push({
+        id,
+        name: item.opening,
+        color: item.color,
+        mainLineId: item.lineId,
+        lineIds: [],
+      });
+      indices.push(order.indexOf(item.lineId));
+    }
+    const fromDocumented = readMainLines({ openings: documented }, repertoire);
+    const fromCompact = readMainLines({ schema: 1, openings: indices }, repertoire);
+    expect(fromDocumented).toEqual(mainLines);
+    expect(fromCompact).toEqual(mainLines);
+    const families = openingFamilies(repertoire.openings, mainLines);
+    expect(families[0].mainLineId).toBe("d02-queen-s-pawn-game-london-system-4");
+    expect(families[0].lines[0].id).toBe(families[0].mainLineId);
+    const focus = buildFocusPaths({
+      repertoire,
+      band: "1000-1199",
+      coachPack: null,
+      mainLines,
+    });
+    expect(focus[0].units[0].mainLine).toBe(true);
+    expect(focus[0].units[0].nodes[0]).toMatchObject({
+      kind: "learn",
+      lineId: families[0].mainLineId,
+    });
+  });
+
   it("exposes the bundled 7-opening main-lines content covering all 172 lines", () => {
     expect(mainLines.openings.map((opening) => opening.name)).toEqual([
       "London System",
@@ -250,6 +337,32 @@ describe("explanations and whyForMove", () => {
     expect(reasonForMove(content, "demo", guide, 1)).toBe("Mirror.");
   });
 
+  it("defaults explain on for first walkthrough and prefers authored why over geometry", () => {
+    expect(explainEnabled(false, undefined)).toBe(true);
+    const content = readExplanations({
+      lines: { demo: { moves: ["d4", "d5"], why: ["Authored centre.", ""] } },
+    });
+    const guide = ["d4", "d5"];
+    expect(reasonForMove(content, "demo", guide, 0)).toBe("Authored centre.");
+    expect(reasonForMove(content, "demo", guide, 1)).toBe(explainMove(guide, 1));
+  });
+
+  it("never throws on malformed explanation records", () => {
+    const bad = {
+      lines: {
+        noMoves: { why: ["x"] },
+        noWhy: { moves: ["d4"] },
+        wrongType: { moves: "d4", why: [1] },
+      },
+    } as unknown as ExplanationsContent;
+    expect(whyForMove(bad, "noMoves", ["d4"], 0)).toBeNull();
+    expect(whyForMove(bad, "noWhy", ["d4"], 0)).toBeNull();
+    expect(whyForMove(bad, "wrongType", ["d4"], 0)).toBeNull();
+    expect(reasonForMove(bad, "wrongType", ["d4"], 0)).toBe(
+      explainMove(["d4"], 0),
+    );
+  });
+
   it("loads explanations once, falls back to empty on failure and caches the promise", async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
@@ -309,6 +422,49 @@ describe("explanations and whyForMove", () => {
       lines: { demo: { moves: ["d4"], why: ["Centre."] } },
     });
     expect(succeeding).toHaveBeenCalledTimes(1);
+  });
+
+  it("validates unnormalised and aliased payloads from a host rewrite and never throws", async () => {
+    const aliased = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        explanations: {
+          demo: { moves: ["d4"], reasons: ["Centre."] },
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", aliased);
+    await expect(loadExplanations("https://example.test/")).resolves.toEqual({
+      lines: { demo: { moves: ["d4"], why: ["Centre."] } },
+    });
+    clearExplanationsCacheForTests();
+    const malformed = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        lines: {
+          noMoves: { why: ["x"] },
+          noWhy: { moves: ["d4"] },
+          wrong: { moves: ["d4"], why: [1, null] },
+        },
+      }),
+    });
+    vi.stubGlobal("fetch", malformed);
+    const result = await loadExplanations("https://example.test/");
+    expect(result).toEqual({
+      lines: { wrong: { moves: ["d4"], why: ["", ""] } },
+    });
+    expect(() => whyForMove(result, "wrong", ["d4"], 0)).not.toThrow();
+  });
+
+  it("resolves empty content without throwing for entirely invalid payloads", async () => {
+    const invalid = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ lines: { broken: { moves: "nope" } } }),
+    });
+    vi.stubGlobal("fetch", invalid);
+    await expect(loadExplanations("https://example.test/")).resolves.toEqual(
+      emptyExplanations(),
+    );
   });
 
   it("falls back to the extensionless runtime asset when the canonical URL fails", async () => {

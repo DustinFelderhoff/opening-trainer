@@ -153,13 +153,14 @@ function learningView(start: LearningSessionStart): View {
     : { kind: "drill", lineId: start.lineId, returnTo: "today" };
 }
 
-function loadLearningStart(
-  ref: { current: ProgressData | null },
-  apply: (start: LearningSessionStart | null) => void,
-): void {
-  void loadMainLines().then((mainLines) => {
+function loadLearningStart(ref: {
+  current: ProgressData | null;
+}): Promise<LearningSessionStart | null> {
+  return loadMainLines().then((mainLines) => {
     const current = ref.current;
-    if (current) apply(startLearningSession(repertoire, current, mainLines));
+    return current
+      ? startLearningSession(repertoire, current, mainLines)
+      : null;
   });
 }
 
@@ -225,6 +226,15 @@ export default function App() {
   }, []);
   const pendingScrollRef = useRef<PendingScroll | null>(null);
   const skipScrollResetRef = useRef(false);
+  const sessionRef = useRef<ReviewSession | null>(null);
+  sessionRef.current = session;
+  const learningRunRef = useRef(0);
+  useEffect(
+    () => () => {
+      learningRunRef.current += 1;
+    },
+    [view, boardPlayer, session],
+  );
   useEffect(() => {
     let active = true;
     void loadMainLines().then((loaded) => {
@@ -528,10 +538,19 @@ export default function App() {
     return next;
   };
 
+  const runLearningStart = (
+    apply: (start: LearningSessionStart | null) => void,
+  ) => {
+    const run = ++learningRunRef.current;
+    void loadLearningStart(progressRef).then((start) => {
+      if (run === learningRunRef.current) apply(start);
+    });
+  };
+
   const handleStartLearning = () => {
     setNotice(null);
     setPendingCardReturn(null);
-    loadLearningStart(progressRef, (start) => {
+    runLearningStart((start) => {
       if (!start) return;
       setSession({
         kind: "learn",
@@ -647,16 +666,17 @@ export default function App() {
       inSession ? "session" : "practice",
     );
     if (inSession && outcome) {
-      setSession((previous) =>
-        previous
-          ? {
-              ...previous,
-              passed: previous.passed + (passed ? 1 : 0),
-              failed: previous.failed + (passed ? 0 : 1),
-              xp: previous.xp + outcome.xpGained,
-            }
-          : previous,
-      );
+      setSession((previous) => {
+        if (!previous) return previous;
+        const next = {
+          ...previous,
+          passed: previous.passed + (passed ? 1 : 0),
+          failed: previous.failed + (passed ? 0 : 1),
+          xp: previous.xp + outcome.xpGained,
+        };
+        sessionRef.current = next;
+        return next;
+      });
     }
     return outcome;
   };
@@ -684,14 +704,16 @@ export default function App() {
       return;
     }
     if (session.kind === "learn") {
-      loadLearningStart(progressRef, (start) => {
+      runLearningStart((start) => {
+        const current = sessionRef.current ?? session;
         if (!start) {
-          setLastSummary(summarizeSession(session, false));
+          if (current) setLastSummary(summarizeSession(current, false));
           setSession(null);
           openToday();
           return;
         }
-        setSession({ ...session, queue: start.queue, index: 0 });
+        if (!current) return;
+        setSession({ ...current, queue: start.queue, index: 0 });
         setView(learningView(start));
       });
       return;
@@ -1293,6 +1315,7 @@ export default function App() {
       content = (
         <OpeningsScreen
           progress={progress}
+          mainLines={mainLines}
           expandedFamilies={openingsUi.expandedFamilies}
           onToggleFamily={handleToggleFamily}
           onLearn={handleLearn}

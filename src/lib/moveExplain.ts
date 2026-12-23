@@ -116,14 +116,17 @@ export function explainMove(moves: readonly string[], ply: number): string | nul
 
   const centreAttacked: Square[] = [];
   const enemyAttacked: string[] = [];
+  const attacksFromTo = (square: Square) =>
+    after.attackers(square, moverColor).includes(to);
   for (const file of "abcdefgh") {
     for (let rank = 1; rank <= 8; rank += 1) {
       const square = `${file}${rank}` as Square;
-      if (!after.attackers(square, moverColor).includes(to)) continue;
       const piece = after.get(square);
       if (!piece) {
-        if (CENTRE.includes(square)) centreAttacked.push(square);
-      } else if (piece.color === opponent) {
+        if (CENTRE.includes(square) && attacksFromTo(square)) {
+          centreAttacked.push(square);
+        }
+      } else if (piece.color === opponent && attacksFromTo(square)) {
         enemyAttacked.push(`${PIECE_NAMES[piece.type]} on ${square}`);
       }
     }

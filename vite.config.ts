@@ -52,6 +52,7 @@ function compactLessonMainLines(raw: unknown): unknown {
   const order = rep.openings.map((line) => line.id);
   const openings: number[] = [];
   const seen = new Set<string>();
+  const seenIndex = new Set<number>();
   for (const item of record.lines) {
     if (typeof item !== "object" || item === null) continue;
     const line = item as Record<string, unknown>;
@@ -61,8 +62,9 @@ function compactLessonMainLines(raw: unknown): unknown {
     if (typeof opening !== "string" || typeof lineId !== "string" || !color) continue;
     const id = opening.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
     const index = order.indexOf(lineId);
-    if (!id || index < 0 || seen.has(id)) continue;
+    if (!id || index < 0 || seen.has(id) || seenIndex.has(index)) continue;
     seen.add(id);
+    seenIndex.add(index);
     // T4: name/colour/lineIds are derived from the repertoire entry at runtime.
     openings.push(index);
   }

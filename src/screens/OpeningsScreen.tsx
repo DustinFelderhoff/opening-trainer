@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type MutableRefObject } from "react";
 import { linesForGroup, repertoire } from "../data";
 import type { PendingScroll } from "../components/todayModel";
-import { mainLines } from "../lib/lessonContent";
+import type { MainLinesContent } from "../lib/lessonContent";
 import { distinguishingMovesByLine, lineButtonLabel } from "../lib/moveText";
 import { lineStatus, todayISO, type LineStatus } from "../lib/progress";
 import type { Color, ProgressData } from "../lib/types";
@@ -26,6 +26,7 @@ import {
 
 interface OpeningsScreenProps {
   progress: ProgressData;
+  mainLines?: MainLinesContent | null;
   expandedFamilies: Record<string, boolean>;
   onToggleFamily: (familyId: string, nextOpen: boolean) => void;
   onLearn: (lineId: string) => void;
@@ -73,6 +74,7 @@ function StatusBadge({ status, id }: { status: LineStatus; id?: string }) {
 
 export function OpeningsScreen({
   progress,
+  mainLines = null,
   expandedFamilies,
   onToggleFamily,
   onLearn,

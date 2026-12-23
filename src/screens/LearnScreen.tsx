@@ -6,21 +6,9 @@ import {
   PlayIcon,
 } from "../components/Icons";
 import { Button, Eyebrow, PlayerHeader } from "../components/ui";
-import { repertoire } from "../data";
 import { sideToMoveName } from "../lib/chessText";
 import { fenAfterMoves, moveColorAt } from "../lib/drill";
-import {
-  branchAlternatives,
-  buildLessonTree,
-  exactLessonIdentity,
-  extendToLeaf,
-  guideIdentity,
-  hasMoreBelow,
-  initialLessonGuide,
-  nodeAtPath,
-  plyMoveHeading,
-  type LessonNode,
-} from "../lib/lessonTree";
+import { exactLessonIdentity, hasMoreBelow } from "../lib/lessonTree";
 import {
   explainEnabled,
   loadExplanations,
@@ -33,20 +21,9 @@ import type { Color, OpeningLine } from "../lib/types";
 
 const LEARN_EXPLAIN_KEY = "learnExplain";
 
-const LINES_BY_COLOR: Record<Color, OpeningLine[]> = {
-  white: repertoire.openings.filter((opening) => opening.color === "white"),
-  black: repertoire.openings.filter((opening) => opening.color === "black"),
-};
-
-const LESSON_TREES: Record<Color, LessonNode> = {
-  white: buildLessonTree(LINES_BY_COLOR.white),
-  black: buildLessonTree(LINES_BY_COLOR.black),
-};
-
 interface LearnScreenProps {
   line: OpeningLine;
   lineIntroduced: boolean;
-  guideTitle?: string;
   backLabel?: string;
   onExit: () => void;
   onDrill: (lineId?: string) => void;
@@ -90,34 +67,25 @@ function buildRows(moves: string[], userColor: Color): MoveRow[] {
 export function LearnScreen({
   line,
   lineIntroduced,
-  guideTitle,
   backLabel = "Openings",
   onExit,
   onDrill,
   onLearned,
 }: LearnScreenProps) {
-  const tree = LESSON_TREES[line.color];
-  const colorLines = LINES_BY_COLOR[line.color];
-  const exact = guideTitle === undefined;
-  const [guide, setGuide] = useState<string[]>(() =>
-    initialLessonGuide(line, tree, guideTitle),
-  );
+  const guide = line.moves;
   const [step, setStep] = useState(0);
   const [explain, setExplain] = useState(() =>
     explainEnabled(lineIntroduced, undefined),
   );
   const explainTouchedRef = useRef(false);
-  const notifiedRef = useRef<Set<string>>(new Set());
+  const notifiedRef = useRef(false);
   const [explanations, setExplanations] = useState<ExplanationsContent>(() => ({
     lines: {},
   }));
   const total = guide.length;
   const final = step >= total;
-  const identity = exact
-    ? exactLessonIdentity(line)
-    : guideIdentity({ line, guide, lines: colorLines, guideTitle });
+  const identity = exactLessonIdentity(line);
   const { title, caption } = identity;
-  const learnedKey = identity.learnedIds.join("|");
 
   useEffect(() => {
     let active = true;
@@ -153,36 +121,11 @@ export function LearnScreen({
   };
 
   useEffect(() => {
-    if (!final) {
-      return;
-    }
-    const targetIds = learnedKey ? learnedKey.split("|") : [];
-    const fresh = targetIds.filter((id) => !notifiedRef.current.has(id));
-    for (const id of fresh) {
-      notifiedRef.current.add(id);
-      onLearned(id);
-    }
-  }, [final, learnedKey, onLearned]);
+    if (!final || notifiedRef.current) return;
+    notifiedRef.current = true;
+    onLearned(identity.learnedId);
+  }, [final, identity.learnedId, onLearned]);
 
-  const path = guide.slice(0, step);
-  const node = nodeAtPath(tree, path);
-  const nextInGuide = final ? null : guide[step];
-  const midAlternatives =
-    exact || final
-      ? []
-      : (node?.children ?? []).filter((child) => child.move !== nextInGuide);
-  const continuationOptions = exact || !final ? [] : (node?.children ?? []);
-  const finalAlternatives =
-    exact || !final ? [] : branchAlternatives(tree, guide);
-  const finalGroups: Array<{ ply: number; options: typeof finalAlternatives }> =
-    [];
-  for (const option of finalAlternatives) {
-    const last = finalGroups[finalGroups.length - 1];
-    if (last && last.ply === option.ply) last.options.push(option);
-    else finalGroups.push({ ply: option.ply, options: [option] });
-  }
-  const hasFinalOptions =
-    final && (continuationOptions.length > 0 || finalGroups.length > 0);
   const regionRef = useRef<HTMLDivElement | null>(null);
   const [moreBelow, setMoreBelow] = useState(false);
   const syncMoreBelow = () => {
@@ -198,13 +141,7 @@ export function LearnScreen({
   };
   useLayoutEffect(() => {
     syncMoreBelow();
-  }, [guide, step, hasFinalOptions]);
-
-  const goTo = (moves: string[], atEnd = false) => {
-    const nextGuide = extendToLeaf(tree, moves);
-    setGuide(nextGuide);
-    setStep(atEnd ? nextGuide.length : moves.length);
-  };
+  }, [step]);
 
   const rows = buildRows(guide, line.color);
   const fen = fenAfterMoves(guide, step);
@@ -212,16 +149,11 @@ export function LearnScreen({
     step > 0 ? formatMoveLabel(step - 1, guide[step - 1]) : null;
   const nextMoveLabel = !final ? formatMoveLabel(step, guide[step]) : null;
 
-  const statusMessage =
-    step === 0
+  const statusMessage = final
+    ? "Line complete. Tap Drill this line."
+    : step === 0
       ? `Tap Next to play ${nextMoveLabel}.`
-      : final
-        ? exact
-          ? "Line complete. Tap Drill this line."
-          : continuationOptions.length > 0
-            ? "Step complete. Pick a continuation below."
-            : "Variation complete. Pick another variation or Drill this line."
-        : `Just played ${lastMoveLabel}. Next: ${nextMoveLabel}.`;
+      : `Just played ${lastMoveLabel}. Next: ${nextMoveLabel}.`;
 
   const explanationPly = final ? Math.max(0, total - 1) : step;
   const reason = useMemo(
@@ -230,9 +162,7 @@ export function LearnScreen({
     [explain, explanations, line.id, guide, explanationPly],
   );
   const compactStatus = final
-    ? exact
-      ? statusMessage
-      : "Variation complete."
+    ? statusMessage
     : step === 0
       ? `Next: ${nextMoveLabel}`
       : `Just played ${lastMoveLabel}. Next: ${nextMoveLabel}.`;
@@ -248,11 +178,7 @@ export function LearnScreen({
   }. Side to move: ${sideToMove}. Step ${step} of ${total}. Moves played: ${playedMoves}.`;
 
   return (
-    <div
-      className={`puzzle-player puzzle-player--learn${
-        hasFinalOptions ? " puzzle-player--learn--final" : ""
-      }`}
-    >
+    <div className="puzzle-player puzzle-player--learn">
       <PlayerHeader
         layout="compact"
         back={{ label: backLabel, onClick: onExit }}
@@ -276,11 +202,7 @@ export function LearnScreen({
         />
       </div>
 
-      <div
-        className={`flex ${
-          hasFinalOptions ? "learn-block--final" : "h-[15.25rem]"
-        } min-h-0 shrink-0 flex-col gap-2`}
-      >
+      <div className="flex h-[15.25rem] min-h-0 shrink-0 flex-col gap-2">
         <p role="status" aria-live="polite" className="sr-only">
           {statusMessage}
         </p>
@@ -366,88 +288,12 @@ export function LearnScreen({
         <div
           ref={regionRef}
           role="region"
-          aria-label={
-            hasFinalOptions
-              ? "Continuations and other variations"
-              : "Other moves and move list"
-          }
+          aria-label="Other moves and move list"
           tabIndex={0}
           onScroll={syncMoreBelow}
-          className={`${
-            hasFinalOptions ? "h-[7.25rem]" : "h-[5.5rem]"
-          } min-h-0 shrink-0 overflow-y-auto rounded-2xl border border-paper-deep bg-card p-2 shadow-sm`}
+          className="h-[5.5rem] min-h-0 shrink-0 overflow-y-auto rounded-2xl border border-paper-deep bg-card p-2 shadow-sm"
         >
-          {!final && midAlternatives.length > 0 && (
-            <section aria-labelledby="other-moves-heading">
-              <Eyebrow as="p" id="other-moves-heading">
-                {moveColorAt(step) !== line.color
-                  ? "Other opponent replies"
-                  : "Other moves in this opening"}
-              </Eyebrow>
-              <div className="mt-1 flex flex-wrap gap-2">
-                {midAlternatives.map((child) => (
-                  <Button
-                    key={child.move}
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => goTo([...path, child.move])}
-                  >
-                    {formatMoveLabel(step, child.move)}
-                  </Button>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {hasFinalOptions && (
-            <section>
-              {continuationOptions.length > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {continuationOptions.map((child) => (
-                    <Button
-                      key={child.move}
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => goTo([...path, child.move], true)}
-                    >
-                      {formatMoveLabel(guide.length, child.move)}
-                    </Button>
-                  ))}
-                </div>
-              )}
-              {finalGroups.map((group) => (
-                <div
-                  key={group.ply}
-                  className={continuationOptions.length > 0 ? "mt-2" : undefined}
-                >
-                  <p className="text-sm text-ink-soft">
-                    {plyMoveHeading(group.ply, line.color)}
-                  </p>
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    {group.options.map((option) => (
-                      <Button
-                        key={`${option.ply}-${option.move}`}
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => goTo([...option.prefix, option.move], true)}
-                      >
-                        {formatMoveLabel(option.ply, option.move)}
-                      </Button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </section>
-          )}
-
-          <section
-            aria-labelledby="move-list-heading"
-            className={
-              hasFinalOptions || (!final && midAlternatives.length > 0)
-                ? "mt-2"
-                : undefined
-            }
-          >
+          <section aria-labelledby="move-list-heading">
             <div className="flex items-baseline justify-between gap-2">
               <Eyebrow as="p" id="move-list-heading">
                 Move list

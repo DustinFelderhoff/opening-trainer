@@ -49,20 +49,54 @@ export function readMainLines(
 ): MainLinesContent {
   const openings: MainLineOpening[] = [];
   if (!isRecord(raw)) return { openings };
-  const source: unknown[] = Array.isArray(raw.openings)
-    ? raw.openings
-    : Array.isArray(raw.lines)
-      ? raw.lines.map((item) =>
-          isRecord(item)
-            ? {
-                id: typeof item.opening === "string" ? slug(item.opening) : "",
-                name: item.opening,
-                color: item.color,
-                mainLineId: item.lineId,
-              }
-            : item,
-        )
-      : [];
+  let source: unknown[];
+  if (Array.isArray(raw.openings)) {
+    if (
+      raw.openings.length > 0 &&
+      raw.openings.every((item) => typeof item === "number")
+    ) {
+      if (!rep) return { openings };
+      const used = new Set<number>();
+      const compact: unknown[] = [];
+      for (const index of raw.openings as number[]) {
+        if (
+          !Number.isInteger(index) ||
+          index < 0 ||
+          index >= rep.openings.length ||
+          used.has(index)
+        ) {
+          return { openings };
+        }
+        used.add(index);
+        const main = rep.openings[index];
+        const name = main.group ?? main.name;
+        const id = slug(name);
+        if (!id) return { openings };
+        compact.push({
+          id,
+          name,
+          color: main.color,
+          mainLineId: main.id,
+        });
+      }
+      source = compact;
+    } else {
+      source = raw.openings;
+    }
+  } else if (Array.isArray(raw.lines)) {
+    source = raw.lines.map((item) =>
+      isRecord(item)
+        ? {
+            id: typeof item.opening === "string" ? slug(item.opening) : "",
+            name: item.opening,
+            color: item.color,
+            mainLineId: item.lineId,
+          }
+        : item,
+    );
+  } else {
+    return { openings };
+  }
   const seen = new Set<string>();
   for (const item of source) {
     if (!isRecord(item)) continue;
@@ -93,6 +127,7 @@ export function readMainLines(
     }
     openings.push({ id, name, color, mainLineId, lineIds });
   }
+  if (openings.length === 0) return { openings };
   if (!rep) {
     return {
       openings: openings.map((opening) => ({
@@ -190,6 +225,8 @@ export function whyForMove(
   const record = content?.lines?.[lineId];
   if (
     !record ||
+    !Array.isArray(record.moves) ||
+    !Array.isArray(record.why) ||
     !Number.isInteger(ply) ||
     ply < 0 ||
     ply >= record.moves.length ||
@@ -242,9 +279,8 @@ export function loadExplanations(baseHref?: string): Promise<ExplanationsContent
             baseHref ? new URL(path, baseHref).href : path,
           );
           if (!response.ok) continue;
-          // Served/emitted explanations are normalized by the content plugin.
-          const { lines } = (await response.json()) as ExplanationsContent;
-          if (lines && Object.keys(lines).length > 0) return { lines };
+          const content = readExplanations(await response.json());
+          if (Object.keys(content.lines).length > 0) return content;
         } catch {
           break;
         }
@@ -260,58 +296,11 @@ export function clearExplanationsCacheForTests(): void {
   explanationsPromise = null;
 }
 
-const RAW_MAIN_LINES = rawMainLines as unknown as {
-  openings: number[];
-};
-
 /**
- * Bundled main-lines, hydrated against the repertoire groups (the build plugin
- * emits compact repertoire indices for the main lines; `readMainLines` is the
- * lenient public parser used for arbitrary input and tests).
+ * Bundled main-lines, hydrated leniently through `readMainLines` (accepts the
+ * documented object shape and the compact repertoire-index form).
  */
-export const mainLines: MainLinesContent = (() => {
-  const openings: MainLineOpening[] = [];
-  const listed = new Set<string>();
-  for (const index of RAW_MAIN_LINES.openings) {
-    const main = repertoire.openings[index];
-    if (!main) continue;
-    const name = main.group ?? main.name;
-    const id = name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "");
-    const mainLineId = main.id;
-    const lineIds = [
-      mainLineId,
-      ...repertoire.openings
-        .filter(
-          (line) =>
-            line.id !== mainLineId &&
-            (line.group === name || line.group === id),
-        )
-        .map((line) => line.id),
-    ];
-    for (const lineId of lineIds) listed.add(lineId);
-    openings.push({
-      id,
-      name,
-      color: main.color,
-      mainLineId,
-      lineIds,
-    });
-  }
-  for (const color of ["white", "black"] as const) {
-    const lineIds = repertoire.openings
-      .filter((line) => line.color === color && !listed.has(line.id))
-      .map((line) => line.id);
-    if (lineIds.length === 0) continue;
-    openings.push({
-      id: `other-${color}`,
-      name: `Other ${color === "white" ? "White" : "Black"} openings`,
-      color,
-      mainLineId: lineIds[0],
-      lineIds,
-    });
-  }
-  return { openings };
-})();
+export const mainLines: MainLinesContent = readMainLines(
+  rawMainLines as unknown,
+  repertoire,
+);

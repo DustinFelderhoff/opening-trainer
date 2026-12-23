@@ -99,6 +99,7 @@ describe("pickPrimaryAction", () => {
         hasFocusFlow: true,
         hasFocusSummary: false,
         hasUnintroduced: true,
+        hasDue: true,
       }),
     ).toEqual({ kind: "focus", label: "Start focus flow" });
     expect(
@@ -106,6 +107,7 @@ describe("pickPrimaryAction", () => {
         hasFocusFlow: true,
         hasFocusSummary: true,
         hasUnintroduced: false,
+        hasDue: true,
       }),
     ).toEqual({ kind: "focus", label: "Continue learning" });
     expect(
@@ -113,8 +115,20 @@ describe("pickPrimaryAction", () => {
         hasFocusFlow: false,
         hasFocusSummary: false,
         hasUnintroduced: true,
+        hasDue: true,
       }),
     ).toEqual({ kind: "learn", label: "Learn next line" });
+  });
+
+  it("falls back to Review due lines for a due-only learner", () => {
+    expect(
+      pickPrimaryAction({
+        hasFocusFlow: false,
+        hasFocusSummary: false,
+        hasUnintroduced: false,
+        hasDue: true,
+      }),
+    ).toEqual({ kind: "review", label: "Review due lines" });
   });
 
   it("returns no action when there is nothing to start", () => {
@@ -123,6 +137,7 @@ describe("pickPrimaryAction", () => {
         hasFocusFlow: false,
         hasFocusSummary: false,
         hasUnintroduced: false,
+        hasDue: false,
       }),
     ).toEqual({ kind: "none", label: "" });
   });
@@ -412,8 +427,14 @@ describe("drillResultLabels", () => {
     for (const session of [false, true]) {
       for (const hasNext of [false, true]) {
         const miss = drillResultLabels({ session, passed: false, hasNext });
-        expect(miss.primary.label).toBe("Drill this line again");
-        expect(miss.secondary?.label).toBe("Walk through again");
+        expect(miss.primary).toEqual({
+          label: "Drill this line again",
+          role: "retry",
+        });
+        expect(miss.secondary).toEqual({
+          label: "Walk through again",
+          role: "walkthrough",
+        });
         const clean = drillResultLabels({ session, passed: true, hasNext });
         if (session) {
           expect(clean.primary.label).toBe(hasNext ? "Next line" : "Finish review");

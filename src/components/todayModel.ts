@@ -324,16 +324,19 @@ export function sessionDoneLine(
 export type PrimaryAction =
   | { kind: "focus"; label: FocusFlowLabel }
   | { kind: "learn"; label: "Learn next line" }
+  | { kind: "review"; label: "Review due lines" }
   | { kind: "none"; label: "" };
 
 /**
  * The single filled primary action for the Today hero: the guided Focus flow
- * wins; Review due lines is a separate secondary action, never the hero.
+ * wins, then the next new line, then due-only review so a pinned primary always
+ * exists while there is work to do.
  */
 export function pickPrimaryAction(input: {
   hasFocusFlow: boolean;
   hasFocusSummary: boolean;
   hasUnintroduced?: boolean;
+  hasDue?: boolean;
 }): PrimaryAction {
   if (input.hasFocusFlow) {
     return {
@@ -343,6 +346,9 @@ export function pickPrimaryAction(input: {
   }
   if (input.hasUnintroduced) {
     return { kind: "learn", label: "Learn next line" };
+  }
+  if (input.hasDue) {
+    return { kind: "review", label: "Review due lines" };
   }
   return { kind: "none", label: "" };
 }

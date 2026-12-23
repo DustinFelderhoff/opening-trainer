@@ -19,8 +19,8 @@ import {
   dueLineIds,
   introducedTodayCount,
   lineStatus,
-  nextLearningLineId,
   remainingNewAllowance,
+  startLearningSession,
   unintroducedLineIds,
 } from "../lib/progress";
 import type { CoachOpeningCard, CoachPack } from "../lib/coachPack";
@@ -263,10 +263,13 @@ export function TodayScreen({
   const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
   const introducedToday = introducedTodayCount(progress, today);
   const remainingNew = remainingNewAllowance(progress, today, newLineLimit);
-  const nextLineId = nextLearningLineId(repertoire, progress, mainLines);
-  const nextLineName =
-    repertoire.openings.find((opening) => opening.id === nextLineId)?.name ??
-    null;
+  const nextStart = startLearningSession(repertoire, progress, mainLines);
+  const nextLineName = nextStart
+    ? ((mainLines &&
+        repertoire.openings.find((opening) => opening.id === nextStart.lineId)
+          ?.name) ||
+      "Next line")
+    : null;
   const activeCheckpoint = showCheckpointId
     ? CHECKPOINT_BY_ID.get(showCheckpointId)
     : undefined;
@@ -508,6 +511,7 @@ export function TodayScreen({
     hasFocusFlow: Boolean(onOpenFocusFlow),
     hasFocusSummary: Boolean(focusSummary),
     hasUnintroduced: unintroducedCount > 0,
+    hasDue: dueCount > 0,
   });
   const upNextLine = upNextStatusLine({
     nextLineName,
@@ -517,9 +521,14 @@ export function TodayScreen({
   });
   const canPrimary =
     primary.kind === "focus" ||
+    primary.kind === "review" ||
     (primary.kind === "learn" && Boolean(onStartLearning));
   const primaryOnClick =
-    primary.kind === "learn" ? onStartLearning : onOpenFocusFlow;
+    primary.kind === "learn"
+      ? onStartLearning
+      : primary.kind === "review"
+        ? onStartReview
+        : onOpenFocusFlow;
   const showFromGames = Boolean(
     coachPack && (mappedPersonal.length > 0 || validOpeningCards.length > 0),
   );
@@ -590,7 +599,7 @@ export function TodayScreen({
             Learn next line
           </Button>
         )}
-        {dueCount > 0 && (
+        {dueCount > 0 && primary.kind !== "review" && (
           <Button
             variant="secondary"
             block
