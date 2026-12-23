@@ -1,0 +1,241 @@
+import { readFileSync } from "node:fs";
+import { Chess } from "chess.js";
+import { describe, expect, it } from "vitest";
+import {
+  parseLondonContent,
+  type LondonContent,
+  type LondonNode,
+} from "./londonContent";
+import {
+  correctMove,
+  engineLabel,
+  familyById,
+  familyForNode,
+  formatCp,
+  isEngineSays,
+  judgeMove,
+  legacyReferenceLines,
+  missMessage,
+  missNote,
+  nextFamily,
+  nextPosition,
+  nodeByPositionKey,
+  orderedFamilies,
+  patternById,
+  patternForNode,
+  patternIncludesNode,
+  patternNameForNode,
+  patternNodes,
+  teachingSequence,
+} from "./londonTree";
+
+const rawTree = JSON.parse(
+  readFileSync(new URL("../../content/london/tree.json", import.meta.url), "utf8"),
+) as unknown;
+const rawPatterns = JSON.parse(
+  readFileSync(new URL("../../content/london/patterns.json", import.meta.url), "utf8"),
+) as unknown;
+const content = parseLondonContent(rawTree, rawPatterns) as LondonContent;
+const { tree, patterns } = content;
+const nodes = Object.values(tree.nodes);
+
+function legalMoves(node: LondonNode) {
+  const chess = new Chess(node.fen);
+  return chess.moves({ verbose: true });
+}
+
+describe("London tree primitives", () => {
+  it("formats White-POV cp as pawns with an explicit sign", () => {
+    expect(formatCp(28)).toBe("+0.28");
+    expect(formatCp(7)).toBe("+0.07");
+    expect(formatCp(0)).toBe("0.00");
+    expect(formatCp(-42)).toBe("−0.42");
+    expect(formatCp(-4)).toBe("−0.04");
+    expect(formatCp(Number.NaN)).toBe("0.00");
+  });
+
+  it("formats the stored engine and depth label", () => {
+    const depth18 = nodes.find((node) => node.engine.depth === 18)!;
+    const depth14 = nodes.find((node) => node.engine.depth === 14)!;
+    expect(engineLabel(depth18)).toBe(
+      "Stockfish 17.1 lite-single, depth 18",
+    );
+    expect(engineLabel(depth14)).toBe(
+      "Stockfish 17.1 lite-single, depth 14",
+    );
+  });
+
+  it("orders families by teachingOrder with ...d5 first", () => {
+    const families = orderedFamilies(tree);
+    expect(families.map((family) => family.id)).toEqual([
+      "d5",
+      "nf6",
+      "g6",
+      "d6",
+      "c6",
+      "e6",
+      "c5",
+      "f5",
+      "nc6",
+      "e5",
+    ]);
+    expect(families.map((family) => family.teachingOrder)).toEqual([
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
+    ]);
+    expect(familyById(tree, "d5")?.nodeCount).toBe(78);
+    expect(familyForNode(tree, tree.nodes.d5)?.id).toBe("d5");
+    expect(familyForNode(tree, tree.nodes.root)).toBeNull();
+    expect(nextFamily(tree, "d5")?.id).toBe("nf6");
+    expect(nextFamily(tree, "e5")?.id).toBe("d5");
+    expect(nextFamily(tree, null)?.id).toBe("d5");
+  });
+
+  it("looks up transpositions by positionKey and keeps one node per position", () => {
+    const keys = new Set(nodes.map((node) => node.positionKey));
+    expect(keys.size).toBe(153);
+    for (const node of nodes) {
+      expect(nodeByPositionKey(tree, node.positionKey)?.id).toBe(node.id);
+    }
+    expect(nodeByPositionKey(tree, "not-a-position")).toBeNull();
+    expect(nodes.some((node) => node.aliases.length > 0)).toBe(true);
+  });
+
+  it("builds a unique depth-first teaching sequence and next position never repeats", () => {
+    const sequence = teachingSequence(tree);
+    expect(sequence).toHaveLength(153);
+    expect(new Set(sequence.map((node) => node.id)).size).toBe(153);
+    expect(sequence[0].id).toBe("root");
+    expect(sequence[1].id).toBe("d5");
+    expect(sequence[2].id).toBe("d5-e6");
+    for (let index = 0; index < sequence.length; index += 1) {
+      const current = sequence[index];
+      const next = nextPosition(tree, current.id);
+      expect(next).not.toBeNull();
+      expect(next!.id).not.toBe(current.id);
+      expect(next!.id).toBe(sequence[(index + 1) % sequence.length].id);
+    }
+    const skipped = new Set([sequence[1].id, sequence[2].id]);
+    expect(nextPosition(tree, "root", skipped)?.id).toBe(sequence[3].id);
+    expect(nextPosition(tree, "missing")?.id).toBe("root");
+  });
+
+  it("describes the single recommended move from correct/correctUci", () => {
+    expect(correctMove(tree.nodes.root)).toEqual({
+      san: "d4",
+      from: "d2",
+      to: "d4",
+    });
+    const castle = nodes.find((node) => node.correctUci === "e1g1");
+    expect(castle).toBeTruthy();
+    expect(correctMove(castle!)).toMatchObject({ from: "e1", to: "g1" });
+  });
+
+  it("accepts only node.correct on all 153 nodes and misses every other legal move", () => {
+    expect(nodes).toHaveLength(153);
+    for (const node of nodes) {
+      const legal = legalMoves(node);
+      const matching = legal.find(
+        (move) => move.san === node.correct && `${move.from}${move.to}${move.promotion ?? ""}` === node.correctUci,
+      );
+      expect(matching, `correct move for ${node.id}`).toBeTruthy();
+      const correct = judgeMove(
+        node,
+        matching!.from,
+        matching!.to,
+        matching!.promotion as "q" | "r" | "b" | "n" | undefined,
+      );
+      expect(correct).toMatchObject({
+        outcome: "correct",
+        san: node.correct,
+      });
+      for (const move of legal) {
+        if (move === matching) continue;
+        const wrong = judgeMove(
+          node,
+          move.from,
+          move.to,
+          move.promotion as "q" | "r" | "b" | "n" | undefined,
+        );
+        expect(wrong.outcome, `wrong move ${move.san} at ${node.id}`).toBe("wrong");
+        expect(wrong.san).not.toBe(node.correct);
+      }
+    }
+  });
+
+  it("ignores illegal attempts", () => {
+    const node = tree.nodes.root;
+    expect(judgeMove(node, "z9", "z8")).toEqual({
+      outcome: "illegal",
+      san: null,
+      uci: null,
+    });
+    expect(judgeMove(node, "d2", "d5")).toMatchObject({ outcome: "illegal" });
+  });
+
+  it("builds miss text only from stored engine and alternatives", () => {
+    const node = tree.nodes.d5;
+    const alt = node.alternatives[0];
+    expect(missMessage(node, alt.san)).toBe(
+      `That move (${alt.san}) is worth ${formatCp(alt.evalCp)}; the best is ${node.engine.bestMove} (${formatCp(node.engine.bestCp)}).`,
+    );
+    expect(missMessage(node, alt.uci)).toBe(
+      `That move (${alt.san}) is worth ${formatCp(alt.evalCp)}; the best is ${node.engine.bestMove} (${formatCp(node.engine.bestCp)}).`,
+    );
+    expect(missMessage(node, "e4")).toBe(
+      `The best is ${node.engine.bestMove} (${formatCp(node.engine.bestCp)}).`,
+    );
+    expect(missMessage({ ...node, alternatives: [] }, alt.san)).toBe(
+      `The best is ${node.engine.bestMove} (${formatCp(node.engine.bestCp)}).`,
+    );
+    expect(missNote(node)).toBe(
+      `${engineLabel(node)}. Best: ${node.correct}. ${node.why}`,
+    );
+  });
+
+  it("resolves pattern membership and names for every node", () => {
+    for (const node of nodes) {
+      const pattern = patternForNode(patterns, node);
+      expect(pattern, `pattern for ${node.id}`).toBeTruthy();
+      expect(pattern!.id).toBe(node.pattern);
+      expect(patternIncludesNode(pattern, node.id)).toBe(true);
+      expect(patternIncludesNode(pattern, "missing")).toBe(false);
+      expect(patternNameForNode(content, node)).toBe(pattern!.name);
+    }
+    for (const pattern of patterns.patterns) {
+      expect(patternById(patterns, pattern.id)).toBe(pattern);
+      const members = patternNodes(tree, pattern);
+      expect(members).toHaveLength(pattern.nodeCount);
+      expect(members.every((node) => node.pattern === pattern.id)).toBe(true);
+      expect(pattern.nodeIds.every((id) => tree.nodes[id]?.pattern === pattern.id)).toBe(
+        true,
+      );
+    }
+    expect(patternById(patterns, "missing")).toBeNull();
+    expect(patternNodes(tree, null)).toEqual([]);
+    expect(patternById(patterns, "pat-london-setup")?.nodeCount).toBe(1);
+    expect(patternById(patterns, "pat-ne5-outpost")?.nodeCount).toBe(1);
+  });
+
+  it("marks Engine-says only when chosenBy and textSource are both engine", () => {
+    const engineNode = nodes.find(
+      (node) => node.chosenBy === "engine" && node.textSource === "engine",
+    )!;
+    expect(isEngineSays(engineNode)).toBe(true);
+    const bookNode = nodes.find((node) => node.chosenBy === "london-book")!;
+    expect(isEngineSays(bookNode)).toBe(false);
+    expect(
+      isEngineSays({ ...engineNode, textSource: "authored" }),
+    ).toBe(false);
+    expect(
+      isEngineSays({ ...bookNode, textSource: "engine", chosenBy: "london-book" }),
+    ).toBe(false);
+  });
+
+  it("keeps the 22 legacy London reference lines mapped and read-only", () => {
+    const legacy = legacyReferenceLines(tree);
+    expect(legacy).toHaveLength(22);
+    expect(legacy.every((line) => line.referenceOnly)).toBe(true);
+    expect(legacy.some((line) => line.lineId === "a48-london-system")).toBe(true);
+    expect(legacy.every((line) => Boolean(tree.nodes[line.mappedTo]))).toBe(true);
+  });
+});

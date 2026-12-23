@@ -1,0 +1,543 @@
+export interface LondonEngineLine {
+  engine: string;
+  depth: number;
+  multiPv?: number;
+  toleranceCp?: number;
+  bestMove: string;
+  bestMoveUci?: string;
+  bestCp: number;
+  playedCp: number;
+  lossCp: number;
+  pass?: boolean;
+  chosenIsEngineBest?: boolean;
+  chosenBy?: string;
+  rootCommitment?: boolean;
+}
+
+export interface LondonAlternative {
+  san: string;
+  uci: string;
+  evalCp: number;
+  lossCp: number;
+}
+
+export interface LondonReply {
+  san: string;
+  child: string;
+}
+
+export interface LondonAlias {
+  path?: string[];
+  lastBlackMove?: string | null;
+  fromId?: string;
+}
+
+export interface LondonNode {
+  id: string;
+  family: string | null;
+  families: string[];
+  parent: string | null;
+  path: string[];
+  lastBlackMove: string | null;
+  positionKey: string;
+  fen: string;
+  correct: string;
+  correctUci: string;
+  plan: string;
+  pattern: string;
+  prompt: string;
+  why: string;
+  textSource: "authored" | "engine";
+  chosenBy: "engine" | "london-book" | "repertoire-root";
+  engine: LondonEngineLine;
+  alternatives: LondonAlternative[];
+  replies: LondonReply[];
+  terminal: boolean;
+  aliases: LondonAlias[];
+}
+
+export interface LondonFamily {
+  id: string;
+  firstMove: string;
+  label: string;
+  note: string;
+  rootNode: string;
+  teachingOrder: number;
+  ownCount: number;
+  nodeCount: number;
+  nodes: string[];
+}
+
+export interface LondonTeachingOrderEntry {
+  id: string;
+  firstMove: string;
+  ownCount: number;
+  genericWeight: number;
+  authoredIndex: number;
+  order: number;
+}
+
+export interface LondonLegacyLine {
+  lineId: string;
+  name: string;
+  eco: string;
+  moves: string[];
+  mappedTo: string;
+  matchedPlies: number;
+  legacyPlies: number;
+  relation: string;
+  referenceOnly: boolean;
+}
+
+export interface LondonTree {
+  schema: 1;
+  contentId: string;
+  title: string;
+  source: string;
+  licence: string;
+  generator: string;
+  generatedAt: string;
+  engine: {
+    engine: string;
+    depthEarly: number;
+    depthLate: number;
+    multiPv: number;
+    toleranceCp: number;
+    [key: string]: unknown;
+  };
+  counts: Record<string, number>;
+  rootDecision: Record<string, unknown>;
+  system: Record<string, unknown>;
+  teachingOrder: {
+    families: LondonTeachingOrderEntry[];
+    [key: string]: unknown;
+  };
+  legacyPolicy: string;
+  root: string;
+  patternsFile: string;
+  families: LondonFamily[];
+  nodes: Record<string, LondonNode>;
+  legacyLines: LondonLegacyLine[];
+}
+
+export interface LondonPattern {
+  id: string;
+  name: string;
+  trigger: string;
+  cue: string;
+  response: string;
+  idea: string;
+  strategy: string;
+  exampleNode: string;
+  miniFen: string;
+  nodeCount: number;
+  nodeIds: string[];
+}
+
+export interface LondonPatterns {
+  schema: 1;
+  contentId: string;
+  title: string;
+  source: string;
+  licence: string;
+  generator: string;
+  generatedAt: string;
+  treeFile: string;
+  counts: Record<string, number>;
+  patterns: LondonPattern[];
+}
+
+export interface LondonContent {
+  tree: LondonTree;
+  patterns: LondonPatterns;
+}
+
+export interface LondonContentSuccess {
+  ok: true;
+  content: LondonContent;
+}
+
+export interface LondonContentFailure {
+  ok: false;
+  offline: boolean;
+  message: string;
+}
+
+export type LondonContentResult = LondonContentSuccess | LondonContentFailure;
+
+export const LONDON_CACHE_NAME = "opening-trainer-london-v1";
+export const LONDON_BASE_PATH = "content/london/";
+export const LONDON_OFFLINE_MESSAGE =
+  "London needs one online visit first — connect and tap Retry.";
+export const LONDON_INVALID_MESSAGE =
+  "London content is unavailable or invalid. Tap Retry.";
+export const LONDON_UNAVAILABLE_MESSAGE =
+  "London content needs one online visit first.";
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isValidEngine(value: unknown): value is LondonEngineLine {
+  return (
+    isRecord(value) &&
+    isString(value.engine) &&
+    isFiniteNumber(value.depth) &&
+    isString(value.bestMove) &&
+    isFiniteNumber(value.bestCp) &&
+    isFiniteNumber(value.playedCp) &&
+    isFiniteNumber(value.lossCp)
+  );
+}
+
+function isValidNode(
+  id: string,
+  value: unknown,
+  nodes: Record<string, unknown>,
+): value is LondonNode {
+  if (!isRecord(value)) return false;
+  if (value.id !== id) return false;
+  if (!isStringArray(value.path)) return false;
+  if (value.lastBlackMove !== null && !isString(value.lastBlackMove)) return false;
+  if (!isString(value.positionKey) || !isString(value.fen)) return false;
+  if (!isString(value.correct) || !isString(value.correctUci)) return false;
+  if (!isString(value.plan) || !isString(value.pattern)) return false;
+  if (!isString(value.prompt) || !isString(value.why)) return false;
+  if (value.textSource !== "authored" && value.textSource !== "engine") return false;
+  if (
+    value.chosenBy !== "engine" &&
+    value.chosenBy !== "london-book" &&
+    value.chosenBy !== "repertoire-root"
+  ) {
+    return false;
+  }
+  if (!isValidEngine(value.engine)) return false;
+  if (
+    !Array.isArray(value.alternatives) ||
+    !value.alternatives.every(
+      (alt) =>
+        isRecord(alt) &&
+        isString(alt.san) &&
+        isString(alt.uci) &&
+        isFiniteNumber(alt.evalCp) &&
+        isFiniteNumber(alt.lossCp),
+    )
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(value.replies) ||
+    !value.replies.every(
+      (reply) =>
+        isRecord(reply) &&
+        isString(reply.san) &&
+        isString(reply.child) &&
+        isRecord(nodes[reply.child]),
+    )
+  ) {
+    return false;
+  }
+  if (typeof value.terminal !== "boolean") return false;
+  if (value.family !== null && !isString(value.family)) return false;
+  if (!isStringArray(value.families)) return false;
+  if (value.parent !== null && !isString(value.parent)) return false;
+  return Array.isArray(value.aliases);
+}
+
+function isValidFamily(
+  value: unknown,
+  nodes: Record<string, unknown>,
+): value is LondonFamily {
+  if (!isRecord(value)) return false;
+  if (!isString(value.id) || !isString(value.firstMove)) return false;
+  if (!isString(value.label) || !isString(value.note)) return false;
+  if (!isString(value.rootNode) || !isRecord(nodes[value.rootNode])) return false;
+  if (!isFiniteNumber(value.teachingOrder)) return false;
+  if (!isFiniteNumber(value.ownCount)) return false;
+  if (!isFiniteNumber(value.nodeCount) || !isStringArray(value.nodes)) return false;
+  return value.nodes.every((id) => isRecord(nodes[id]));
+}
+
+function isValidLegacyLine(value: unknown, nodes: Record<string, unknown>): boolean {
+  if (!isRecord(value)) return false;
+  if (!isString(value.lineId) || !isString(value.name) || !isString(value.eco)) return false;
+  if (!isStringArray(value.moves)) return false;
+  if (!isString(value.mappedTo) || !isRecord(nodes[value.mappedTo])) return false;
+  if (!isFiniteNumber(value.matchedPlies) || !isFiniteNumber(value.legacyPlies)) return false;
+  return isString(value.relation);
+}
+
+function parseTree(raw: unknown): LondonTree | null {
+  if (!isRecord(raw) || raw.schema !== 1) return null;
+  if (raw.patternsFile !== "patterns.json") return null;
+  if (!isString(raw.root) || !isRecord(raw.nodes)) return null;
+  const nodes = raw.nodes;
+  if (!isRecord(nodes[raw.root])) return null;
+  for (const [id, node] of Object.entries(nodes)) {
+    if (!isValidNode(id, node, nodes)) return null;
+  }
+  if (!Array.isArray(raw.families) || !raw.families.every((f) => isValidFamily(f, nodes))) {
+    return null;
+  }
+  if (
+    !Array.isArray(raw.legacyLines) ||
+    !raw.legacyLines.every((line) => isValidLegacyLine(line, nodes))
+  ) {
+    return null;
+  }
+  if (!isRecord(raw.teachingOrder) || !Array.isArray(raw.teachingOrder.families)) {
+    return null;
+  }
+  if (
+    !raw.teachingOrder.families.every(
+      (entry) =>
+        isRecord(entry) &&
+        isString(entry.id) &&
+        isString(entry.firstMove) &&
+        isFiniteNumber(entry.ownCount) &&
+        isFiniteNumber(entry.order),
+    )
+  ) {
+    return null;
+  }
+  if (!isString(raw.source) || !isString(raw.generatedAt)) return null;
+  return raw as unknown as LondonTree;
+}
+
+function parsePatterns(raw: unknown): LondonPatterns | null {
+  if (!isRecord(raw) || raw.schema !== 1) return null;
+  if (raw.treeFile !== "tree.json") return null;
+  if (!Array.isArray(raw.patterns) || raw.patterns.length === 0) return null;
+  for (const pattern of raw.patterns) {
+    if (!isRecord(pattern)) return null;
+    if (
+      !isString(pattern.id) ||
+      !isString(pattern.name) ||
+      !isString(pattern.trigger) ||
+      !isString(pattern.cue) ||
+      !isString(pattern.response) ||
+      !isString(pattern.strategy) ||
+      !isString(pattern.miniFen) ||
+      !isString(pattern.exampleNode) ||
+      !isFiniteNumber(pattern.nodeCount) ||
+      !isStringArray(pattern.nodeIds)
+    ) {
+      return null;
+    }
+  }
+  return raw as unknown as LondonPatterns;
+}
+
+/** Validates the tree + patterns pair (summary schema check) and returns null on failure. */
+export function parseLondonContent(
+  rawTree: unknown,
+  rawPatterns: unknown,
+): LondonContent | null {
+  const tree = parseTree(rawTree);
+  const patterns = parsePatterns(rawPatterns);
+  if (!tree || !patterns) return null;
+  const patternIds = new Set(patterns.patterns.map((pattern) => pattern.id));
+  if (patternIds.size !== patterns.patterns.length) return null;
+  for (const pattern of patterns.patterns) {
+    if (pattern.exampleNode && !tree.nodes[pattern.exampleNode]) return null;
+    if (pattern.nodeIds.some((id) => !tree.nodes[id])) return null;
+    if (pattern.nodeCount !== pattern.nodeIds.length) return null;
+  }
+  const used = new Set<string>();
+  for (const node of Object.values(tree.nodes)) {
+    if (!patternIds.has(node.pattern)) return null;
+    used.add(node.pattern);
+  }
+  if (used.size !== patternIds.size) return null;
+  return { tree, patterns };
+}
+
+function resolveUrl(path: string, baseHref?: string): string {
+  return baseHref ? new URL(path, baseHref).href : path;
+}
+
+interface FetchResult {
+  data?: unknown;
+  cacheable?: { url: string; response: Response };
+  hadResponse: boolean;
+}
+
+async function fetchJson(url: string, cache: Cache | null): Promise<FetchResult> {
+  if (cache) {
+    try {
+      const hit = await cache.match(url);
+      if (hit) {
+        try {
+          return { data: await hit.json(), hadResponse: true };
+        } catch {
+          // Corrupt cache entry: fall through to fetch.
+        }
+      }
+    } catch {
+      // Cache read failure: fall through to fetch.
+    }
+  }
+  let response: Response;
+  try {
+    response = await fetch(url);
+  } catch {
+    return { hadResponse: false };
+  }
+  if (!response.ok) {
+    return { hadResponse: true };
+  }
+  let copy: Response | null = null;
+  try {
+    copy = response.clone();
+  } catch {
+    copy = null;
+  }
+  try {
+    const data: unknown = await response.json();
+    return {
+      data,
+      hadResponse: true,
+      ...(copy ? { cacheable: { url, response: copy } } : {}),
+    };
+  } catch {
+    return { hadResponse: true };
+  }
+}
+
+interface LoadedFile {
+  data: unknown;
+  cacheable?: { url: string; response: Response };
+}
+
+async function loadFile(
+  name: "tree" | "patterns",
+  cache: Cache | null,
+  baseHref?: string,
+): Promise<{ file: LoadedFile | null; hadResponse: boolean }> {
+  const paths = [`${LONDON_BASE_PATH}${name}.json`, `${LONDON_BASE_PATH}${name}`];
+  let hadResponse = false;
+  for (const path of paths) {
+    const result = await fetchJson(resolveUrl(path, baseHref), cache);
+    if (result.hadResponse) hadResponse = true;
+    if (result.data !== undefined) {
+      return {
+        file: {
+          data: result.data,
+          ...(result.cacheable ? { cacheable: result.cacheable } : {}),
+        },
+        hadResponse,
+      };
+    }
+  }
+  return { file: null, hadResponse };
+}
+
+async function openLondonCache(): Promise<Cache | null> {
+  try {
+    if (typeof caches === "undefined") return null;
+    return await caches.open(LONDON_CACHE_NAME);
+  } catch {
+    return null;
+  }
+}
+
+const memory = new Map<string, Promise<LondonContentResult>>();
+let warned = false;
+
+function warnOnce(message: string): void {
+  if (warned) return;
+  warned = true;
+  console.warn(`London content: ${message}`);
+}
+
+async function doLoad(baseHref?: string): Promise<LondonContentResult> {
+  const cache = await openLondonCache();
+  const [treeResult, patternsResult] = await Promise.all([
+    loadFile("tree", cache, baseHref),
+    loadFile("patterns", cache, baseHref),
+  ]);
+  if (!treeResult.file || !patternsResult.file) {
+    const offline = !treeResult.hadResponse || !patternsResult.hadResponse;
+    const message = offline ? LONDON_OFFLINE_MESSAGE : LONDON_UNAVAILABLE_MESSAGE;
+    warnOnce(message);
+    return { ok: false, offline, message };
+  }
+  const content = parseLondonContent(treeResult.file.data, patternsResult.file.data);
+  if (!content) {
+    if (cache) {
+      for (const name of ["tree.json", "tree", "patterns.json", "patterns"]) {
+        try {
+          await cache.delete(resolveUrl(`${LONDON_BASE_PATH}${name}`, baseHref));
+        } catch {
+          // Best-effort cleanup of a corrupted cache entry.
+        }
+      }
+    }
+    warnOnce(LONDON_INVALID_MESSAGE);
+    return { ok: false, offline: false, message: LONDON_INVALID_MESSAGE };
+  }
+  if (cache) {
+    for (const file of [treeResult.file, patternsResult.file]) {
+      if (!file.cacheable) continue;
+      try {
+        await cache.put(file.cacheable.url, file.cacheable.response);
+      } catch {
+        // Cache Storage may be unavailable; data is still valid in memory.
+      }
+    }
+  }
+  return { ok: true, content };
+}
+
+/** Loads and validates the London tree + patterns, cache-first and memoised per session. */
+export function loadLondonContent(baseHref?: string): Promise<LondonContentResult> {
+  const key = baseHref ?? "";
+  const existing = memory.get(key);
+  if (existing) return existing;
+  const promise = Promise.resolve()
+    .then(() => doLoad(baseHref))
+    .catch(() => {
+      warnOnce(LONDON_OFFLINE_MESSAGE);
+      return {
+        ok: false,
+        offline: true,
+        message: LONDON_OFFLINE_MESSAGE,
+      } satisfies LondonContentResult;
+    })
+    .then((result) => {
+      if (!result.ok) memory.delete(key);
+      return result;
+    });
+  promise.catch(() => {
+    memory.delete(key);
+  });
+  memory.set(key, promise);
+  return promise;
+}
+
+/** Alias used by screens that only need the combined London content result. */
+export function loadLondonTree(baseHref?: string): Promise<LondonContentResult> {
+  return loadLondonContent(baseHref);
+}
+
+/** Alias used by screens that only need the combined London content result. */
+export function loadLondonPatterns(baseHref?: string): Promise<LondonContentResult> {
+  return loadLondonContent(baseHref);
+}
+
+export function clearLondonContentCacheForTests(): void {
+  memory.clear();
+  warned = false;
+}
