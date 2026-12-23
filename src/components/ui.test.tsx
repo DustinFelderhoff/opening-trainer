@@ -543,6 +543,38 @@ describe("CoachBubble", () => {
     expect(out).toContain('data-coach-heading');
     expect(out).toContain("h-20");
     expect(out).not.toContain("h-24");
+    expect(out).not.toContain("h-28");
+    expect(out).not.toContain("mt-1 shrink-0");
+  });
+
+  it("supports tall (112px) and an action inside the scroll region", () => {
+    const out = html(
+      <CoachBubble
+        heading="12. Qd4"
+        side="white"
+        tone="warning"
+        badge={<Pill tone="danger">Blunder</Pill>}
+        note={{ text: "Eval -5.0" }}
+        tall
+        action={<button type="button">Retry this move</button>}
+      >
+        You played Qd4.
+      </CoachBubble>,
+    );
+    expect(out.match(/h-28/g)).toHaveLength(2);
+    expect(out).not.toContain("h-20");
+    expect(out).toContain('data-coach-bubble="warning"');
+    expect(out).toContain("Blunder");
+    expect(out).toContain("Retry this move");
+    const regionStart = out.indexOf('role="region"');
+    const regionEnd = out.indexOf("</div>", regionStart);
+    const actionIndex = out.indexOf("Retry this move");
+    expect(regionStart).toBeGreaterThan(-1);
+    expect(actionIndex).toBeGreaterThan(regionStart);
+    expect(actionIndex).toBeLessThan(regionEnd);
+    expect(out).toContain("mt-1 shrink-0");
+    expect(out).not.toContain('role="status"');
+    expect(out).not.toContain("aria-live");
   });
 });
 
@@ -631,6 +663,32 @@ describe("PracticeShell", () => {
     expect(out).toContain("Step 0 of 0");
     expect(out).toContain("Explain");
     expect(out).toContain("grid-cols-2");
+    expect(out).not.toContain('data-practice-meter role="group"');
+  });
+
+  it("renders a custom meter node in the same 44px grouped row", () => {
+    const out = html(
+      <PracticeShell
+        back={{ label: "Back", onClick: () => {} }}
+        title="Game review"
+        coach={{ heading: "Game summary", tall: true }}
+        meter={{
+          node: <div data-testid="custom-meter">custom</div>,
+          label: "Evaluation meter",
+        }}
+        actions={<Button>Back</Button>}
+      >
+        <span />
+      </PracticeShell>,
+    );
+    expect(out).toContain(
+      'data-practice-meter="true" role="group" aria-label="Evaluation meter"',
+    );
+    expect(out).toContain("h-11");
+    expect(out).toContain('data-testid="custom-meter"');
+    expect(out).not.toContain('role="progressbar"');
+    expect(out).not.toContain("data-practice-count");
+    expect(out.match(/data-practice-meter/g)).toHaveLength(1);
   });
 });
 

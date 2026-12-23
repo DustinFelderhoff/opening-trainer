@@ -183,6 +183,8 @@ export interface CoachBubbleProps {
   badge?: ReactNode;
   children?: ReactNode;
   note?: { text: string; tone?: "muted" | "success" };
+  tall?: boolean;
+  action?: ReactNode;
 }
 
 export function CoachBubble({
@@ -192,9 +194,12 @@ export function CoachBubble({
   badge,
   children,
   note,
+  tall = false,
+  action,
 }: CoachBubbleProps) {
+  const height = tall ? "h-28" : "h-20";
   return (
-    <div data-coach-bubble={tone} className="flex h-20 shrink-0 items-start gap-2">
+    <div data-coach-bubble={tone} className={`flex ${height} shrink-0 items-start gap-2`}>
       <span
         aria-hidden="true"
         className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper-deep text-pine-text"
@@ -202,7 +207,7 @@ export function CoachBubble({
         <LotusIcon className="h-5 w-5" />
       </span>
       <div
-        className={`flex h-20 min-h-0 min-w-0 flex-1 flex-col rounded-panel border px-3 py-1.5 ${
+        className={`flex ${height} min-h-0 min-w-0 flex-1 flex-col rounded-panel border px-3 py-1.5 ${
           tone === "success"
             ? "border-sage-deep bg-sage/70"
             : tone === "warning"
@@ -245,6 +250,7 @@ export function CoachBubble({
               {note.text}
             </p>
           ) : null}
+          {action ? <div className="mt-1 shrink-0">{action}</div> : null}
         </div>
       </div>
     </div>
@@ -319,13 +325,16 @@ export interface PracticeShellProps {
   back: { label: string; onClick: () => void };
   title: string;
   coach: CoachBubbleProps;
-  meter: {
-    value: number;
-    max: number;
-    label: string;
-    count?: string;
-    trailing?: ReactNode;
-  };
+  meter:
+    | {
+        value: number;
+        max: number;
+        label: string;
+        count?: string;
+        trailing?: ReactNode;
+        node?: undefined;
+      }
+    | { node: ReactNode; label: string };
   actions: ReactNode;
   actionColumns?: 2 | 3;
   children: ReactNode;
@@ -340,6 +349,7 @@ export function PracticeShell({
   actionColumns = 3,
   children,
 }: PracticeShellProps) {
+  const customMeter = "node" in meter && meter.node !== undefined;
   return (
     <>
       <PlayerHeader
@@ -350,27 +360,48 @@ export function PracticeShell({
       />
       <CoachBubble {...coach} />
       <div className="puzzle-board-area -mx-4">{children}</div>
-      <div
-        data-practice-meter
-        className="flex h-11 shrink-0 items-center gap-3"
-      >
-        <ProgressBar
-          value={meter.value}
-          max={Math.max(1, meter.max)}
-          label={meter.label}
-          size="sm"
-          className="min-w-0 flex-1"
-        />
-        {meter.count ? (
-          <span
-            data-practice-count
-            className="shrink-0 text-body font-semibold tabular-nums text-ink"
-          >
-            {meter.count}
-          </span>
-        ) : null}
-        {meter.trailing}
-      </div>
+      {customMeter ? (
+        <div
+          data-practice-meter
+          role="group"
+          aria-label={meter.label}
+          className="flex h-11 shrink-0 items-center gap-3"
+        >
+          {meter.node}
+        </div>
+      ) : (
+        <div
+          data-practice-meter
+          className="flex h-11 shrink-0 items-center gap-3"
+        >
+          {(() => {
+            const progress = meter as Extract<
+              PracticeShellProps["meter"],
+              { value: number }
+            >;
+            return (
+              <>
+                <ProgressBar
+                  value={progress.value}
+                  max={Math.max(1, progress.max)}
+                  label={progress.label}
+                  size="sm"
+                  className="min-w-0 flex-1"
+                />
+                {progress.count ? (
+                  <span
+                    data-practice-count
+                    className="shrink-0 text-body font-semibold tabular-nums text-ink"
+                  >
+                    {progress.count}
+                  </span>
+                ) : null}
+                {progress.trailing}
+              </>
+            );
+          })()}
+        </div>
+      )}
       <PracticeActionBar columns={actionColumns}>{actions}</PracticeActionBar>
     </>
   );
