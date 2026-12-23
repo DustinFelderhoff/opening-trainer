@@ -1,6 +1,7 @@
 import { repertoire } from "../data";
 import {
   LONDON_COMPACT_FORMAT,
+  LONDON_PAYLOAD_SCHEMA,
   decodeLondonCompact,
 } from "./londonCompact";
 
@@ -161,7 +162,8 @@ export interface LondonMiddlegamePlan {
 }
 
 export interface LondonTree {
-  schema: 1;
+  schema: 2;
+  format?: string;
   contentId: string;
   title: string;
   source: string;
@@ -214,7 +216,7 @@ export interface LondonPattern {
 }
 
 export interface LondonPatterns {
-  schema: 1;
+  schema: 2;
   contentId: string;
   title: string;
   source: string;
@@ -244,7 +246,8 @@ export interface LondonContentFailure {
 
 export type LondonContentResult = LondonContentSuccess | LondonContentFailure;
 
-export const LONDON_CACHE_NAME = "opening-trainer-london-v1";
+export const LONDON_CACHE_NAME = "opening-trainer-london-v2";
+const LEGACY_CACHE_NAMES = ["opening-trainer-london-v1"];
 export const LONDON_BASE_PATH = "content/london/";
 export const LONDON_OFFLINE_MESSAGE =
   "London needs one online visit first — connect and tap Retry.";
@@ -363,7 +366,7 @@ function isValidLegacyLine(value: unknown, nodes: Record<string, unknown>): bool
 }
 
 function parseTree(raw: unknown): LondonTree | null {
-  if (!isRecord(raw) || raw.schema !== 1) return null;
+  if (!isRecord(raw) || raw.schema !== LONDON_PAYLOAD_SCHEMA) return null;
   if (raw.patternsFile !== "patterns.json") return null;
   if (!isString(raw.root) || !isRecord(raw.nodes)) return null;
   const nodes = raw.nodes;
@@ -400,7 +403,7 @@ function parseTree(raw: unknown): LondonTree | null {
 }
 
 function parsePatterns(raw: unknown): LondonPatterns | null {
-  if (!isRecord(raw) || raw.schema !== 1) return null;
+  if (!isRecord(raw) || raw.schema !== LONDON_PAYLOAD_SCHEMA) return null;
   if (raw.treeFile !== "tree.json") return null;
   if (!Array.isArray(raw.patterns) || raw.patterns.length === 0) return null;
   for (const pattern of raw.patterns) {
@@ -464,6 +467,7 @@ interface FetchResult {
   data?: unknown;
   cacheable?: { url: string; response: Response };
   hadResponse: boolean;
+  fromCache?: boolean;
 }
 
 async function fetchJson(url: string, cache: Cache | null): Promise<FetchResult> {
@@ -472,7 +476,7 @@ async function fetchJson(url: string, cache: Cache | null): Promise<FetchResult>
       const hit = await cache.match(url);
       if (hit) {
         try {
-          return { data: await hit.json(), hadResponse: true };
+          return { data: await hit.json(), hadResponse: true, fromCache: true };
         } catch {
           // Corrupt cache entry: fall through to fetch.
         }
@@ -511,22 +515,25 @@ async function fetchJson(url: string, cache: Cache | null): Promise<FetchResult>
 interface LoadedFile {
   data: unknown;
   cacheable?: { url: string; response: Response };
+  fromCache?: boolean;
 }
 
 async function loadFile(
   name: "tree" | "patterns",
   cache: Cache | null,
   baseHref?: string,
+  skipCache = false,
 ): Promise<{ file: LoadedFile | null; hadResponse: boolean }> {
   const paths = [`${LONDON_BASE_PATH}${name}.json`, `${LONDON_BASE_PATH}${name}`];
   let hadResponse = false;
   for (const path of paths) {
-    const result = await fetchJson(resolveUrl(path, baseHref), cache);
+    const result = await fetchJson(resolveUrl(path, baseHref), skipCache ? null : cache);
     if (result.hadResponse) hadResponse = true;
     if (result.data !== undefined) {
       return {
         file: {
           data: result.data,
+          ...(result.fromCache ? { fromCache: true } : {}),
           ...(result.cacheable ? { cacheable: result.cacheable } : {}),
         },
         hadResponse,
@@ -536,9 +543,21 @@ async function loadFile(
   return { file: null, hadResponse };
 }
 
+let legacyCacheCleared = false;
+
 async function openLondonCache(): Promise<Cache | null> {
   try {
     if (typeof caches === "undefined") return null;
+    if (!legacyCacheCleared) {
+      legacyCacheCleared = true;
+      for (const name of LEGACY_CACHE_NAMES) {
+        try {
+          await caches.delete(name);
+        } catch {
+          // Best-effort removal of the pre-promotion cache bucket.
+        }
+      }
+    }
     return await caches.open(LONDON_CACHE_NAME);
   } catch {
     return null;
@@ -554,9 +573,20 @@ function warnOnce(message: string): void {
   console.warn(`London content: ${message}`);
 }
 
+async function purgeLondonCache(cache: Cache | null, baseHref?: string) {
+  if (!cache) return;
+  for (const name of ["tree.json", "tree", "patterns.json", "patterns"]) {
+    try {
+      await cache.delete(resolveUrl(`${LONDON_BASE_PATH}${name}`, baseHref));
+    } catch {
+      // Best-effort cleanup of a corrupted cache entry.
+    }
+  }
+}
+
 async function doLoad(baseHref?: string): Promise<LondonContentResult> {
   const cache = await openLondonCache();
-  const [treeResult, patternsResult] = await Promise.all([
+  let [treeResult, patternsResult] = await Promise.all([
     loadFile("tree", cache, baseHref),
     loadFile("patterns", cache, baseHref),
   ]);
@@ -566,17 +596,19 @@ async function doLoad(baseHref?: string): Promise<LondonContentResult> {
     warnOnce(message);
     return { ok: false, offline, message };
   }
-  const content = parseLondonContent(treeResult.file.data, patternsResult.file.data);
-  if (!content) {
-    if (cache) {
-      for (const name of ["tree.json", "tree", "patterns.json", "patterns"]) {
-        try {
-          await cache.delete(resolveUrl(`${LONDON_BASE_PATH}${name}`, baseHref));
-        } catch {
-          // Best-effort cleanup of a corrupted cache entry.
-        }
-      }
+  let content = parseLondonContent(treeResult.file.data, patternsResult.file.data);
+  if (!content && (treeResult.file.fromCache || patternsResult.file.fromCache)) {
+    await purgeLondonCache(cache, baseHref);
+    [treeResult, patternsResult] = await Promise.all([
+      loadFile("tree", cache, baseHref, true),
+      loadFile("patterns", cache, baseHref, true),
+    ]);
+    if (treeResult.file && patternsResult.file) {
+      content = parseLondonContent(treeResult.file.data, patternsResult.file.data);
     }
+  }
+  if (!content || !treeResult.file || !patternsResult.file) {
+    await purgeLondonCache(cache, baseHref);
     warnOnce(LONDON_INVALID_MESSAGE);
     return { ok: false, offline: false, message: LONDON_INVALID_MESSAGE };
   }
@@ -625,4 +657,5 @@ export function loadLondonContent(baseHref?: string): Promise<LondonContentResul
 export function clearLondonContentCacheForTests(): void {
   memory.clear();
   warned = false;
+  legacyCacheCleared = false;
 }

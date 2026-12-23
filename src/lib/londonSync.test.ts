@@ -58,12 +58,12 @@ describe("syncLondon", () => {
     expect(result.offline).toBe(false);
     expect(save).toHaveBeenCalledTimes(1);
     expect(saved[0]).toBe(result.progress);
-    expect(result.progress.cards["london:d5"]).toMatchObject({
-      lineId: "london:d5",
+    expect(result.progress.cards["london:d5~Bf4"]).toMatchObject({
+      lineId: "london:d5~Bf4",
       intervalDays: 24,
     });
     expect(result.progress.cards["london:root"]).toBe(progress.cards["london:root"]);
-    expect(result.info.due).toEqual(["root", "d5"]);
+    expect(result.info.due).toEqual(["root", "d5~Bf4"]);
     expect(result.info.nextNodeId).toBe("x-427e6f2c");
     // Legacy source records untouched.
     expect(result.progress.cards["d00-queen-s-pawn-game-accelerated-london-system"]).toBe(
@@ -187,8 +187,8 @@ describe("syncLondon", () => {
     );
     expect(saved[0].cards["london:root"]).toBe(graded.cards["london:root"]);
     expect(saved[0].cards["a48-london-system"]).toBe(legacy);
-    expect(saved[0].cards["london:nf6"]).toMatchObject({
-      lineId: "london:nf6",
+    expect(saved[0].cards["london:nf6~Bf4"]).toMatchObject({
+      lineId: "london:nf6~Bf4",
       intervalDays: 26,
     });
     expect(saved[0].rewards?.xp).toBe(graded.rewards?.xp);

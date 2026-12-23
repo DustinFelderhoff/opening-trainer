@@ -137,9 +137,16 @@ export function londonPatternMastery(
 export function londonDueCardIds(
   progress: ProgressData,
   today: string,
+  tree?: LondonTree | null,
 ): string[] {
   return Object.values(progress.cards ?? {})
-    .filter((card) => isLondonCardId(card.lineId) && card.due <= today)
+    .filter((card) => {
+      if (!isLondonCardId(card.lineId) || card.due > today) return false;
+      const nodeId = londonNodeIdFromCard(card.lineId);
+      if (!nodeId || nodeId.startsWith("side:")) return false;
+      if (tree && !tree.nodes?.[nodeId]) return false;
+      return true;
+    })
     .sort(
       (a, b) =>
         a.due.localeCompare(b.due) ||
@@ -153,8 +160,9 @@ export function londonDueCardIds(
 export function londonDueNodeIds(
   progress: ProgressData,
   today: string,
+  tree?: LondonTree | null,
 ): string[] {
-  return londonDueCardIds(progress, today).map(
+  return londonDueCardIds(progress, today, tree).map(
     (lineId) => londonNodeIdFromCard(lineId) ?? lineId,
   );
 }

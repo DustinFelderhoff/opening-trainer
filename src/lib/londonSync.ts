@@ -60,7 +60,7 @@ export function computeLondonTodayInfo(
   tree: LondonContent["tree"] | null | undefined,
   today: string,
 ): LondonTodayInfo {
-  const due = londonDueNodeIds(progress, today);
+  const due = londonDueNodeIds(progress, today, tree);
   const nextNew = londonNewNodeId(progress, tree);
   const allDue = dueLineIds(repertoire, progress, today);
   const pool =

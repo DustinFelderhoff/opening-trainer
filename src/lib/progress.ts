@@ -81,6 +81,27 @@ export function knownLineIds(repertoire: Repertoire): Set<string> {
   );
 }
 
+/** Old node ids whose correct move changed at promotion (read-only, never drillable). */
+const RETIRED_MOVE_CHANGED_LONDON_IDS = new Set([
+  "d5",
+  "d5-nf6-bf4-g6-e3-bg7",
+  "nf6",
+  "g6",
+  "g6-bg7-bf4-d6-nf6",
+  "e6",
+  "c5-nf6",
+  "f5",
+  "d6",
+  "c6",
+  "nc6",
+]);
+
+function isRetiredLondonCard(lineId: string): boolean {
+  if (!lineId.startsWith("london:")) return false;
+  const nodeId = lineId.slice("london:".length);
+  return nodeId.startsWith("side:") || RETIRED_MOVE_CHANGED_LONDON_IDS.has(nodeId);
+}
+
 /** Line ids of due cards (repertoire + London tree nodes), most overdue first. */
 export function dueLineIds(
   repertoire: Repertoire,
@@ -92,6 +113,7 @@ export function dueLineIds(
     .filter(
       (card) =>
         (known.has(card.lineId) || card.lineId.startsWith("london:")) &&
+        !isRetiredLondonCard(card.lineId) &&
         isDue(card, today),
     )
     .sort(

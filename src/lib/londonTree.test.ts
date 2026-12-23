@@ -84,7 +84,7 @@ describe("London tree primitives", () => {
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10,
     ]);
     expect(familyById(tree, "d5")?.nodeCount).toBe(69);
-    expect(familyForNode(tree, tree.nodes.d5)?.id).toBe("d5");
+    expect(familyForNode(tree, tree.nodes["d5~Bf4"])?.id).toBe("d5");
     expect(familyForNode(tree, tree.nodes.root)).toBeNull();
     expect(nextFamily(tree, "d5")?.id).toBe("nf6");
     expect(nextFamily(tree, "e5")?.id).toBe("d5");
@@ -98,7 +98,8 @@ describe("London tree primitives", () => {
       expect(nodeByPositionKey(tree, node.positionKey)?.id).toBe(node.id);
     }
     expect(nodeByPositionKey(tree, "not-a-position")).toBeNull();
-    expect(nodes.every((node) => node.aliases.length === 0)).toBe(true);
+    expect(nodes.some((node) => node.aliases.length > 0)).toBe(true);
+    expect(nodes.find((node) => node.id === "x-c2f402ca")?.aliases).toHaveLength(1);
   });
 
   it("builds a unique depth-first teaching sequence and next position never repeats", () => {
@@ -106,8 +107,8 @@ describe("London tree primitives", () => {
     expect(sequence).toHaveLength(197);
     expect(new Set(sequence.map((node) => node.id)).size).toBe(197);
     expect(sequence[0].id).toBe("root");
-    expect(sequence[1].id).toBe("d5");
-    expect(sequence[2].id).toBe(tree.nodes.d5.replies[0].child);
+    expect(sequence[1].id).toBe("d5~Bf4");
+    expect(sequence[2].id).toBe(tree.nodes["d5~Bf4"].replies[0].child);
     for (let index = 0; index < sequence.length; index += 1) {
       const current = sequence[index];
       const next = nextPosition(tree, current.id);
@@ -180,7 +181,7 @@ describe("London tree primitives", () => {
   });
 
   it("builds miss text only from stored engine and alternatives", () => {
-    const d5 = tree.nodes.d5;
+    const d5 = tree.nodes["d5~Bf4"];
     const alt = d5.alternatives[0];
     expect(missMessage(d5, alt.san)).toBe(
       `That move (${alt.san}) is worth ${formatCp(alt.evalCp)}; the best is ${d5.engine.bestMove} (${formatCp(d5.engine.bestCp)}).`,

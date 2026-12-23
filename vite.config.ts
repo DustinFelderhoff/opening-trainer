@@ -381,7 +381,7 @@ export default defineConfig({
             urlPattern: /\/content\/london\/(?:tree|patterns)(?:\.json)?$/,
             handler: "CacheFirst",
             options: {
-              cacheName: "opening-trainer-london-v1",
+              cacheName: "opening-trainer-london-v2",
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 4 },
             },

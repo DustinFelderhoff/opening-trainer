@@ -1,5 +1,8 @@
 import { londonCardId } from "./londonSrs";
-import { LONDON_NODE_ALIASES } from "./londonAliases";
+import {
+  LONDON_NODE_ALIASES,
+  treeMatchesLondonAliasSet,
+} from "./londonAliases";
 import { isIsoDate, MIN_EASE, newCard } from "./srs";
 import type { LondonTree } from "./londonContent";
 import type { Card, ProgressData } from "./types";
@@ -97,7 +100,8 @@ export function planLondonMigration(
     !tree ||
     typeof tree.nodes !== "object" ||
     tree.nodes === null ||
-    !Array.isArray(tree.legacyLines)
+    !Array.isArray(tree.legacyLines) ||
+    !treeMatchesLondonAliasSet(tree)
   ) {
     return { progress, changed: false };
   }
@@ -199,6 +203,12 @@ export function planLondonMigration(
             const repaired = repairStoredCard(raw, oldCardId);
             return repaired ? { ...repaired, lineId: targetId } : null;
           })();
+      // Alias transfers are different positions from the old removed nodes
+      // (the promoted alias table never maps the same position+move), so they
+      // must never confer mastery: cap at 20 days like the diverges-only rule.
+      if (candidate && candidate.intervalDays >= 21) {
+        candidate.intervalDays = 20;
+      }
     }
     const skipCard =
       reviewedTargets.has(targetId) || reviewedTargets.has(oldCardId);

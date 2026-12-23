@@ -77,7 +77,7 @@ function minimalFixture(): { tree: LondonTree; patterns: LondonPatterns } {
   };
   return {
     tree: {
-      schema: 1,
+      schema: 2,
       contentId: "test",
       title: "Test",
       source: "original",
@@ -114,7 +114,7 @@ function minimalFixture(): { tree: LondonTree; patterns: LondonPatterns } {
       legacyLines: [],
     } as unknown as LondonTree,
     patterns: {
-      schema: 1,
+      schema: 2,
       contentId: "test-patterns",
       title: "Patterns",
       source: "original",
@@ -146,8 +146,17 @@ class MemoryCache {
 }
 
 function cacheStorage(cache: MemoryCache) {
+  const deletes: string[] = [];
+  const opened: string[] = [];
   return {
+    deletes,
+    opened,
+    delete: vi.fn(async (name: string) => {
+      deletes.push(name);
+      return true;
+    }),
     open: vi.fn(async (name: string) => {
+      opened.push(name);
       expect(name).toBe(LONDON_CACHE_NAME);
       return cache;
     }),
@@ -187,33 +196,53 @@ describe("londonContent parsing", () => {
     expect(content!.tree.nodes[content!.tree.root].correct).toBe("d4");
   });
 
-  it("decodes compact output equal to the full next tree for all nodes, patterns and side lessons", () => {
+  it("decodes the promoted compact payload equal to the renamed full next tree", () => {
+    const moved: Array<[string, string, string]> = [
+      ["d5", "d5~Bf4", "Bf4"],
+      ["d5-nf6-bf4-g6-e3-bg7", "d5-nf6-bf4-g6-e3-bg7~Bd3", "Bd3"],
+      ["nf6", "nf6~Bf4", "Bf4"],
+      ["g6", "g6~Nf3", "Nf3"],
+      ["g6-bg7-bf4-d6-nf6", "g6-bg7-bf4-d6-nf6~Be3", "Be3"],
+      ["e6", "e6~Nc3", "Nc3"],
+      ["c5-nf6", "c5-nf6~Nc3", "Nc3"],
+      ["f5", "f5~Nc3", "Nc3"],
+      ["d6", "d6~e4", "e4"],
+      ["c6", "c6~e4", "e4"],
+      ["nc6", "nc6~d5", "d5"],
+    ];
+    const rename = new Map(moved.map(([oldId, newId]) => [oldId, newId]));
+    const rid = (id: string | null) => (id === null ? null : (rename.get(id) ?? id));
     const fullTree = JSON.parse(
       readFileSync(new URL("../../content/london/next/tree.json", import.meta.url), "utf8"),
     );
     const fullPatterns = JSON.parse(
       readFileSync(new URL("../../content/london/next/patterns.json", import.meta.url), "utf8"),
     );
-    const compactTree = JSON.parse(
-      readFileSync(new URL("../../content/london/next/compact/tree.json", import.meta.url), "utf8"),
-    );
-    const compactPatterns = JSON.parse(
-      readFileSync(new URL("../../content/london/next/compact/patterns.json", import.meta.url), "utf8"),
-    );
-    const decoded = decodeLondonCompact(compactTree, compactPatterns);
+    const decoded = parseLondonContent(ACTUAL_TREE, ACTUAL_PATTERNS)!;
     expect(decoded).not.toBeNull();
-    expect(Object.keys(decoded!.tree.nodes)).toHaveLength(197);
+    const live = decoded.tree;
+    expect(Object.keys(live.nodes)).toHaveLength(197);
+    expect(live.schema).toBe(2);
+    expect(live.format).toBe("london-next-compact/1");
+    expect(live.legacyPolicy).toContain("22 legacy lines are read-only");
+    expect(live.legacyPolicy).not.toContain("Side lessons");
+    expect(live.legacyPolicy).not.toBe((fullTree as any).sideLessonPolicy);
+
     const fields = [
+      "id",
       "parent",
       "lastBlackMove",
       "positionKey",
       "correct",
       "correctUci",
+      "plan",
       "pattern",
-      "why",
       "prompt",
+      "why",
       "textSource",
       "chosenBy",
+      "terminal",
+      "aliases",
     ] as const;
     const engineFields = [
       "engine",
@@ -237,41 +266,120 @@ describe("londonContent parsing", () => {
       "londonMoveCp",
       "londonMoveLossCp",
     ] as const;
-    for (const [id, node] of Object.entries(fullTree.nodes) as Array<[string, any]>) {
-      const d = decoded!.tree.nodes[id];
-      expect(d, id).toBeTruthy();
+    const matchedNewIds = new Set<string>();
+    for (const [oldId, node] of Object.entries(fullTree.nodes) as Array<[string, any]>) {
+      const newId = rid(oldId) as string;
+      matchedNewIds.add(newId);
+      const d = live.nodes[newId];
+      expect(d, newId).toBeTruthy();
       for (const field of fields) {
-        expect(d[field], `${id}.${field}`).toEqual(node[field]);
+        expect(d[field], `${newId}.${field}`).toEqual(
+          field === "id" ? newId : field === "parent" ? rid(node[field]) : node[field],
+        );
       }
-      expect(d.terminal).toBe(node.terminal);
       expect(d.path).toEqual(node.path);
       expect(d.fen).toEqual(node.fen);
+      expect(d.family).toEqual(node.family);
+      expect(d.families).toEqual(node.families);
       expect(d.alternatives).toEqual(node.alternatives.map((a: any) => ({ ...a })));
-      expect(d.replies).toEqual(node.replies);
+      expect(d.replies).toEqual(
+        node.replies.map((r: any) => ({ san: r.san, child: rid(r.child) })),
+      );
       expect(d.middlegamePlan).toBe(node.middlegamePlan);
       for (const field of engineFields) {
-        expect(d.engine[field], `${id}.engine.${field}`).toEqual(node.engine[field]);
+        expect(d.engine[field], `${newId}.engine.${field}`).toEqual(node.engine[field]);
       }
     }
-    expect(decoded!.tree.families.map((f) => f.nodes)).toEqual(
-      fullTree.families.map((f: any) => f.nodes),
+    expect(Object.keys(live.nodes).sort()).toEqual([...matchedNewIds].sort());
+    for (const [oldId, newId, move] of moved) {
+      expect(live.nodes[oldId]).toBeUndefined();
+      expect(live.nodes[newId].correct).toBe(move);
+    }
+    expect(live.families.map((f) => f.rootNode)).toEqual(
+      fullTree.families.map((f: any) => rid(f.rootNode)),
     );
-    expect(decoded!.tree.sideLessons).toEqual(fullTree.sideLessons);
-    expect(decoded!.tree.sideFamilies).toEqual(fullTree.sideFamilies);
-    expect(decoded!.tree.coverage).toEqual(fullTree.coverage);
-    expect(decoded!.tree.idDiff).toEqual(fullTree.idDiff);
-    for (const pattern of fullPatterns.patterns as any[]) {
-      const d = decoded!.patterns.patterns.find((p) => p.id === pattern.id);
-      expect(d, pattern.id).toBeTruthy();
-      for (const field of ["name", "trigger", "cue", "response", "strategy"]) {
-        expect((d as any)[field]).toBe(pattern[field]);
+    expect(live.families.map((f) => f.id)).toEqual(fullTree.families.map((f: any) => f.id));
+    expect(live.sideLessons!.map((l) => l.attachNode)).toEqual(
+      fullTree.sideLessons.map((l: any) => rid(l.attachNode)),
+    );
+    expect(live.sideFamilies).toEqual(
+      fullTree.sideFamilies.map((f: any) => ({
+        ...f,
+        parentNode: rid(f.parentNode),
+        nodes: Object.fromEntries(
+          Object.entries(f.nodes).map(([id, node]: [string, any]) => [
+            id,
+            { ...node, parent: node.parent ? rid(node.parent) : node.parent },
+          ]),
+        ),
+      })),
+    );
+    expect(live.legacyLines.map((l) => l.mappedTo)).toEqual(
+      fullTree.legacyLines.map((l: any) => rid(l.mappedTo)),
+    );
+    expect(live.coverage).toEqual(
+      fullTree.coverage.map((c: any) => ({
+        ...c,
+        ...(typeof c.reachedNode === "string" ? { reachedNode: rid(c.reachedNode) } : {}),
+      })),
+    );
+    expect(live.idDiff?.removedIds).toEqual(fullTree.idDiff.removedIds);
+    expect(live.idDiff?.sameIdMoveChanged).toEqual(
+      fullTree.idDiff.sameIdMoveChanged.map((e: any) => ({
+        ...e,
+        oldId: e.id,
+        id: rid(e.id),
+      })),
+    );
+    expect(live.teachingOrder).toEqual(fullTree.teachingOrder);
+    expect(live.middlegameEntry).toEqual(fullTree.middlegameEntry);
+    for (const rawPattern of fullPatterns.patterns as any[]) {
+      const d = decoded.patterns.patterns.find((p) => p.id === rawPattern.id);
+      expect(d, rawPattern.id).toBeTruthy();
+      for (const field of ["name", "trigger", "cue", "response", "idea", "strategy"]) {
+        expect((d as any)[field], rawPattern.id + "." + field).toBe(rawPattern[field]);
       }
-      expect(d!.nodeIds).toEqual(pattern.nodeIds);
-      expect(d!.nodeCount).toBe(pattern.nodeCount);
-      expect(d!.exampleNode).toBe(pattern.exampleNode);
-      expect(d!.miniFen).toBe(pattern.miniFen);
+      expect(d!.nodeIds).toEqual((rawPattern.nodeIds as string[]).map((id) => rid(id)));
+      expect(d!.nodeCount).toBe(rawPattern.nodeCount);
+      expect(d!.exampleNode).toBe(rid(rawPattern.exampleNode));
+      expect(d!.miniFen).toBe(rawPattern.miniFen);
     }
-    expect(decodeLondonCompact({ ...compactTree, format: "other" }, compactPatterns)).toBeNull();
+  });
+
+  it("rejects the old compact schema/version", () => {
+    const oldTree = {
+      ...(ACTUAL_TREE as Record<string, unknown>),
+      schema: 1,
+    };
+    expect(decodeLondonCompact(oldTree, ACTUAL_PATTERNS)).toBeNull();
+    expect(
+      parseLondonContent(oldTree, {
+        ...(ACTUAL_PATTERNS as Record<string, unknown>),
+        schema: 1,
+      }),
+    ).toBeNull();
+  });
+
+  it("never throws on malformed compact payloads and returns null", () => {
+    const baseTree = ACTUAL_TREE as Record<string, any>;
+    const basePatterns = ACTUAL_PATTERNS as Record<string, any>;
+    const cases: Array<[string, (tree: Record<string, any>) => void]> = [
+      ["garbage move path", (t) => { t.nodes.root.m = "not-an-array"; }],
+      ["illegal correct move", (t) => { t.nodes.root.c = "Zz9"; }],
+      ["unknown reply child", (t) => { t.nodes.root.r[0][1] = "missing-node"; }],
+      ["non-array alternatives", (t) => { t.nodes.root.al = {}; }],
+      ["missing engine block", (t) => { delete t.nodes.root.e; }],
+      ["truncated nodes map", (t) => { const child = t.nodes[t.root].r[0][1]; delete t.nodes[child]; }],
+    ];
+    for (const [label, mutate] of cases) {
+      const tree = structuredClone(baseTree);
+      mutate(tree);
+      let result: unknown;
+      expect(() => {
+        result = decodeLondonCompact(tree, basePatterns);
+      }, label).not.toThrow();
+      expect(result, label).toBeNull();
+    }
   });
 
   it("rejects schema, root, patternsFile and pattern-membership failures", () => {
@@ -279,7 +387,7 @@ describe("londonContent parsing", () => {
     expect(parseLondonContent(base.tree, base.patterns)).not.toBeNull();
 
     expect(
-      parseLondonContent({ ...base.tree, schema: 2 }, base.patterns),
+      parseLondonContent({ ...base.tree, schema: 1 }, base.patterns),
     ).toBeNull();
     expect(
       parseLondonContent({ ...base.tree, root: "missing" }, base.patterns),
@@ -336,7 +444,8 @@ describe("loadLondonContent", () => {
     const fixture = minimalFixture();
     repertoire.l = ["stale-id"];
     const cache = new MemoryCache();
-    vi.stubGlobal("caches", cacheStorage(cache));
+    const storage = cacheStorage(cache);
+    vi.stubGlobal("caches", storage);
     const fetchMock = vi.fn(async (url: string) => {
       if (url.endsWith("tree.json")) return jsonResponse(fixture.tree);
       if (url.endsWith("patterns.json")) return jsonResponse(fixture.patterns);
@@ -351,6 +460,8 @@ describe("loadLondonContent", () => {
       ok: true,
       content: { tree: fixture.tree, patterns: fixture.patterns },
     });
+    expect(storage.deletes).toContain("opening-trainer-london-v1");
+    expect(storage.opened).toEqual([LONDON_CACHE_NAME]);
     expect(repertoire.l).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
@@ -362,6 +473,104 @@ describe("loadLondonContent", () => {
       "https://example.test/app/content/london/patterns.json",
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("deletes the v1 cache and never serves an old v1 payload", async () => {
+    const fixture = minimalFixture();
+    const v1 = new MemoryCache();
+    v1.entries.set(
+      "https://example.test/app/content/london/tree.json",
+      jsonResponse({ ...fixture.tree, schema: 1 }),
+    );
+    v1.entries.set(
+      "https://example.test/app/content/london/patterns.json",
+      jsonResponse({ ...fixture.patterns, schema: 1 }),
+    );
+    const v2 = new MemoryCache();
+    const storage = cacheStorage(v2);
+    vi.stubGlobal("caches", storage);
+    const fetchMock = vi.fn(async (url: string) =>
+      url.includes("tree") ? jsonResponse(fixture.tree) : jsonResponse(fixture.patterns),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await loadLondonContent("https://example.test/app/");
+    expect(result.ok).toBe(true);
+    expect(storage.deletes).toContain("opening-trainer-london-v1");
+    expect(v2.puts).toHaveLength(2);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("evicts a wrong-version cached v2 payload and refetches it online", async () => {
+    const fixture = minimalFixture();
+    const cache = new MemoryCache();
+    for (const [name, data] of [
+      ["tree.json", { ...fixture.tree, schema: 1 }],
+      ["patterns.json", { ...fixture.patterns, schema: 1 }],
+    ] as const) {
+      cache.entries.set(
+        `https://example.test/app/content/london/${name}`,
+        jsonResponse(data),
+      );
+    }
+    const storage = cacheStorage(cache);
+    vi.stubGlobal("caches", storage);
+    const fetchMock = vi.fn(async (url: string) =>
+      url.includes("tree") ? jsonResponse(fixture.tree) : jsonResponse(fixture.patterns),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await loadLondonContent("https://example.test/app/");
+    expect(result).toMatchObject({ ok: true });
+    expect(cache.deletes).toContain(
+      "https://example.test/app/content/london/tree.json",
+    );
+    expect(cache.deletes).toContain(
+      "https://example.test/app/content/london/patterns.json",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(cache.puts).toEqual([
+      "https://example.test/app/content/london/tree.json",
+      "https://example.test/app/content/london/patterns.json",
+    ]);
+  });
+
+  it("evicts a malformed cached compact payload (decode returns null, never throws) and refetches", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const fixture = minimalFixture();
+    const cache = new MemoryCache();
+    cache.entries.set(
+      "https://example.test/app/content/london/tree.json",
+      jsonResponse({
+        format: "london-next-compact/1",
+        schema: 2,
+        nodes: { root: { m: "not-an-array" } },
+        root: "root",
+        families: [],
+        legacyLines: [],
+        engine: {},
+      }),
+    );
+    cache.entries.set(
+      "https://example.test/app/content/london/patterns.json",
+      jsonResponse({
+        format: "london-next-compact/1",
+        schema: 2,
+        patterns: [],
+      }),
+    );
+    const storage = cacheStorage(cache);
+    vi.stubGlobal("caches", storage);
+    const fetchMock = vi.fn(async (url: string) =>
+      url.includes("tree") ? jsonResponse(fixture.tree) : jsonResponse(fixture.patterns),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(
+      loadLondonContent("https://example.test/app/"),
+    ).resolves.toMatchObject({ ok: true });
+    expect(cache.deletes).toContain(
+      "https://example.test/app/content/london/tree.json",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(cache.puts).toHaveLength(2);
   });
 
   it("falls back to the extensionless runtime asset when .json is unavailable", async () => {

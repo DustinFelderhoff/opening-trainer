@@ -67,7 +67,7 @@ const tree = content.tree;
 const noop = () => {};
 const leafNode = Object.values(tree.nodes).find((node) => node.terminal)!;
 const leafId = leafNode.id;
-const d5Child = tree.nodes.d5.replies[0].child;
+const d5Child = tree.nodes["d5~Bf4"].replies[0].child;
 const choiceNode = Object.values(tree.nodes).find(
   (node) => node.engine.londonChoice,
 )!;
@@ -77,7 +77,7 @@ const exceptionNode = Object.values(tree.nodes).find(
 const engineNode = Object.values(tree.nodes).find(
   (node) => node.chosenBy === "engine" && node.textSource === "engine",
 )!;
-let nf6Leaf = tree.nodes.nf6;
+let nf6Leaf = tree.nodes["nf6~Bf4"];
 while (nf6Leaf.replies.length > 0) {
   nf6Leaf = tree.nodes[nf6Leaf.replies[0].child] ?? nf6Leaf;
   if (nf6Leaf.terminal) break;
@@ -128,24 +128,24 @@ describe("London trainer state transitions", () => {
     expect(state.mode).toBe("walkthrough");
     expect(state.explain).toBe(true);
     expect(state.visited).toEqual(["root"]);
-    expect(initialTrainerState(tree, "d5").nodeId).toBe("d5");
+    expect(initialTrainerState(tree, "d5~Bf4").nodeId).toBe("d5~Bf4");
     expect(initialTrainerState(tree, "missing").nodeId).toBe("root");
   });
 
   it("opens unseen nodes as walkthrough and seen nodes as recall", () => {
-    const state = initialTrainerState(tree, "d5");
+    const state = initialTrainerState(tree, "d5~Bf4");
     const child = openTrainerNode(tree, state, d5Child);
     expect(child.mode).toBe("walkthrough");
-    expect(child.visited).toEqual(["d5", d5Child]);
+    expect(child.visited).toEqual(["d5~Bf4", d5Child]);
     expect(child.explain).toBe(true);
-    const again = openTrainerNode(tree, child, "d5");
+    const again = openTrainerNode(tree, child, "d5~Bf4");
     expect(again.mode).toBe("recall");
-    expect(again.visited).toEqual(["d5", d5Child]);
+    expect(again.visited).toEqual(["d5~Bf4", d5Child]);
     expect(openTrainerNode(tree, state, "missing")).toBe(state);
   });
 
   it("auto-plays the main reply to the child and stops at leaf", () => {
-    const state = { ...initialTrainerState(tree, "d5"), mode: "recall" as const };
+    const state = { ...initialTrainerState(tree, "d5~Bf4"), mode: "recall" as const };
     const next = applyTrainerCorrect(tree, state);
     expect(next.nodeId).toBe(d5Child);
     expect(next.mode).toBe("walkthrough");
@@ -162,7 +162,7 @@ describe("London trainer state transitions", () => {
   });
 
   it("handles miss, hint, retry, try-it and browse bounds", () => {
-    const base = { ...initialTrainerState(tree, "d5"), mode: "recall" as const };
+    const base = { ...initialTrainerState(tree, "d5~Bf4"), mode: "recall" as const };
     const missed = applyTrainerMiss(base, "Bf4");
     expect(missed.mode).toBe("miss");
     expect(missed.missPlayed).toBe("Bf4");
@@ -174,7 +174,7 @@ describe("London trainer state transitions", () => {
     expect(retried.hintUsed).toBe(false);
     expect(retried.missPlayed).toBeNull();
     const tried = applyTrainerTryIt({
-      ...initialTrainerState(tree, "d5"),
+      ...initialTrainerState(tree, "d5~Bf4"),
       explain: false,
     });
     expect(tried.mode).toBe("recall");
@@ -194,7 +194,7 @@ describe("London trainer state transitions", () => {
   });
 
   it("marks failed on hint/miss for the rest of the node visit", () => {
-    const base = { ...initialTrainerState(tree, "d5"), mode: "recall" as const };
+    const base = { ...initialTrainerState(tree, "d5~Bf4"), mode: "recall" as const };
     const missed = applyTrainerMiss(base, "Bf4");
     expect(missed.failed).toBe(true);
     expect(missed.failed).toBe(true);
@@ -217,10 +217,10 @@ describe("London trainer state transitions", () => {
       introduced: {},
     };
     expect(initialTrainerState(tree, "root", progress).mode).toBe("recall");
-    expect(initialTrainerState(tree, "d5", progress).mode).toBe(
+    expect(initialTrainerState(tree, "d5~Bf4", progress).mode).toBe(
       "walkthrough",
     );
-    const state = initialTrainerState(tree, "d5", progress);
+    const state = initialTrainerState(tree, "d5~Bf4", progress);
     expect(openTrainerNode(tree, state, "root", progress).mode).toBe("recall");
     expect(openTrainerNode(tree, state, d5Child, progress).mode).toBe(
       "walkthrough",
@@ -230,10 +230,10 @@ describe("London trainer state transitions", () => {
 
 describe("LondonTrainerView", () => {
   it("renders the walkthrough shell with prompt, why, pattern, best move and Explain toggle", () => {
-    const d5 = tree.nodes.d5;
+    const d5 = tree.nodes["d5~Bf4"];
     const from = d5.correctUci.slice(0, 2);
     const to = d5.correctUci.slice(2, 4);
-    const out = renderView(initialTrainerState(tree, "d5"));
+    const out = renderView(initialTrainerState(tree, "d5~Bf4"));
     const text = decoded(out);
     expect(out).toContain("player-screen");
     expect(out.match(/role="progressbar"/g)).toHaveLength(1);
@@ -280,13 +280,13 @@ describe("LondonTrainerView", () => {
 
   it("renders recall with interactive board, prompt only and Hint/Back/Forward", () => {
     const out = renderView({
-      ...initialTrainerState(tree, "d5"),
+      ...initialTrainerState(tree, "d5~Bf4"),
       mode: "recall",
     });
     const text = decoded(out);
     expect(out).toContain("Black played d5");
-    expect(text).toContain(tree.nodes.d5.prompt);
-    expect(text).not.toContain(tree.nodes.d5.why);
+    expect(text).toContain(tree.nodes["d5~Bf4"].prompt);
+    expect(text).not.toContain(tree.nodes["d5~Bf4"].why);
     expect(actionButtons(out).map((button) => button.text)).toEqual([
       "Hint",
       "Back",
@@ -302,11 +302,11 @@ describe("LondonTrainerView", () => {
   });
 
   it("shows the hint move and markers without auto-playing", () => {
-    const d5 = tree.nodes.d5;
+    const d5 = tree.nodes["d5~Bf4"];
     const from = d5.correctUci.slice(0, 2);
     const to = d5.correctUci.slice(2, 4);
     const out = renderView({
-      ...initialTrainerState(tree, "d5"),
+      ...initialTrainerState(tree, "d5~Bf4"),
       mode: "recall",
       hintShown: true,
       hintUsed: true,
@@ -324,10 +324,10 @@ describe("LondonTrainerView", () => {
   });
 
   it("renders the miss eval from stored numbers with retry from the same node", () => {
-    const node = tree.nodes.d5;
+    const node = tree.nodes["d5~Bf4"];
     const alt = node.alternatives[0];
     const missed = applyTrainerMiss(
-      { ...initialTrainerState(tree, "d5"), mode: "recall" },
+      { ...initialTrainerState(tree, "d5~Bf4"), mode: "recall" },
       alt.san,
     );
     const out = renderView(missed);
@@ -379,7 +379,7 @@ describe("LondonTrainerView", () => {
 
   it("browses the node path read-only with Reviewing/Starting position", () => {
     const browsing = renderView({
-      ...initialTrainerState(tree, "d5"),
+      ...initialTrainerState(tree, "d5~Bf4"),
       mode: "recall",
       browsePly: 1,
     });
@@ -395,7 +395,7 @@ describe("LondonTrainerView", () => {
     expect(actionButtons(browsing)[2].disabled).toBe(false);
 
     const start = renderView({
-      ...initialTrainerState(tree, "d5"),
+      ...initialTrainerState(tree, "d5~Bf4"),
       mode: "recall",
       browsePly: 0,
     });
@@ -454,7 +454,7 @@ describe("LondonTrainerView", () => {
 
     const lesson = tree.sideLessons![0];
     const lessonState: TrainerState = {
-      ...initialTrainerState(tree, "nf6"),
+      ...initialTrainerState(tree, "nf6~Bf4"),
       mode: "recall",
       side: { kind: "lesson", id: lesson.id, done: false, missed: null },
     };
@@ -476,7 +476,7 @@ describe("LondonTrainerView", () => {
 
     onGrade.mockClear();
     renderView(
-      { ...initialTrainerState(tree, "nf6"), mode: "recall" },
+      { ...initialTrainerState(tree, "nf6~Bf4"), mode: "recall" },
       content,
       { onGrade },
     );
@@ -485,14 +485,14 @@ describe("LondonTrainerView", () => {
       to: string,
     ) => string;
     expect(mainAttempt(altUci.slice(0, 2), altUci.slice(2, 4))).toBe("wrong");
-    expect(onGrade).toHaveBeenCalledWith("nf6", false);
+    expect(onGrade).toHaveBeenCalledWith("nf6~Bf4", false);
 
     const family = tree.sideFamilies![0];
     const rootSide = family.nodes[family.rootSideNode];
     onGrade.mockClear();
     renderView(
       {
-        ...initialTrainerState(tree, "nf6"),
+        ...initialTrainerState(tree, "nf6~Bf4"),
         mode: "recall",
         side: {
           kind: "family",
