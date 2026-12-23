@@ -12,7 +12,9 @@
 // if any row is missing). Each PGN is parsed and replayed with chess.js before the SAN
 // move list is kept.
 //
-// Output: one compact opening object per line (still valid JSON, smaller bundle).
+// Output: compact tuple rows (name, eco, colour bit, group index, space-joined moves)
+// decoded by src/data/index.ts / src/data/compact.ts; line ids are derived in array
+// order with numeric suffixes on collisions and the 3 Maróczy ids patched by idFix.
 
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -198,6 +200,70 @@ function makeId(eco, name) {
   return count === 1 ? base : `${base}-${count}`;
 }
 
+// Smaller id slug used by the runtime loader (no NFKD): non-ASCII characters
+// collapse to "-", so the 3 Maróczy lines are recovered through idFix.
+function compactSlug(value) {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function compactRepertoire(repertoire) {
+  const groups = [];
+  const groupIndex = new Map();
+  for (const opening of repertoire.openings) {
+    if (!groupIndex.has(opening.group)) {
+      groupIndex.set(opening.group, groups.length);
+      groups.push(opening.group);
+    }
+  }
+  const used = new Map();
+  const idFix = {};
+  for (const opening of repertoire.openings) {
+    const base = `${opening.eco.toLowerCase()}-${compactSlug(opening.name)}`;
+    const count = (used.get(base) ?? 0) + 1;
+    used.set(base, count);
+    const derived = count === 1 ? base : `${base}-${count}`;
+    if (derived !== opening.id) {
+      idFix[derived] = opening.id;
+    }
+  }
+  return {
+    source: repertoire.source,
+    generated: repertoire.generated,
+    groups,
+    idFix,
+    openings: repertoire.openings.map((opening) => [
+      opening.name,
+      opening.eco,
+      opening.color === "black" ? 1 : 0,
+      groupIndex.get(opening.group),
+      opening.moves.join(" "),
+    ]),
+  };
+}
+
+function expandCompact(compact) {
+  const used = new Map();
+  return compact.openings.map(([name, eco, colorBit, groupIndex, moves]) => {
+    const base = `${eco.toLowerCase()}-${compactSlug(name)}`;
+    const count = (used.get(base) ?? 0) + 1;
+    used.set(base, count);
+    const derived = count === 1 ? base : `${base}-${count}`;
+    const id = compact.idFix[derived] ?? derived;
+    const group = compact.groups[groupIndex];
+    return {
+      id,
+      name,
+      eco,
+      color: colorBit === 1 ? "black" : "white",
+      ...(typeof group === "string" ? { group } : {}),
+      moves: moves.split(" "),
+    };
+  });
+}
+
 async function main() {
   const rows = [];
   for (const file of FILES) {
@@ -275,13 +341,18 @@ async function main() {
     openings,
   };
 
-  // One compact opening object per line: valid JSON, smaller bundle, line diffs stay readable.
-  const lines = openings.map((opening) => `    ${JSON.stringify(opening)}`);
-  const text = `{\n  "source": ${JSON.stringify(repertoire.source)},\n  "generated": ${JSON.stringify(repertoire.generated)},\n  "openings": [\n${lines.join(",\n")}\n  ]\n}\n`;
-  // Round-trip check: the compact text must parse back to the same structure.
+  // Compact tuple rows; readable diffs, smaller bundle; decoded by src/data/compact.ts.
+  const compact = compactRepertoire(repertoire);
+  const rows = compact.openings.map((row) => `    ${JSON.stringify(row)}`);
+  const fixes = Object.entries(compact.idFix).map(
+    ([from, to]) => `    ${JSON.stringify(from)}: ${JSON.stringify(to)}`,
+  );
+  const text = `{\n  "source": ${JSON.stringify(compact.source)},\n  "generated": ${JSON.stringify(compact.generated)},\n  "groups": ${JSON.stringify(compact.groups)},\n  "idFix": {\n${fixes.join(",\n")}\n  },\n  "openings": [\n${rows.join(",\n")}\n  ]\n}\n`;
+  // Round-trip check: the compact text must decode to the exact openings (all ids/fields).
   const parsed = JSON.parse(text);
-  if (parsed.openings.length !== openings.length) {
-    throw new Error("repertoire serialisation mismatch");
+  const decoded = expandCompact(parsed);
+  if (JSON.stringify(decoded) !== JSON.stringify(openings)) {
+    throw new Error("repertoire serialisation round-trip mismatch");
   }
   await mkdir(path.dirname(OUTPUT), { recursive: true });
   await writeFile(OUTPUT, text, "utf8");

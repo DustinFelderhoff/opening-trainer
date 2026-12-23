@@ -6,6 +6,10 @@ import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
+import {
+  expandRepertoire,
+  type CompactRepertoire,
+} from "./src/data/compact.js";
 
 const APP_ROOT = fileURLToPath(new URL(".", import.meta.url));
 const CONTENT_ROOT = resolve(APP_ROOT, "content");
@@ -48,8 +52,8 @@ function compactLessonMainLines(raw: unknown): unknown {
   if (!Array.isArray(record.lines)) return raw;
   const rep = JSON.parse(
     readFileSync(join(APP_ROOT, "src", "data", "repertoire.json"), "utf8"),
-  ) as { openings: Array<{ id: string }> };
-  const order = rep.openings.map((line) => line.id);
+  ) as CompactRepertoire;
+  const order = expandRepertoire(rep).openings.map((line) => line.id);
   const openings: number[] = [];
   const seen = new Set<string>();
   const seenIndex = new Set<number>();
