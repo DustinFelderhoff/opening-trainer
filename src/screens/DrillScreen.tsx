@@ -15,7 +15,6 @@ import {
 import { sideToMoveName } from "../lib/chessText";
 import {
   createDrill,
-  currentFen,
   fenAfterMoves,
   isOwnPieceAt,
   isUserTurn,
@@ -27,10 +26,15 @@ import {
 import {
   MISS_REPLAY_MS,
   advanceReplay,
+  drillMissTitle,
+  drillResultSummary,
   onWrongMove,
+  replayFenIndex,
+  shouldGradeDrillResult,
   startDrill,
   startRetry,
   startWalkthrough,
+  type DrillResultSummary,
   type DrillSessionView,
 } from "../lib/drillSession";
 import { formatMoveLabel, formatMoveSequence } from "../lib/moveText";
@@ -60,12 +64,6 @@ interface DrillScreenProps {
   onGrade: (passed: boolean) => GradeOutcome | null | void;
   onContinue: () => void;
   onDone: () => void;
-}
-
-interface DrillResult {
-  passed: boolean;
-  mistakes: number;
-  missPly: number | null;
 }
 
 function welcomeMessage(state: DrillState): string {
@@ -98,7 +96,8 @@ export function DrillScreen({
     text: string;
     announcement: string;
   } | null>(null);
-  const [result, setResult] = useState<DrillResult | null>(null);
+  const [result, setResult] = useState<DrillResultSummary | null>(null);
+  const missPlyRef = useRef<number | null>(null);
   const [gradeOutcome, setGradeOutcome] = useState<GradeOutcome | null>(null);
   const gradedRef = useRef(false);
   const onGradeRef = useRef(onGrade);
@@ -111,7 +110,7 @@ export function DrillScreen({
 
   // Grade exactly once when the first line-complete panel appears.
   useEffect(() => {
-    if (result && !gradedRef.current) {
+    if (result && shouldGradeDrillResult(gradedRef.current, result)) {
       gradedRef.current = true;
       const outcome = onGradeRef.current(result.passed);
       if (outcome) {
@@ -137,6 +136,7 @@ export function DrillScreen({
     setDrill(retried.drill);
     updateFlow(retried.view);
     setResult(null);
+    missPlyRef.current = null;
     setGradeOutcome(null);
     setRetryFeedback(null);
     setMessage(welcomeMessage(retried.drill));
@@ -144,11 +144,7 @@ export function DrillScreen({
   };
 
   const completeLine = (state: DrillState, missPly: number | null) => {
-    const outcome: DrillResult = {
-      passed: state.complete && state.mistakes === 0,
-      mistakes: state.mistakes,
-      missPly,
-    };
+    const outcome = drillResultSummary(state, missPly);
     setResult(outcome);
     updateFlow({ ...startDrill(), phase: "result" });
     setMessage(outcome.passed ? "Line complete — clean sheet." : "Line complete with a slip.");
@@ -181,7 +177,10 @@ export function DrillScreen({
         setRetryFeedback(null);
         updateFlow(startDrill());
         if (moveResult.lineComplete) {
-          completeLine(moveResult.state, currentFlow.missPly);
+          completeLine(
+            moveResult.state,
+            currentFlow.missPly ?? missPlyRef.current,
+          );
         } else {
           setMessage("Correct. Continuing.");
         }
@@ -208,7 +207,7 @@ export function DrillScreen({
       drillRef.current = moveResult.state;
       setDrill(moveResult.state);
       if (moveResult.lineComplete) {
-        completeLine(moveResult.state, null);
+        completeLine(moveResult.state, missPlyRef.current);
       } else if (moveResult.opponentMove) {
         setMessage(`Correct. Opponent played ${moveResult.opponentMove}.`);
       } else {
@@ -226,12 +225,15 @@ export function DrillScreen({
     drillRef.current = moveResult.state;
     setDrill(moveResult.state);
     setRetryFeedback(null);
-    updateFlow(onWrongMove(currentFlow, moveResult.state));
+    const missFlow = onWrongMove(currentFlow, moveResult.state);
+    if (missFlow.missPly !== null) {
+      missPlyRef.current = missPlyRef.current ?? missFlow.missPly;
+    }
+    updateFlow(missFlow);
     return "wrong";
   };
 
-  const fen =
-    flow.phase === "replay" ? fenAfterMoves(line.moves, flow.replayPly) : currentFen(drill);
+  const fen = fenAfterMoves(line.moves, replayFenIndex(flow, drill));
   const progress = userMoveProgress(drill);
   const retryExpected = flow.phase === "retry" ? flow.retryExpected : null;
   const markers: BoardMarker[] = retryExpected
@@ -274,9 +276,9 @@ export function DrillScreen({
 
   let instruction = message;
   if (flow.phase === "replay") {
-    const moveIndex =
-      flow.replayTo > 0 ? Math.min(flow.replayPly + 1, flow.replayTo) : 0;
-    instruction = `Watching the line — move ${moveIndex} of ${flow.replayTo}${
+    const replayTo = Math.max(1, flow.replayTo);
+    const moveIndex = Math.min(flow.replayPly + 1, replayTo);
+    instruction = `Watching the line — move ${moveIndex} of ${replayTo}${
       flow.missSan ? `. The line move was ${flow.missSan}` : ""
     }.`;
   } else if (flow.phase === "retry" && flow.retryExpected) {
@@ -424,9 +426,7 @@ export function DrillScreen({
             <h2 className="font-display text-section font-semibold leading-tight text-ink">
               {result.passed
                 ? "Passed — clean line!"
-                : result.missPly !== null
-                  ? `Missed on move ${result.missPly + 1}`
-                  : "Completed with a miss"}
+                : drillMissTitle(result.missPly)}
             </h2>
             <p className="mt-1 text-sm leading-snug text-ink-soft">
               {result.passed

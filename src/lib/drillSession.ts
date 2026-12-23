@@ -42,35 +42,51 @@ export function onWrongMove(
   _view: DrillSessionView,
   drill: DrillState,
 ): DrillSessionView {
+  const missPly = drill.cursor;
+  const missSan = expectedSan(drill) ?? drill.moves[drill.cursor] ?? null;
+  // A miss on the very first ply has nothing to replay: retry immediately.
+  if (missPly === 0) {
+    return {
+      phase: "retry",
+      replayPly: 0,
+      replayTo: 0,
+      replayReturn: "retry",
+      missPly,
+      missSan,
+      retryExpected: expectedMove(drill),
+    };
+  }
   return {
     phase: "replay",
-    missPly: drill.cursor,
-    missSan: expectedSan(drill) ?? drill.moves[drill.cursor] ?? null,
-    replayTo: drill.cursor,
+    missPly,
+    missSan,
+    replayTo: missPly,
     replayPly: 0,
     replayReturn: "retry",
     retryExpected: null,
   };
 }
 
-/** Advances the replay one ply; switches to retry/result at the target ply. */
+/**
+ * Advances the replay one ply up to and including `replayTo`; the target ply
+ * stays visible for a full tick before switching to retry/result on the next
+ * tick, so a walkthrough paints the line's final position.
+ */
 export function advanceReplay(
   view: DrillSessionView,
   drill: DrillState,
 ): DrillSessionView {
   if (view.phase !== "replay") return view;
-  const replayPly = view.replayPly + 1;
-  if (replayPly >= view.replayTo) {
-    return view.replayReturn === "retry"
-      ? {
-          ...view,
-          replayPly: view.replayTo,
-          phase: "retry",
-          retryExpected: expectedMove(drill),
-        }
-      : { ...view, replayPly: view.replayTo, phase: "result" };
+  if (view.replayPly < view.replayTo) {
+    return { ...view, replayPly: view.replayPly + 1 };
   }
-  return { ...view, replayPly };
+  return view.replayReturn === "retry"
+    ? {
+        ...view,
+        phase: "retry",
+        retryExpected: expectedMove(drill),
+      }
+    : { ...view, phase: "result" };
 }
 
 /** Full-line replay that returns to the failed result panel. */
@@ -103,4 +119,53 @@ export function startRetry(drill: DrillState): {
     lastOpponentMove: null,
   };
   return { drill: autoAdvance(reset), view: startDrill() };
+}
+
+/**
+ * Board FEN index (moves applied) for each phase: replay follows replayPly up
+ * to the target, retry sits before the missed move, and a walkthrough result
+ * holds the full line's final position.
+ */
+export function replayFenIndex(
+  view: DrillSessionView,
+  drill: DrillState,
+): number {
+  if (view.phase === "replay") {
+    return Math.max(0, Math.min(view.replayPly, view.replayTo));
+  }
+  if (view.phase === "retry") return view.missPly ?? drill.cursor;
+  if (view.phase === "result" && view.replayReturn === "result") {
+    return view.replayTo;
+  }
+  return drill.cursor;
+}
+
+export interface DrillResultSummary {
+  passed: boolean;
+  mistakes: number;
+  missPly: number | null;
+}
+
+/** Result summary for a completed line; a miss keeps its first miss ply. */
+export function drillResultSummary(
+  drill: DrillState,
+  missPly: number | null,
+): DrillResultSummary {
+  return {
+    passed: drill.complete && drill.mistakes === 0,
+    mistakes: drill.mistakes,
+    missPly: drill.mistakes > 0 ? missPly : null,
+  };
+}
+
+export function drillMissTitle(missPly: number | null): string {
+  return missPly !== null ? `Missed on move ${missPly + 1}` : "Completed with a miss";
+}
+
+/** Grading gate: only the first completed attempt of a drill is graded. */
+export function shouldGradeDrillResult(
+  graded: boolean,
+  result: DrillResultSummary | null,
+): boolean {
+  return Boolean(result) && !graded;
 }
