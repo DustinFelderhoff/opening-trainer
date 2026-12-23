@@ -55,6 +55,17 @@ function dueOnlyProgress(): ProgressData {
   return progress;
 }
 
+function allIntroducedNothingDue(): ProgressData {
+  const progress = emptyProgress();
+  for (const opening of repertoire.openings) {
+    progress.cards[opening.id] = {
+      ...newCard(opening.id, TODAY),
+      due: "2099-01-01",
+    };
+  }
+  return progress;
+}
+
 function renderScreen(overrides: Partial<Props> = {}) {
   return renderToStaticMarkup(
     <TodayScreen
@@ -106,6 +117,26 @@ describe("TodayScreen review primary", () => {
     expect(reviewButtons).toHaveLength(2);
     for (const button of reviewButtons) button.onClick?.();
     expect(onStartReview).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps Start focus flow in the hero and sticky when all lines are introduced and nothing is due", () => {
+    buttons.length = 0;
+    const onOpenFocusFlow = vi.fn();
+    const out = renderScreen({
+      progress: allIntroducedNothingDue(),
+      onOpenFocusFlow,
+    });
+    expect(out.match(/>Start focus flow<\/button>/g)?.length).toBe(2);
+    const stickyStart = out.indexOf('aria-label="Today next step"');
+    expect(stickyStart).toBeGreaterThan(-1);
+    expect(out.slice(stickyStart)).toContain("Start focus flow");
+    expect(out).not.toContain("Review due lines");
+    const focusButtons = buttons.filter(
+      (button) => button.label === "Start focus flow",
+    );
+    expect(focusButtons).toHaveLength(2);
+    for (const button of focusButtons) button.onClick?.();
+    expect(onOpenFocusFlow).toHaveBeenCalledTimes(2);
   });
 
   it("does not render the generic Next line placeholder twice in the status line", () => {

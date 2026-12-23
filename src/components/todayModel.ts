@@ -436,6 +436,9 @@ export function pickPrimaryAction(input: {
   if (input.hasDue) {
     return { kind: "review", label: "Review due lines" };
   }
+  if (input.hasFocusFlow) {
+    return { kind: "focus", label: focusFlowLabel(false) };
+  }
   return { kind: "none", label: "" };
 }
 

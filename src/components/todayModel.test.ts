@@ -141,7 +141,7 @@ describe("pickPrimaryAction", () => {
     ).toEqual({ kind: "review", label: "Review due lines" });
   });
 
-  it("returns no action when there is nothing to start", () => {
+  it("returns no action only when there is no focus flow and nothing to start", () => {
     expect(
       pickPrimaryAction({
         hasFocusFlow: false,
@@ -344,7 +344,7 @@ describe("session and set summaries", () => {
     ).toBe("Back to path");
   });
 
-  it("keeps focus flow primary only while it has work to continue", () => {
+  it("keeps focus flow as the final fallback when there is no other work", () => {
     expect(
       pickPrimaryAction({
         hasFocusFlow: true,
@@ -352,7 +352,7 @@ describe("session and set summaries", () => {
         hasUnintroduced: false,
         hasDue: false,
       }),
-    ).toEqual({ kind: "none", label: "" });
+    ).toEqual({ kind: "focus", label: "Start focus flow" });
     expect(
       pickPrimaryAction({
         hasFocusFlow: true,

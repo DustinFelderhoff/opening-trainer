@@ -21,6 +21,9 @@ vi.mock("react", async (importOriginal) => {
     ...actual,
     useState: (initial: unknown) => {
       void initial;
+      if (stateQueue.index >= stateQueue.values.length) {
+        throw new Error("useState queue exhausted: update the DrillScreen state slots");
+      }
       return [stateQueue.values[stateQueue.index++], () => undefined];
     },
   } as unknown as typeof actual;
@@ -77,6 +80,9 @@ function renderDrill(options: {
 }) {
   const line = options.line ?? whiteLine;
   const drill = options.drill ?? createDrill(line, line.color);
+  // Slot order mirrors DrillScreen.tsx useState calls:
+  // 1 drill (:95), 2 flow (:97), 3 message (:99), 4 retryFeedback (:100),
+  // 5 result (:104), 6 gradeOutcome (:106).
   stateQueue.values = [
     drill,
     options.flow ?? startDrill(),
@@ -87,7 +93,7 @@ function renderDrill(options: {
   ];
   stateQueue.index = 0;
   boardProps.current = null;
-  return renderToStaticMarkup(
+  const markup = renderToStaticMarkup(
     <DrillScreen
       line={line}
       session={options.session ?? null}
@@ -97,6 +103,8 @@ function renderDrill(options: {
       onDone={noop}
     />,
   );
+  expect(stateQueue.index).toBe(stateQueue.values.length);
+  return markup;
 }
 
 const visibleText = (markup: string) => markup.replace(/<[^>]*>/g, " ");
@@ -113,6 +121,12 @@ describe("DrillScreen minimal layout", () => {
     expect(out.match(/data-status-line="muted"/g)).toHaveLength(1);
     expect(out).toContain("Your move.");
     expect(out).not.toContain("board-instruction");
+    const header = out.slice(
+      out.indexOf("<header"),
+      out.indexOf("</header>") + "</header>".length,
+    );
+    expect(header).not.toContain("pill");
+    expect(header).not.toMatch(/<span[^>]*rounded-full/);
 
     const text = visibleText(out);
     expect(text).not.toMatch(
