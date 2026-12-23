@@ -7,6 +7,7 @@ import {
   PUZZLE_FOCUS_FILTERS,
   puzzleFocusLabel,
   puzzleRowLabels,
+  puzzlesNextLabel,
   todaySetTarget,
 } from "./puzzleContent";
 
@@ -48,6 +49,21 @@ describe("puzzle filters and row labels", () => {
       visible: "Solve puzzle 899, Middlegame tactics",
       accessible: "Solve puzzle 899, Middlegame tactics",
     });
+  });
+});
+
+describe("puzzlesNextLabel", () => {
+  it("labels multi-puzzle sets, POTD practice and single non-POTD puzzles", () => {
+    expect(puzzlesNextLabel({ count: 5, isPotd: false, hasNext: true })).toBe(
+      "Next puzzle",
+    );
+    expect(puzzlesNextLabel({ count: 5, isPotd: false, hasNext: false })).toBe(
+      "Another set",
+    );
+    expect(puzzlesNextLabel({ count: 1, isPotd: true, hasNext: false })).toBe(
+      "Practice more in this band",
+    );
+    expect(puzzlesNextLabel({ count: 1, isPotd: false, hasNext: false })).toBeNull();
   });
 });
 

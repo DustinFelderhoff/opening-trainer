@@ -12,6 +12,7 @@ import {
   Eyebrow,
   ProgressBar,
   ScreenHeader,
+  StickyNext,
 } from "../components/ui";
 import { FOCUS_PUZZLES_PER_SET } from "../data/focusPaths";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
@@ -30,6 +31,7 @@ import {
   focusSubtitle,
   isNodeComplete,
   nextFocusNode,
+  nextFocusNodeAfter,
   pickCurrentFocus,
   saveFocusSetProgress,
   selectFocus,
@@ -127,6 +129,7 @@ export function FocusFlowScreen({
   const [pickerFrom, setPickerFrom] = useState<"today" | "path">("today");
   const [activeNodeId, setActiveNodeId] = useState<string | null>(null);
   const [puzzleStep, setPuzzleStep] = useState<PuzzleStepState | null>(null);
+  const [puzzleReload, setPuzzleReload] = useState(0);
   const pathScrollRef = useRef(0);
   const pathRestoreRef = useRef<number | null>(null);
   const pathJustOpenedRef = useRef(true);
@@ -242,6 +245,23 @@ export function FocusFlowScreen({
       const current = flowStateRef.current;
       if (!current) return;
       applyFlowState(completeFocusNode(current, focusId, nodeId));
+    },
+    [applyFlowState],
+  );
+
+  const clearSetProgress = useCallback(
+    (focusId: FocusId, nodeId: string) => {
+      const current = flowStateRef.current;
+      const entry = current?.focuses[focusId];
+      if (!current || !entry?.setProgress || entry.setProgress.nodeId !== nodeId) {
+        return;
+      }
+      const nextEntry = { ...entry };
+      delete nextEntry.setProgress;
+      applyFlowState({
+        ...current,
+        focuses: { ...current.focuses, [focusId]: nextEntry },
+      });
     },
     [applyFlowState],
   );
@@ -399,6 +419,7 @@ export function FocusFlowScreen({
     activeUnitCount,
     activeFocusId,
     applyFlowState,
+    puzzleReload,
   ]);
 
   if (!flowState) {
@@ -535,8 +556,9 @@ export function FocusFlowScreen({
           />
         );
       }
-      const nextAfter = nextFocusNode(currentFocus, flowState);
-      const hasNextStep = Boolean(nextAfter && nextAfter.id !== activeNode.id);
+      const nextAfter = nextFocusNodeAfter(flowState, currentFocus, activeNode.id);
+      const nextStep =
+        nextAfter && nextAfter.id !== activeNode.id ? nextAfter : null;
       return (
         <DrillScreen
           key={`${activeNode.id}-${line.id}`}
@@ -544,7 +566,7 @@ export function FocusFlowScreen({
           session={null}
           backLabel="Back to path"
           exitLabel="Back to path"
-          doneLabel={hasNextStep ? "Continue to next step" : "Back to path"}
+          doneLabel={nextStep ? "Continue to next step" : "Back to path"}
           onExit={backToPath}
           onGrade={(passed) => {
             const outcome = onGradeLine(line.id, passed);
@@ -552,7 +574,15 @@ export function FocusFlowScreen({
             return outcome;
           }}
           onContinue={backToPath}
-          onDone={backToPath}
+          onDone={() => {
+            if (nextStep) {
+              markComplete(currentFocus.id, activeNode.id);
+              setPuzzleStep(null);
+              setActiveNodeId(nextStep.id);
+            } else {
+              backToPath();
+            }
+          }}
         />
       );
     }
@@ -579,27 +609,22 @@ export function FocusFlowScreen({
           />
         );
       }
-      if (puzzleStep.status === "empty") {
-        return (
-          <StepMessage
-            title="No puzzles available"
-            body="There are no puzzles for this step in your planned band right now."
-            onBack={backToPath}
-          />
-        );
-      }
+      const noPuzzles = (
+        <StepMessage
+          title="No puzzles available"
+          body="There are no puzzles for this step in your planned band right now."
+          onBack={backToPath}
+        />
+      );
+      if (puzzleStep.status === "empty") return noPuzzles;
       const { puzzles, index } = puzzleStep;
       const currentPuzzle = puzzles[index];
-      if (!currentPuzzle) {
-        return (
-          <StepMessage
-            title="No puzzles available"
-            body="There are no puzzles for this step in your planned band right now."
-            onBack={backToPath}
-          />
-        );
-      }
+      if (!currentPuzzle) return noPuzzles;
       const hasNext = index + 1 < puzzles.length;
+      const isTactics = currentFocus.id === "tactics";
+      const nextAfter = nextFocusNodeAfter(flowState, currentFocus, activeNode.id);
+      const nextUnit =
+        nextAfter && nextAfter.id !== activeNode.id ? nextAfter : null;
       return (
         <PuzzlePlayer
           key={currentPuzzle.id}
@@ -608,7 +633,15 @@ export function FocusFlowScreen({
           onExit={backToPath}
           exitLabel="Back to path"
           sessionInfo={{ index, total: puzzles.length }}
-          nextLabel={hasNext ? "Next" : "Finish"}
+          nextLabel={
+            hasNext
+              ? "Next"
+              : nextUnit
+                ? "Next unit"
+                : isTactics
+                  ? "Another set"
+                  : "Finish"
+          }
           onNext={() => {
             if (hasNext) {
               const nextIndex = index + 1;
@@ -623,6 +656,15 @@ export function FocusFlowScreen({
                   }),
                 );
               }
+            } else if (nextUnit) {
+              markComplete(currentFocus.id, activeNode.id);
+              setPuzzleStep(null);
+              setActiveNodeId(nextUnit.id);
+            } else if (isTactics) {
+              clearSetProgress(currentFocus.id, activeNode.id);
+              markComplete(currentFocus.id, activeNode.id);
+              setPuzzleStep({ status: "loading" });
+              setPuzzleReload((n) => n + 1);
             } else {
               markComplete(currentFocus.id, activeNode.id);
               backToPath();
@@ -669,7 +711,7 @@ export function FocusFlowScreen({
   const nodeIndexById = new Map(nodes.map((node, index) => [node.id, index] as const));
 
   return (
-    <div className="space-y-6 pb-28">
+    <div className="space-y-6 pb-20">
       <div>
         <ScreenHeader
           back={{ label: "Back", onClick: onExit }}
@@ -700,7 +742,9 @@ export function FocusFlowScreen({
           role="status"
           className="rounded-2xl border border-sage-deep bg-sage/70 px-4 py-3 text-sm font-semibold text-pine"
         >
-          Focus complete — every step in this path is done.
+          {currentFocus.id === "tactics"
+            ? "Tactics set complete — another 5 unattempted puzzles are ready."
+            : "Focus complete — every step in this path is done."}
         </div>
       )}
 
@@ -774,30 +818,32 @@ export function FocusFlowScreen({
         ))}
       </div>
 
-      <div
-        className="sticky z-30 -mx-4 px-4 pt-2"
-        style={{ bottom: "calc(4.75rem + env(safe-area-inset-bottom, 0px))" }}
-      >
-        <div className="mx-auto max-w-xl rounded-2xl border border-paper-deep bg-card/95 p-2 shadow-[0_-6px_24px_rgba(0,0,0,0.3)] backdrop-blur">
-          {continueNode ? (
-            <Button
-              variant="primary"
-              block
-              icon={<PlayIcon className="h-5 w-5 shrink-0" />}
-              onClick={() => {
-                setPuzzleStep(null);
-                setActiveNodeId(continueNode.id);
-              }}
-            >
-              {nextNode ? `Continue · ${nextNode.title}` : "Replay from start"}
-            </Button>
-          ) : (
-            <p className="px-3 py-2 text-center text-sm text-ink-soft">
-              This focus has no steps yet.
-            </p>
-          )}
-        </div>
-      </div>
+      <StickyNext label="Focus path next step">
+        {continueNode ? (
+          <Button
+            variant="primary"
+            block
+            icon={<PlayIcon className="h-5 w-5 shrink-0" />}
+            onClick={() => {
+              if (currentFocus.id === "tactics" && nextNode === null) {
+                clearSetProgress(currentFocus.id, continueNode.id);
+              }
+              setPuzzleStep(null);
+              setActiveNodeId(continueNode.id);
+            }}
+          >
+            {nextNode
+              ? `Continue · ${nextNode.title}`
+              : currentFocus.id === "tactics"
+                ? "Another set"
+                : "Replay from start"}
+          </Button>
+        ) : (
+          <p className="px-3 py-2 text-center text-sm text-ink-soft">
+            This focus has no steps yet.
+          </p>
+        )}
+      </StickyNext>
     </div>
   );
 }

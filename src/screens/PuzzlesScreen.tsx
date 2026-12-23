@@ -19,6 +19,7 @@ import {
   PUZZLE_FOCUS_CHIPS,
   puzzleFocusLabel,
   puzzleRowLabels,
+  puzzlesNextLabel,
   selectPuzzleOfDayRecord,
   todaySetTarget,
   type PuzzleFocusFilter,
@@ -41,6 +42,7 @@ import {
   Eyebrow,
   IconButton,
   ScreenHeader,
+  StickyNext,
 } from "../components/ui";
 import { CloseIcon } from "../components/Icons";
 import {
@@ -90,8 +92,20 @@ interface SequenceState {
   solvedFirstTry: number;
   attempted: number;
   origin: "today" | "puzzles";
+  band: BandId;
+  focus: PuzzleFocusFilter;
   isPotd?: boolean;
   potdDate?: string;
+}
+
+function pickFocusForSet(
+  focus: PuzzleFocusFilter,
+): "all" | "london" | "caro-kann" | "middlegame-tactics" {
+  return focus === "london" ||
+    focus === "caro-kann" ||
+    focus === "middlegame-tactics"
+    ? focus
+    : "all";
 }
 
 const PUZZLE_MODES: ReadonlyArray<{ id: PuzzleMode; label: string }> = [
@@ -217,9 +231,28 @@ export function PuzzlesScreen({
       solvedFirstTry: 0,
       attempted: 0,
       origin: "puzzles",
+      band,
+      focus,
       isPotd,
       potdDate: isPotd ? todayISO() : undefined,
     });
+  };
+
+  const pickSetFor = async (
+    pack: DecodedPuzzlePack,
+    targetBand: BandId,
+    targetFocus: PuzzleFocusFilter,
+  ) => {
+    const loaded = await loadPuzzlesForFilter(pack, targetBand, targetFocus);
+    const potd = selectPuzzleOfDayRecord(pack, today);
+    return pickPuzzleSet(
+      loaded,
+      rewards,
+      targetBand,
+      pickFocusForSet(targetFocus),
+      5,
+      [potd.id],
+    );
   };
 
   const startSet = async (
@@ -232,22 +265,7 @@ export function PuzzlesScreen({
     setSetError(null);
     setSummary(null);
     try {
-      const loaded = await loadPuzzlesForFilter(corePack, targetBand, targetFocus);
-      const potd = selectPuzzleOfDayRecord(corePack, today);
-      const pickFocus =
-        targetFocus === "london" ||
-        targetFocus === "caro-kann" ||
-        targetFocus === "middlegame-tactics"
-          ? targetFocus
-          : "all";
-      const picked = pickPuzzleSet(
-        loaded,
-        rewards,
-        targetBand,
-        pickFocus,
-        5,
-        [potd.id],
-      );
+      const picked = await pickSetFor(corePack, targetBand, targetFocus);
       if (picked.length === 0) {
         setSetError("No puzzles are available in this band and focus yet.");
         return;
@@ -266,6 +284,8 @@ export function PuzzlesScreen({
         solvedFirstTry: 0,
         attempted: 0,
         origin,
+        band: targetBand,
+        focus: targetFocus,
       });
     } catch (error) {
       setSetError(
@@ -311,15 +331,57 @@ export function PuzzlesScreen({
     if (!sequence) return;
     if (sequence.index + 1 < sequence.puzzles.length) {
       setSequence({ ...sequence, index: sequence.index + 1 });
-      return;
     }
-    finishSet(sequence, false);
   };
 
-  const endSequence = () => {
+  const handleAnotherSet = async () => {
+    if (!corePack || !sequence || startingSet) return;
+    const previous = sequence;
+    const targetBand = previous.band ?? band;
+    const targetFocus = previous.focus ?? focus;
+    setStartingSet(true);
+    setSetError(null);
+    try {
+      const picked = await pickSetFor(corePack, targetBand, targetFocus);
+      if (picked.length === 0) {
+        finishSet(previous, false);
+        setSetError("No more puzzles in this band and focus yet.");
+        return;
+      }
+      onSetFinished({
+        total: previous.puzzles.length,
+        solvedFirstTry: previous.solvedFirstTry,
+        attempted: Math.min(previous.puzzles.length, previous.attempted),
+        endedEarly: false,
+      });
+      setSequence({
+        puzzles: picked,
+        index: 0,
+        solvedFirstTry: 0,
+        attempted: 0,
+        origin: previous.origin,
+        band: targetBand,
+        focus: targetFocus,
+      });
+    } catch (error) {
+      setSetError(
+        error instanceof Error && error.message
+          ? error.message
+          : "Couldn't load the puzzle set. Try again.",
+      );
+    } finally {
+      setStartingSet(false);
+    }
+  };
+
+  const handlePracticeMore = () => {
     if (!sequence) return;
-    if (sequence.puzzles.length > 1) finishSet(sequence, true);
-    else setSequence(null);
+    const potdPuzzle = sequence.puzzles[0];
+    const potdBand =
+      potdPuzzle?.band && (BAND_IDS as readonly string[]).includes(potdPuzzle.band)
+        ? (potdPuzzle.band as BandId)
+        : (sequence.band ?? band);
+    void startSet(potdBand, "all", "puzzles");
   };
 
   const handleSolved = (firstTry: boolean) => {
@@ -425,7 +487,11 @@ export function PuzzlesScreen({
 
   if (sequence) {
     const current = sequence.puzzles[sequence.index];
-    const hasNext = sequence.index + 1 < sequence.puzzles.length;
+    const count = sequence.puzzles.length;
+    const hasNext = sequence.index + 1 < count;
+    const isMulti = count > 1;
+    const isPotd = Boolean(sequence.isPotd);
+    const nextLabel = puzzlesNextLabel({ count, isPotd, hasNext });
     return (
       <PuzzlePlayer
         key={current.id}
@@ -433,22 +499,37 @@ export function PuzzlesScreen({
         isPotd={sequence.isPotd}
         potdDate={sequence.potdDate}
         onRecordAttempt={recordSequenceAttempt}
-        onExit={endSequence}
-        exitLabel={sequence.puzzles.length > 1 ? "End set" : "Back to puzzles"}
+        onExit={() => {
+          if (isMulti) finishSet(sequence, hasNext);
+          else setSequence(null);
+        }}
+        exitLabel={isMulti ? (hasNext ? "End set" : "Finish set") : "Back to puzzles"}
         onSolved={handleSolved}
-        onNext={sequence.puzzles.length > 1 ? handleNext : undefined}
-        nextLabel={hasNext ? "Next puzzle" : "Finish set"}
-        sessionInfo={
-          sequence.puzzles.length > 1
-            ? { index: sequence.index, total: sequence.puzzles.length }
-            : null
+        onNext={
+          isMulti
+            ? hasNext
+              ? handleNext
+              : () => void handleAnotherSet()
+            : isPotd
+              ? handlePracticeMore
+              : undefined
         }
+        nextLabel={nextLabel ?? undefined}
+        sessionInfo={isMulti ? { index: sequence.index, total: count } : null}
       />
     );
   }
 
+  const attemptedPuzzleIds = new Set([
+    ...Object.keys(rewards.puzzleLog),
+    ...rewards.puzzleLedger,
+  ]);
+  const unattemptedCount = puzzles.filter(
+    (puzzle) => !attemptedPuzzleIds.has(puzzle.id),
+  ).length;
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-20">
       <ScreenHeader
         eyebrow="Practice"
         title="Puzzles"
@@ -567,12 +648,10 @@ export function PuzzlesScreen({
               · {targetStats.firstTrySolved}/{targetStats.attempted} first try
             </p>
             <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-              Up to 5 unattempted puzzles in{" "}
-              {todayTarget.differs ? "these filters" : "your planned band"}, excluding
-              the puzzle of the day.
+              5 puzzles per set — unattempted first. Tap again for another set.
             </p>
             <Button
-              variant="primary"
+              variant="secondary"
               block
               className="mt-3"
               disabled={!corePack || startingSet}
@@ -596,7 +675,7 @@ export function PuzzlesScreen({
                   </h2>
                   {!loading && !loadError && (
                     <span className="text-sm text-ink-soft">
-                      {puzzles.length} loaded
+                      {puzzles.length} loaded · {unattemptedCount} unattempted
                     </span>
                   )}
                 </div>
@@ -761,6 +840,19 @@ export function PuzzlesScreen({
               )}
             </section>
           )}
+
+          <StickyNext label="Puzzles next step">
+            <Button
+              variant="primary"
+              block
+              disabled={!corePack || startingSet}
+              onClick={() =>
+                void startSet(todayTarget.band, todayTarget.focus, "puzzles")
+              }
+            >
+              {startingSet ? "Loading puzzle set…" : todayTarget.buttonLabel}
+            </Button>
+          </StickyNext>
         </>
       )}
 

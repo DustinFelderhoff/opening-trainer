@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Eyebrow, ScreenHeader } from "../components/ui";
+import { Button, Eyebrow, ScreenHeader, StickyNext } from "../components/ui";
 import type { PuzzleRecord } from "../lib/codec";
 import type { CoachPack } from "../lib/coachPack";
 import { mapCoachPackCrushPuzzles, type MappedCoachPuzzle } from "../lib/coachPack";
-import { buildCrushSections, type CrushSection } from "../lib/crush";
+import { buildCrushSections, crushNextLabel, type CrushSection } from "../lib/crush";
 import { normalizeChesscomUsername } from "../lib/profile";
 import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "../lib/puzzle";
 import { todayISO } from "../lib/srs";
@@ -33,14 +33,16 @@ export interface CrushScreenProps {
   onSolverActiveChange?: (active: boolean) => void;
 }
 
-const PRACTISE_SET_LIMIT = 10;
 const FIRST_PAGE_ROWS = 10;
 const PAGE_STEP_ROWS = 20;
 
 interface Sequence {
+  sectionIndex: number;
   entries: MappedCoachPuzzle[];
   index: number;
   solved: number;
+  runTotal: number;
+  runSolved: number;
 }
 
 function countText(n: number, one: string, many: string): string {
@@ -73,6 +75,18 @@ export function CrushScreen({
     () => buildCrushSections(mapped.map((entry) => entry.puzzle)),
     [mapped],
   );
+  const runSections = useMemo(
+    () =>
+      sections
+        .map((section) => ({
+          section,
+          entries: section.puzzles
+            .map((puzzle) => byId.get(puzzle.id))
+            .filter((entry): entry is MappedCoachPuzzle => Boolean(entry)),
+        }))
+        .filter((item) => item.entries.length > 0),
+    [sections, byId],
+  );
   const today = todayISO();
 
   useEffect(() => {
@@ -91,18 +105,39 @@ export function CrushScreen({
   };
 
   const start = (section: CrushSection) => {
-    const entries = section.puzzles
-      .slice(0, PRACTISE_SET_LIMIT)
-      .map((puzzle) => byId.get(puzzle.id))
-      .filter((entry): entry is MappedCoachPuzzle => Boolean(entry));
-    if (entries.length === 0) return;
+    const sectionIndex = runSections.findIndex(
+      (item) => item.section.phase === section.phase,
+    );
+    if (sectionIndex < 0) return;
     setSummary(null);
-    setSequence({ entries, index: 0, solved: 0 });
+    setSequence({
+      sectionIndex,
+      entries: runSections[sectionIndex].entries,
+      index: 0,
+      solved: 0,
+      runTotal: 0,
+      runSolved: 0,
+    });
   };
 
   const startOne = (entry: MappedCoachPuzzle) => {
+    const sectionIndex = runSections.findIndex((item) =>
+      item.entries.some((candidate) => candidate.puzzle.id === entry.puzzle.id),
+    );
+    if (sectionIndex < 0) return;
+    const entries = runSections[sectionIndex].entries;
+    const position = entries.findIndex(
+      (candidate) => candidate.puzzle.id === entry.puzzle.id,
+    );
     setSummary(null);
-    setSequence({ entries: [entry], index: 0, solved: 0 });
+    setSequence({
+      sectionIndex,
+      entries,
+      index: Math.max(0, position),
+      solved: 0,
+      runTotal: 0,
+      runSolved: 0,
+    });
   };
 
   const next = () => {
@@ -110,10 +145,31 @@ export function CrushScreen({
     if (!cur) return;
     if (cur.index + 1 < cur.entries.length) {
       setSequence({ ...cur, index: cur.index + 1 });
-    } else {
-      setSummary({ total: cur.entries.length, solved: cur.solved });
-      setSequence(null);
+      return;
     }
+    const runSolved = cur.runSolved + cur.solved;
+    const runTotal = cur.runTotal + cur.entries.length;
+    const nextSection = runSections[cur.sectionIndex + 1];
+    if (nextSection) {
+      setSequence({
+        sectionIndex: cur.sectionIndex + 1,
+        entries: nextSection.entries,
+        index: 0,
+        solved: 0,
+        runTotal,
+        runSolved,
+      });
+      return;
+    }
+    setSummary({ total: runTotal, solved: runSolved });
+    setSequence({
+      sectionIndex: cur.sectionIndex,
+      entries: cur.entries,
+      index: 0,
+      solved: 0,
+      runTotal: 0,
+      runSolved: 0,
+    });
   };
 
   const onSolved = (firstTry: boolean) => {
@@ -124,8 +180,13 @@ export function CrushScreen({
 
   if (sequence) {
     const current = sequence.entries[sequence.index];
-    const multi = sequence.entries.length > 1;
-    const hasNext = sequence.index + 1 < sequence.entries.length;
+    const hasNextInSection = sequence.index + 1 < sequence.entries.length;
+    const hasNextSection = Boolean(runSections[sequence.sectionIndex + 1]);
+    const multi =
+      sequence.entries.length > 1 ||
+      hasNextSection ||
+      sequence.index > 0 ||
+      sequence.runTotal > 0;
     return (
       <PuzzlePlayer
         key={current.record.id}
@@ -134,11 +195,15 @@ export function CrushScreen({
         fromToday={false}
         onRecordAttempt={onPuzzleAttempt}
         onExit={() => setSequence(null)}
-        exitLabel={multi ? "End set" : "Back to Crush"}
+        exitLabel={multi ? "End run" : "Back to Crush"}
         onSolved={onSolved}
-        onNext={multi ? next : undefined}
-        nextLabel={hasNext ? "Next puzzle" : "Finish set"}
-        sessionInfo={multi ? { index: sequence.index, total: sequence.entries.length } : null}
+        onNext={next}
+        nextLabel={crushNextLabel({ hasNextInSection, hasNextSection })}
+        sessionInfo={
+          sequence.entries.length > 1
+            ? { index: sequence.index, total: sequence.entries.length }
+            : null
+        }
       />
     );
   }
@@ -149,7 +214,7 @@ export function CrushScreen({
   const hasUsername = Boolean(effectiveUsername);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-20">
       <ScreenHeader
         eyebrow="Practice"
         title="Crush"
@@ -239,7 +304,7 @@ export function CrushScreen({
                     ))}
                   </ul>
                 </div>
-                <Button variant="primary" block onClick={() => start(section)}>
+                <Button variant="secondary" block onClick={() => start(section)}>
                   Practise
                 </Button>
                 <ul className="space-y-2">
@@ -288,6 +353,14 @@ export function CrushScreen({
           </section>
         );
       })}
+
+      {runSections.length > 0 && (
+        <StickyNext label="Crush next step">
+          <Button variant="primary" block onClick={() => start(runSections[0].section)}>
+            Practise next section
+          </Button>
+        </StickyNext>
+      )}
     </div>
   );
 }

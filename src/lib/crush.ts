@@ -95,6 +95,20 @@ export interface CrushSection {
   puzzles: CoachPuzzle[];
 }
 
+export interface CrushNextLabelInput {
+  hasNextInSection: boolean;
+  hasNextSection: boolean;
+}
+
+/** Player next-button label when chaining a full section and then the next section. */
+export function crushNextLabel({
+  hasNextInSection,
+  hasNextSection,
+}: CrushNextLabelInput): string {
+  if (hasNextInSection) return "Next puzzle";
+  return hasNextSection ? "Next section" : "Another run";
+}
+
 /** Splits crush puzzles into opening / middlegame / endgame sections. */
 export function buildCrushSections(puzzles: ReadonlyArray<CoachPuzzle>): CrushSection[] {
   return CRUSH_PHASES.map((phase) => {

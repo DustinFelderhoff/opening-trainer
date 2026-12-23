@@ -4,6 +4,7 @@ import type { CoachPack, CoachPuzzle } from "./coachPack";
 import { decodeCoachPackBytes, validateCoachPack } from "./coachPackValidation";
 import {
   buildCrushSections,
+  crushNextLabel,
   crushPhaseOfPuzzle,
   crushPatternOfPuzzle,
   groupCrushPatterns,
@@ -124,6 +125,23 @@ describe("crush phase classification", () => {
     });
     (invalid as { phase?: unknown }).phase = "late";
     expect(crushPhaseOfPuzzle(invalid)).toBe("middlegame");
+  });
+});
+
+describe("crushNextLabel", () => {
+  it("walks the section, then chains the next section, then offers another run", () => {
+    expect(
+      crushNextLabel({ hasNextInSection: true, hasNextSection: true }),
+    ).toBe("Next puzzle");
+    expect(
+      crushNextLabel({ hasNextInSection: true, hasNextSection: false }),
+    ).toBe("Next puzzle");
+    expect(
+      crushNextLabel({ hasNextInSection: false, hasNextSection: true }),
+    ).toBe("Next section");
+    expect(
+      crushNextLabel({ hasNextInSection: false, hasNextSection: false }),
+    ).toBe("Another run");
   });
 });
 

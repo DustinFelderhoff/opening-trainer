@@ -251,6 +251,26 @@ export function plannedSetCapacity(
   return Math.min(5, Math.max(0, pool));
 }
 
+export interface PuzzlesNextLabelInput {
+  count: number;
+  isPotd: boolean;
+  hasNext: boolean;
+}
+
+/**
+ * Primary next-button label in the puzzle player: multi-puzzle sets walk with
+ * "Next puzzle" then offer "Another set" in place; a single POTD offers
+ * "Practice more in this band"; single non-POTD puzzles have no next action.
+ */
+export function puzzlesNextLabel({
+  count,
+  isPotd,
+  hasNext,
+}: PuzzlesNextLabelInput): string | null {
+  if (count > 1) return hasNext ? "Next puzzle" : "Another set";
+  return isPotd ? "Practice more in this band" : null;
+}
+
 export interface TodaySetTarget {
   differs: boolean;
   band: BandId;

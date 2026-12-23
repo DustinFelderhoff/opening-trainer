@@ -50,8 +50,7 @@
   color-scheme: dark;
 }
 
-.text-pine,
-.hover\:text-pine:hover {
+.text-pine {
   color: var(--color-pine-text);
 }
 
@@ -65,18 +64,6 @@
 
 .text-brick {
   color: var(--color-brick-text);
-}
-
-.text-sage {
-  color: var(--color-sage-text);
-}
-
-.text-sage-deep {
-  color: var(--color-sage-deep-text);
-}
-
-.text-paper {
-  color: var(--color-ink);
 }
 
 @layer base {
