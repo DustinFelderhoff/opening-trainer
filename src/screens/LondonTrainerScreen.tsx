@@ -36,7 +36,7 @@ import {
   teachingSequence,
 } from "../lib/londonTree";
 import { formatMoveLabel } from "../lib/moveText";
-import type { ProgressData } from "../lib/types";
+import type { ProgressData, ReviewMode } from "../lib/types";
 
 export type TrainerMode = "walkthrough" | "recall" | "miss" | "leaf";
 
@@ -51,6 +51,7 @@ export interface TrainerState {
   visited: string[];
   finalFen: string | null;
   failed: boolean;
+  graded: boolean;
 }
 
 export interface LondonTrainerScreenProps {
@@ -58,8 +59,14 @@ export interface LondonTrainerScreenProps {
   familyId?: string;
   patternId?: string;
   progress?: ProgressData;
-  onIntroduce?: (nodeId: string) => void;
-  onGrade?: (nodeId: string, passed: boolean) => void;
+  scheduled?: boolean;
+  onIntroduce?: (lineId: string) => void;
+  onGrade?: (
+    lineId: string,
+    passed: boolean,
+    mode: ReviewMode,
+    advance?: boolean,
+  ) => void;
   onContentLoaded?: () => void;
   onExit: () => void;
 }
@@ -102,6 +109,7 @@ export function initialTrainerState(
     visited: [start],
     finalFen: null,
     failed: false,
+    graded: false,
   };
 }
 
@@ -124,6 +132,7 @@ export function openTrainerNode(
     visited: seen ? state.visited : [...state.visited, nodeId],
     finalFen: null,
     failed: false,
+    graded: false,
   };
 }
 
@@ -144,6 +153,7 @@ export function applyTrainerCorrect(
     browsePly: null,
     missPlayed: null,
     finalFen: fenAfterMove(node.fen, node.correct),
+    graded: true,
   };
 }
 
@@ -155,6 +165,7 @@ export function applyTrainerMiss(state: TrainerState, played: string): TrainerSt
     browsePly: null,
     missPlayed: played,
     failed: true,
+    graded: true,
   };
 }
 
@@ -374,12 +385,17 @@ export function LondonTrainerView({
     if (state.mode !== "recall" || state.browsePly !== null) return "ignored";
     const result = judgeMove(node, from, to);
     if (result.outcome === "correct") {
-      onGrade?.(state.nodeId, !state.failed);
-      setState((current) => applyTrainerCorrect(tree, current, progress));
+      if (!state.graded) onGrade?.(state.nodeId, !state.failed);
+      setState((current) =>
+        applyTrainerCorrect(tree, { ...current, graded: true }, progress),
+      );
       return "correct";
     }
     if (result.outcome === "wrong") {
-      setState((current) => applyTrainerMiss(current, result.san ?? "not the best"));
+      if (!state.graded) onGrade?.(state.nodeId, false);
+      setState((current) =>
+        applyTrainerMiss(current, result.san ?? "not the best"),
+      );
       return "wrong";
     }
     return "ignored";
@@ -536,6 +552,7 @@ type LoadState =
 export function LondonTrainerScreen({
   nodeId,
   progress,
+  scheduled = true,
   onIntroduce,
   onGrade,
   onContentLoaded,
@@ -573,8 +590,15 @@ export function LondonTrainerScreen({
         content={load.content}
         nodeId={nodeId}
         progress={progress}
-        onIntroduce={onIntroduce}
-        onGrade={onGrade}
+        onIntroduce={(id) => onIntroduce?.(`london:${id}`)}
+        onGrade={(id, passed) =>
+          onGrade?.(
+            `london:${id}`,
+            passed,
+            scheduled ? "session" : "practice",
+            true,
+          )
+        }
         onExit={onExit}
       />
     );

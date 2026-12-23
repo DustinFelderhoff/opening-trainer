@@ -15,6 +15,8 @@ export interface Repertoire {
   source: string;
   generated: string;
   openings: OpeningLine[];
+  /** Session-only validated tree legacy ids; never persisted. */
+  l?: string[];
 }
 
 /** Spaced-repetition card for one repertoire line. */

@@ -137,7 +137,8 @@ interface TodayScreenProps {
   onStartPuzzleSet?: () => void;
   plan?: DailyPlan | null;
   mainLines?: MainLinesContent | null;
-  londonNext?: boolean;
+  /** Node id when today's new London action is offered; "" when due are all London. */
+  london?: string | null;
   gateRunning?: boolean;
   onCheckpointAttempt: (checkpointId: string, correct: boolean) => void;
   onStartReview: () => void;
@@ -199,7 +200,7 @@ export function TodayScreen({
   onStartPuzzleSet,
   plan = null,
   mainLines = null,
-  londonNext = false,
+  london = null,
   gateRunning = false,
   onCheckpointAttempt,
   onStartReview,
@@ -264,7 +265,8 @@ export function TodayScreen({
   const dueIds =
     plan?.lineReview.due ?? dueLineIds(repertoire, progress, today);
   const dueCount = dueIds.length;
-  const londonDue = dueIds.some((id) => id.startsWith("london:"));
+  const londonNext = Boolean(london);
+  const londonDue = london === "";
   const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
   const hasUnintroduced = unintroducedCount > 0 || londonNext;
   const introducedToday = introducedTodayCount(progress, today);
@@ -631,8 +633,9 @@ export function TodayScreen({
 
         {hasUnintroduced || dueCount > 0 ? (
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-            One line at a time: walkthrough, then drill. A miss replays the line
-            and you drill the same line again.
+            {londonNext || (londonDue && unintroducedCount === 0)
+              ? "One London position at a time: walkthrough, then drill. A miss replays the position and you try it again."
+              : "One line at a time: walkthrough, then drill. A miss replays the line and you drill the same line again."}
           </p>
         ) : (
           <p className="mt-1 rounded-xl bg-sage/70 px-3 py-2 text-sm leading-relaxed text-pine">
@@ -641,22 +644,21 @@ export function TodayScreen({
           </p>
         )}
 
-        {!hasUnintroduced ? (
+        {unintroducedCount === 0 && (
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
             Every repertoire line is already in your rotation.
           </p>
-        ) : (
-          onLearnMoreNewLines &&
-          remainingNew === 0 && (
-            <Button
-              variant="secondary"
-              block
-              className="mt-2"
-              onClick={onLearnMoreNewLines}
-            >
-              Learn 5 more
-            </Button>
-          )
+        )}
+
+        {hasUnintroduced && remainingNew === 0 && onLearnMoreNewLines && (
+          <Button
+            variant="secondary"
+            block
+            className="mt-2"
+            onClick={onLearnMoreNewLines}
+          >
+            Learn 5 more
+          </Button>
         )}
 
         {lastSummary && (

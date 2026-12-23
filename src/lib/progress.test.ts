@@ -556,6 +556,44 @@ describe("import summary pluralisation", () => {
 });
 
 describe("London queue integration", () => {
+  it("uses tree-derived legacy ids instead of the old group label", () => {
+    const rep: Repertoire = {
+      source: "test",
+      generated: "2026-12-19T00:00:00.000Z",
+      l: ["custom-london-id"],
+      openings: [
+        {
+          id: "a48-london-system",
+          name: "London System",
+          eco: "A48",
+          color: "white",
+          group: "London System",
+          moves: ["d4", "Nf6"],
+        },
+        {
+          id: "custom-london-id",
+          name: "Custom line",
+          eco: "B01",
+          color: "white",
+          group: "Caro-Kann Defense",
+          moves: ["e4", "c6"],
+        },
+      ],
+    };
+    const progress = emptyProgress();
+    progress.cards["a48-london-system"] = {
+      ...newCard("a48-london-system", TODAY),
+      due: TODAY,
+    };
+    progress.cards["custom-london-id"] = {
+      ...newCard("custom-london-id", TODAY),
+      due: TODAY,
+    };
+    expect(dueLineIds(rep, progress, TODAY)).toEqual(["a48-london-system"]);
+    expect(unintroducedLineIds(rep, progress)).toEqual([]);
+    expect(learningOrder(rep, null)).toEqual(["a48-london-system"]);
+  });
+
   it("hides legacy London lines while including london:* node cards", () => {
     const rep: Repertoire = {
       source: "test",

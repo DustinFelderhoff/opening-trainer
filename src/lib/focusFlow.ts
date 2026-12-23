@@ -7,6 +7,7 @@ import {
 import type { DecodedPuzzlePack } from "./codec";
 import type { CoachPack } from "./coachPack";
 import type { MainLinesContent } from "./lessonContent";
+import { knownLineIds } from "./progress";
 import type { BandId, OpeningLine, Repertoire } from "./types";
 
 export type FocusId = "london" | "caro-kann" | "tactics" | "games";
@@ -91,10 +92,8 @@ export function focusLineIds(
   mainLines?: MainLinesContent | null,
 ): string[] {
   const curated = focusId === "london" ? LONDON_LINE_IDS : CARO_KANN_LINE_IDS;
-  const openings = repertoire.openings.filter(
-    (line) => line.group !== "London System",
-  );
-  const known = new Set(openings.map((line) => line.id));
+  const known = knownLineIds(repertoire);
+  const openings = repertoire.openings.filter((line) => known.has(line.id));
   const seen = new Set<string>();
   const lineIds: string[] = [];
   for (const lineId of curated) {

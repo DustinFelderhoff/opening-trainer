@@ -1,3 +1,5 @@
+import { repertoire } from "../data";
+
 export interface LondonEngineLine {
   engine: string;
   depth: number;
@@ -497,6 +499,9 @@ async function doLoad(baseHref?: string): Promise<LondonContentResult> {
         // Cache Storage may be unavailable; data is still valid in memory.
       }
     }
+  }
+  if (content.tree.legacyLines) {
+    repertoire.l = content.tree.legacyLines.map((line) => line.lineId);
   }
   return { ok: true, content };
 }

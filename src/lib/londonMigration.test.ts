@@ -313,4 +313,26 @@ describe("planLondonMigration", () => {
     expect(second.changed).toBe(false);
     expect(second.progress).toBe(first.progress);
   });
+
+  it("ignores legacy cards that fail Card invariants", () => {
+    const legacyId = "a48-london-system";
+    const valid = card(legacyId, 22);
+    const invalid: Array<Partial<Card>> = [
+      { ease: 1.2 },
+      { intervalDays: -1 },
+      { intervalDays: 1.5 },
+      { reps: -1 },
+      { reps: 1.5 },
+      { lapses: -1 },
+      { lapses: 0.5 },
+      { due: "tomorrow" },
+    ];
+    for (const override of invalid) {
+      const progress = emptyProgress();
+      progress.cards[legacyId] = { ...valid, ...override } as Card;
+      const plan = planLondonMigration(progress, tree);
+      expect(plan.changed, JSON.stringify(override)).toBe(false);
+      expect(plan.progress.cards["london:nf6-g6"]).toBeUndefined();
+    }
+  });
 });

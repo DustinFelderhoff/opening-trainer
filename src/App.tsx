@@ -102,12 +102,16 @@ import {
 } from "./lib/storage";
 import type { ProgressData } from "./lib/types";
 import { DrillScreen, type GradeOutcome } from "./screens/DrillScreen";
-import { OpeningsScreen } from "./screens/OpeningsScreen";
 import {
   initialTodayUi,
   TodayScreen,
   type TodayUi,
 } from "./screens/TodayScreen";
+
+const loadOpeningsScreen = () =>
+  import("./screens/OpeningsScreen").then((module) => ({
+    default: module.OpeningsScreen,
+  }));
 
 const loadLearnScreen = () =>
   import("./screens/LearnScreen").then((module) => ({
@@ -282,6 +286,9 @@ export default function App() {
     date: string;
     extra: number;
   } | null>(null);
+  // Node id for today's new London position; "" when only London due positions are due.
+  const [londonToday, setLondonToday] = useState<string | null>(null);
+  const [londonEpoch, setLondonEpoch] = useState(0);
   const now = todayISO();
   const limitToday = effectiveNewLineLimit(
     newLinesPerDay,
@@ -485,35 +492,31 @@ export default function App() {
     };
   }, []);
 
-  const [londonNextNodeId, setLondonNextNodeId] = useState<string | null>(null);
-  const [londonEpoch, setLondonEpoch] = useState(0);
   const handleLondonContent = useCallback(
     () => setLondonEpoch((n) => n + 1),
     [],
   );
   useEffect(() => {
     if (!progress) return;
-    const hasLondon =
-      Object.keys(progress.cards).some((key) => key.includes("london")) ||
-      Object.keys(progress.introduced).some((key) => key.includes("london"));
-    if (!hasLondon) {
-      setLondonNextNodeId(null);
-      return;
-    }
     let active = true;
     void import("./lib/londonSync")
-      .then((module) => module.syncLondon(progress, todayISO()))
+      .then((module) =>
+        module.syncLondon(progress, todayISO(), {
+          getCurrent: () => progressRef.current ?? progress,
+        }),
+      )
       .then((result) => {
-        if (!active || progressRef.current !== progress) return;
+        if (!active) return;
         if (result.error) {
           setStorageError(SAVE_ERROR_MESSAGE);
           return;
         }
+        if (progressRef.current !== result.base) return;
         if (result.progress !== progress) {
           progressRef.current = result.progress;
           setProgress(result.progress);
         }
-        setLondonNextNodeId(result.info.nextNodeId);
+        setLondonToday(result.info.l);
       })
       .catch(() => undefined);
     return () => {
@@ -569,8 +572,7 @@ export default function App() {
     const today = todayISO();
     const current = progressRef.current;
     const pool = current
-      ? unintroducedLineIds(repertoire, current).length +
-        (londonNextNodeId ? 1 : 0)
+      ? unintroducedLineIds(repertoire, current).length + (londonToday ? 1 : 0)
       : 0;
     const next = nextNewLinesBoost(newLinesBoost, today, pool);
     if (next.extra <= readNewLinesBoost(newLinesBoost, today)) return;
@@ -604,11 +606,11 @@ export default function App() {
   const handleStartLearning = () => {
     setNotice(null);
     setPendingCardReturn(null);
-    if (londonNextNodeId) {
+    if (londonToday) {
       setSession(null);
       setView({
         kind: "london",
-        nodeId: londonNextNodeId,
+        nodeId: londonToday,
         scheduled: true,
         returnTo: "today",
       });
@@ -633,7 +635,8 @@ export default function App() {
       ? {
           kind: "london",
           nodeId: lineId.slice(7),
-          scheduled: true,
+          scheduled:
+            (progressRef.current?.cards[lineId]?.due as string) <= now,
           returnTo,
         }
       : { kind: "drill", lineId, returnTo };
@@ -736,29 +739,34 @@ export default function App() {
       unlockedBadgeIds: [],
     };
 
-  const handleGrade = (passed: boolean): GradeOutcome | null => {
-    if (view.kind !== "drill") {
-      return null;
-    }
-    const inSession = session !== null;
-    const outcome = gradeLine(
-      view.lineId,
-      passed,
-      inSession ? "session" : "practice",
-    );
-    if (inSession && outcome) {
-      setSession((previous) => {
-        if (!previous) return previous;
-        return {
-          ...previous,
-          passed: previous.passed + (passed ? 1 : 0),
-          failed: previous.failed + (passed ? 0 : 1),
-          xp: previous.xp + outcome.xpGained,
-        };
+  const applyGrade = (
+    lineId: string,
+    passed: boolean,
+    mode: ReviewMode,
+    advance = false,
+  ): GradeOutcome | null => {
+    const outcome = gradeLine(lineId, passed, mode);
+    const active = sessionRef.current;
+    if (outcome && active && (!advance || active.queue[active.index] === lineId)) {
+      setSession({
+        ...active,
+        passed: active.passed + +passed,
+        failed: active.failed + +!passed,
+        xp: active.xp + outcome.xpGained,
+        ...(advance ? { index: active.index + 1 } : {}),
       });
     }
     return outcome;
   };
+
+  const handleGrade = (passed: boolean): GradeOutcome | null =>
+    view.kind === "drill"
+      ? applyGrade(
+          view.lineId,
+          passed,
+          session ? "session" : "practice",
+        )
+      : null;
 
   const summarizeSession = (
     current: ReviewSession,
@@ -878,8 +886,19 @@ export default function App() {
 
   const handleDrillExit = () => {
     if (session) {
-      // Leaving a review session ends it; lines already graded stay saved.
-      setLastSummary(summarizeSession(session, true));
+      const nodeId = view.kind === "london" ? view.nodeId : undefined;
+      const next =
+        view.kind === "london" ? session.queue[session.index] : undefined;
+      if (next && next !== `london:${nodeId}`) {
+        setView(queueView(next, "today"));
+        return;
+      }
+      setLastSummary(
+        summarizeSession(
+          session,
+          view.kind === "london" ? Boolean(next) : true,
+        ),
+      );
       setSession(null);
       finishLearnOrDrill("today");
       return;
@@ -887,7 +906,10 @@ export default function App() {
     if (view.kind === "drill") {
       finishLearnOrDrill(view.returnTo);
     } else {
-      setView({ kind: "tabs", tab: "openings" });
+      setView({
+        kind: "tabs",
+        tab: view.kind === "london" ? view.returnTo : "openings",
+      });
     }
   };
 
@@ -1370,7 +1392,7 @@ export default function App() {
           }}
           plan={dailyPlan}
           mainLines={mainLines}
-          londonNext={Boolean(londonNextNodeId)}
+          london={londonToday}
           gateRunning={gateRunning}
           onCheckpointAttempt={handleCheckpointAttempt}
           onStartReview={handleReviewDue}
@@ -1393,30 +1415,41 @@ export default function App() {
       );
     } else if (view.tab === "openings") {
       content = (
-        <OpeningsScreen
-          progress={progress}
-          mainLines={mainLines}
-          expandedFamilies={openingsUi.expandedFamilies}
-          onToggleFamily={handleToggleFamily}
-          onLearn={handleLearn}
-          onDrill={handleDrillFromOpenings}
-          onOpenLondon={handleOpenLondon}
-          onLondonContent={handleLondonContent}
-          query={openingsUi.query}
-          onQueryChange={(query) =>
-            setOpeningsUi((current) =>
-              current.query === query ? current : { ...current, query },
-            )
+        <LazyScreen
+          load={loadOpeningsScreen}
+          fallback={
+            <p role="status" className="text-sm text-ink-soft">
+              Loading openings…
+            </p>
           }
-          selectedColor={openingsUi.selectedColor}
-          onSelectedColorChange={(color) =>
-            setOpeningsUi((current) =>
-              current.selectedColor === color
-                ? current
-                : { ...current, selectedColor: color },
-            )
-          }
-          pendingScrollRef={pendingScrollRef}
+          onBack={openToday}
+          render={(Screen) => (
+            <Screen
+              progress={progress}
+              mainLines={mainLines}
+              expandedFamilies={openingsUi.expandedFamilies}
+              onToggleFamily={handleToggleFamily}
+              onLearn={handleLearn}
+              onDrill={handleDrillFromOpenings}
+              onOpenLondon={handleOpenLondon}
+              onLondonContent={handleLondonContent}
+              query={openingsUi.query}
+              onQueryChange={(query) =>
+                setOpeningsUi((current) =>
+                  current.query === query ? current : { ...current, query },
+                )
+              }
+              selectedColor={openingsUi.selectedColor}
+              onSelectedColorChange={(color) =>
+                setOpeningsUi((current) =>
+                  current.selectedColor === color
+                    ? current
+                    : { ...current, selectedColor: color },
+                )
+              }
+              pendingScrollRef={pendingScrollRef}
+            />
+          )}
         />
       );
     } else if (view.tab === "puzzles") {
@@ -1639,23 +1672,11 @@ export default function App() {
             nodeId={view.nodeId}
             patternId={view.patternId}
             progress={progress}
-            onIntroduce={(nodeId) => {
-              updateProgress((current) =>
-                markLineLearned(current, `london:${nodeId}`, todayISO()),
-              );
-            }}
-            onGrade={(nodeId, passed) => {
-              gradeLine(
-                `london:${nodeId}`,
-                passed,
-                view.scheduled ? "session" : "practice",
-              );
-            }}
+            onIntroduce={handleLearned}
+            scheduled={view.scheduled}
+            onGrade={applyGrade}
             onContentLoaded={handleLondonContent}
-            onExit={() => {
-              if (session) setSession(null);
-              setView({ kind: "tabs", tab: view.returnTo });
-            }}
+            onExit={handleDrillExit}
           />
         )}
       />

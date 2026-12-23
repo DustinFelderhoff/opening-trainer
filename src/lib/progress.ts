@@ -63,10 +63,20 @@ export function lineStatus(progress: ProgressData, lineId: string): LineStatus {
   return isMastered(card) ? "mastered" : "learning";
 }
 
+export function legacyLondonLineIds(repertoire: Repertoire): string[] {
+  return (
+    repertoire.l ??
+    repertoire.openings
+      .filter((opening) => opening.group === "London System")
+      .map((opening) => opening.id)
+  );
+}
+
 export function knownLineIds(repertoire: Repertoire): Set<string> {
+  const legacy = legacyLondonLineIds(repertoire);
   return new Set(
     repertoire.openings
-      .filter((opening) => opening.group !== "London System")
+      .filter((opening) => !legacy.includes(opening.id))
       .map((opening) => opening.id),
   );
 }

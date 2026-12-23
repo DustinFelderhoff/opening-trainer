@@ -6,6 +6,8 @@ import {
   type LondonContent,
 } from "../lib/londonContent";
 import { missMessage, missNote } from "../lib/londonTree";
+import { commitLondonNodeGrade, introduceLondonNode } from "../lib/londonSrs";
+import { emptyProgress } from "../lib/progress";
 import type { ProgressData } from "../lib/types";
 import { newCard } from "../lib/srs";
 import {
@@ -415,7 +417,7 @@ describe("LondonTrainerView", () => {
     expect(out).toContain("Loading London…");
   });
 
-  it("calls onIntroduce once on Try it and grades the completed node from failed state", () => {
+  it("calls onIntroduce once on Try it, grades a miss immediately once and leaves retry ungraded", () => {
     const onIntroduce = vi.fn();
     renderView(initialTrainerState(tree, "root"), content, { onIntroduce });
     const tryButton = uiButtons.find((button) => button.children === "Try it");
@@ -426,7 +428,7 @@ describe("LondonTrainerView", () => {
 
     const onGrade = vi.fn();
     renderView(
-      { ...initialTrainerState(tree, "root"), mode: "recall", failed: false },
+      { ...initialTrainerState(tree, "root"), mode: "recall" },
       content,
       { onGrade },
     );
@@ -435,21 +437,93 @@ describe("LondonTrainerView", () => {
       to: string,
     ) => string;
     expect(attempt("e2", "e4")).toBe("wrong");
+    expect(onGrade).toHaveBeenCalledTimes(1);
+    expect(onGrade).toHaveBeenCalledWith("root", false);
+
+    onGrade.mockClear();
+    const missed = applyTrainerMiss(
+      { ...initialTrainerState(tree, "root"), mode: "recall" },
+      "e4",
+    );
+    renderView(applyTrainerRetry(missed), content, { onGrade });
+    const retry = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(retry("d2", "d4")).toBe("correct");
     expect(onGrade).not.toHaveBeenCalled();
-    expect(attempt("d2", "d4")).toBe("correct");
+
+    onGrade.mockClear();
+    renderView(
+      { ...initialTrainerState(tree, "root"), mode: "recall", failed: false },
+      content,
+      { onGrade },
+    );
+    const clean = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(clean("d2", "d4")).toBe("correct");
+    expect(onGrade).toHaveBeenCalledTimes(1);
     expect(onGrade).toHaveBeenCalledWith("root", true);
 
     onGrade.mockClear();
     renderView(
-      { ...initialTrainerState(tree, "root"), mode: "recall", failed: true },
+      applyTrainerHint({
+        ...initialTrainerState(tree, "root"),
+        mode: "recall",
+      }),
       content,
       { onGrade },
     );
-    const failedAttempt = boardProps.current?.onAttempt as (
+    const hinted = boardProps.current?.onAttempt as (
       from: string,
       to: string,
     ) => string;
-    expect(failedAttempt("d2", "d4")).toBe("correct");
+    expect(hinted("d2", "d4")).toBe("correct");
+    expect(onGrade).toHaveBeenCalledTimes(1);
     expect(onGrade).toHaveBeenCalledWith("root", false);
+
+    let progress = introduceLondonNode(emptyProgress(), "root", "2026-12-23");
+    const gradeOnce = (nodeId: string, passed: boolean) => {
+      progress = commitLondonNodeGrade(
+        progress,
+        nodeId,
+        passed,
+        true,
+        "2026-12-23",
+        "2026-12-23T12:00:00.000Z",
+        { white: ["root"], black: [] },
+      ).progress;
+    };
+    renderView(
+      { ...initialTrainerState(tree, "root"), mode: "recall" },
+      content,
+      { onGrade: gradeOnce },
+    );
+    const missAttempt = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(missAttempt("e2", "e4")).toBe("wrong");
+    expect(progress.reviews).toHaveLength(1);
+    expect(progress.reviews[0]).toMatchObject({
+      lineId: "london:root",
+      passed: false,
+      mode: "session",
+    });
+    expect(progress.cards["london:root"].lapses).toBe(1);
+    expect(progress.cards["london:root"].due).toBe("2026-12-23");
+    renderView(applyTrainerRetry(applyTrainerMiss({
+      ...initialTrainerState(tree, "root"),
+      mode: "recall",
+    }, "e4")), content, { onGrade: gradeOnce });
+    const retryAttempt = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(retryAttempt("d2", "d4")).toBe("correct");
+    expect(progress.reviews).toHaveLength(1);
+    expect(progress.reviews[0].passed).toBe(false);
   });
 });

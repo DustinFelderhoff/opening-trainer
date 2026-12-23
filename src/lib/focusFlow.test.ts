@@ -105,6 +105,17 @@ describe("buildFocusPaths", () => {
     }
   });
 
+  it("uses tree-derived legacy ids to hide a custom line and keep others", () => {
+    const custom: Repertoire = {
+      ...bundledRepertoire,
+      l: ["a46-indian-defense-london-system"],
+      openings: bundledRepertoire.openings,
+    };
+    const ids = focusLineIds(custom, "london");
+    expect(ids).not.toContain("a46-indian-defense-london-system");
+    expect(ids).toContain("a48-london-system");
+  });
+
   it("curated line ids all exist in the bundled repertoire", () => {
     expect(LONDON_LINE_IDS).toHaveLength(12);
     expect(CARO_KANN_LINE_IDS).toHaveLength(12);

@@ -27,18 +27,24 @@ function isValidIsoDate(value: unknown): value is string {
 
 function isStoredCard(value: unknown, legacyId: string): value is Card {
   if (typeof value !== "object" || value === null) return false;
-  const card = value as Partial<Card>;
+  const { lineId, ease, intervalDays, reps, due, lapses } =
+    value as Partial<Card>;
   return (
-    card.lineId === legacyId &&
-    typeof card.ease === "number" &&
-    Number.isFinite(card.ease) &&
-    typeof card.intervalDays === "number" &&
-    Number.isFinite(card.intervalDays) &&
-    typeof card.reps === "number" &&
-    Number.isInteger(card.reps) &&
-    typeof card.due === "string" &&
-    typeof card.lapses === "number" &&
-    Number.isInteger(card.lapses)
+    lineId === legacyId &&
+    typeof ease === "number" &&
+    Number.isFinite(ease) &&
+    ease >= 1.3 &&
+    typeof intervalDays === "number" &&
+    Number.isInteger(intervalDays) &&
+    intervalDays >= 0 &&
+    typeof reps === "number" &&
+    Number.isInteger(reps) &&
+    reps >= 0 &&
+    typeof lapses === "number" &&
+    Number.isInteger(lapses) &&
+    lapses >= 0 &&
+    typeof due === "string" &&
+    /^\d{4}-\d{2}-\d{2}$/.test(due)
   );
 }
 

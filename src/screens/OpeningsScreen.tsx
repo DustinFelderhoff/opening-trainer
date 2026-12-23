@@ -11,7 +11,7 @@ import { linesForGroup, repertoire } from "../data";
 import type { PendingScroll } from "../components/todayModel";
 import type { MainLinesContent } from "../lib/lessonContent";
 import { distinguishingMovesByLine, lineButtonLabel } from "../lib/moveText";
-import { lineStatus, todayISO, type LineStatus } from "../lib/progress";
+import { knownLineIds, lineStatus, todayISO, type LineStatus } from "../lib/progress";
 import type { Color, ProgressData } from "../lib/types";
 import { CheckIcon, CloseIcon, SearchIcon } from "../components/Icons";
 import { MasteryBar } from "../components/MasteryBar";
@@ -33,10 +33,6 @@ import {
   pickContinueLine,
   summarizeOpeningGroup,
 } from "../components/openingsGroups";
-
-const NON_LONDON_OPENINGS = repertoire.openings.filter(
-  (opening) => opening.group !== "London System",
-);
 
 interface LondonEntryComponentProps {
   query: string;
@@ -170,7 +166,11 @@ export function OpeningsScreen({
   };
   const whiteCount = linesForGroup("white").length;
   const blackCount = linesForGroup("black").length;
-  const allFamilies = openingFamilies(NON_LONDON_OPENINGS, mainLines);
+  const known = knownLineIds(repertoire);
+  const allFamilies = openingFamilies(
+    repertoire.openings.filter((opening) => known.has(opening.id)),
+    mainLines,
+  );
   const visibleFamilies = isSearching
     ? filterOpeningFamilies(allFamilies, query)
     : allFamilies.filter((family) => family.color === selectedColor);

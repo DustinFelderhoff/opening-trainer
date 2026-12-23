@@ -151,26 +151,126 @@ describe("TodayScreen review primary", () => {
     expect(out).not.toContain("Next line: Next line");
   });
 
-  it("uses London hero labels for next position and due positions only when London is the step", () => {
+  it("uses London review labels only when every due item is a London position", () => {
     buttons.length = 0;
-    const progress = emptyProgress();
-    progress.cards["london:root"] = {
+    const allIntroduced = allIntroducedNothingDue();
+    allIntroduced.cards["london:root"] = {
       ...newCard("london:root", TODAY),
       due: TODAY,
     };
-    progress.introduced["london:root"] = TODAY;
-    const out = renderScreen({
+    const onStartReview = vi.fn();
+    const londonOnly = renderScreen({
+      progress: allIntroduced,
+      london: "",
+      onStartReview,
+      onOpenFocusFlow: undefined,
+    });
+    expect(londonOnly.match(/>Review due positions<\/button>/g)?.length).toBe(2);
+    const stickyStart = londonOnly.indexOf('aria-label="Today next step"');
+    expect(stickyStart).toBeGreaterThan(-1);
+    expect(londonOnly.slice(stickyStart)).toContain("Review due positions");
+    expect(londonOnly).not.toContain("Review due lines");
+    const reviewButtons = buttons.filter(
+      (button) => button.label === "Review due positions",
+    );
+    expect(reviewButtons).toHaveLength(2);
+    for (const button of reviewButtons) button.onClick?.();
+    expect(onStartReview).toHaveBeenCalledTimes(2);
+
+    buttons.length = 0;
+    const mixedProgress = dueOnlyProgress();
+    mixedProgress.cards["london:root"] = {
+      ...newCard("london:root", TODAY),
+      due: TODAY,
+    };
+    const onMixedReview = vi.fn();
+    const mixed = renderScreen({
+      progress: mixedProgress,
+      london: null,
+      onStartReview: onMixedReview,
+      onOpenFocusFlow: undefined,
+    });
+    expect(mixed.match(/>Review due lines<\/button>/g)?.length).toBe(2);
+    expect(mixed.slice(mixed.indexOf('aria-label="Today next step"'))).toContain(
+      "Review due lines",
+    );
+    expect(mixed).not.toContain("Review due positions");
+    expect(mixed).toContain("One line at a time");
+    expect(mixed).not.toContain("One London position at a time");
+    for (const button of buttons.filter((b) => b.label === "Review due lines")) {
+      button.onClick?.();
+    }
+    expect(onMixedReview).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows Next London position only for today's London new item and uses London copy", () => {
+    buttons.length = 0;
+    const onStartLearning = vi.fn();
+    const progress = allIntroducedNothingDue();
+    const london = renderScreen({
       progress,
-      londonNext: true,
+      london: "root",
       newLineLimit: 1,
+      onStartLearning,
+      onOpenFocusFlow: undefined,
+    });
+    expect(london.match(/>Next London position<\/button>/g)?.length).toBe(2);
+    expect(london.slice(london.indexOf('aria-label="Today next step"'))).toContain(
+      "Next London position",
+    );
+    expect(london).toContain("One London position at a time");
+    expect(london).toContain("Every repertoire line is already in your rotation.");
+    expect(london).not.toContain("One line at a time");
+    expect(london).not.toContain("Learn next line");
+    const learnButtons = buttons.filter(
+      (button) => button.label === "Next London position",
+    );
+    expect(learnButtons).toHaveLength(2);
+    for (const button of learnButtons) button.onClick?.();
+    expect(onStartLearning).toHaveBeenCalledTimes(2);
+
+    const noAllowance = renderScreen({
+      progress,
+      london: "root",
+      newLineLimit: 0,
+      onLearnMoreNewLines: noop,
+      onOpenFocusFlow: undefined,
+    });
+    expect(noAllowance).toContain("Learn 5 more");
+    expect(noAllowance).toContain("Every repertoire line is already in your rotation.");
+  });
+
+  it("keeps repertoire labels when mixed learning or non-London due reviews are active", () => {
+    const withNewLine = renderScreen({
+      progress: emptyProgress(),
+      london: null,
       onStartLearning: noop,
       onStartReview: noop,
-      onLearnMoreNewLines: noop,
     });
-    expect(out).toContain("Next London position");
-    expect(out).toContain("Review due positions");
-    expect(out).not.toContain("Learn next line");
-    expect(out).not.toContain("Review due lines");
-    expect(out).toContain("Learn 5 more");
+    expect(withNewLine).toContain("Learn next line");
+    expect(withNewLine).not.toContain("Next London position");
+    expect(withNewLine).toContain(
+      "Next line · 0 due to review · 0 learned today (goal 5)",
+    );
+
+    const due = renderScreen({
+      progress: dueOnlyProgress(),
+      london: null,
+      onStartLearning: noop,
+      onStartReview: noop,
+    });
+    expect(due).toContain("Review due lines");
+    expect(due).not.toContain("Review due positions");
+    expect(due).toContain("One line at a time");
+    expect(due).not.toContain("One London position at a time");
+
+    const mixedDue = dueOnlyProgress();
+    mixedDue.cards["london:root"] = {
+      ...newCard("london:root", TODAY),
+      due: TODAY,
+    };
+    expect(
+      renderScreen({ progress: mixedDue, london: null }),
+    ).toContain("One line at a time");
   });
 });

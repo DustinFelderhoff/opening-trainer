@@ -159,6 +159,24 @@ export function londonDueNodeIds(
   );
 }
 
+/** Next new London position in teaching order (no card or introduction). */
+export function londonNewNodeId(
+  progress: ProgressData,
+  tree: LondonTree | null | undefined,
+): string | null {
+  if (!tree?.nodes || !Array.isArray(tree.families) || tree.families.length === 0) {
+    return null;
+  }
+  const sequence = teachingSequence(tree);
+  return (
+    sequence.find(
+      (node) =>
+        !progress.cards?.[londonCardId(node.id)] &&
+        !progress.introduced?.[londonCardId(node.id)],
+    )?.id ?? null
+  );
+}
+
 /** Next London position in teaching order: new first, then unmastered. */
 export function londonNextNodeId(
   progress: ProgressData,

@@ -357,6 +357,7 @@ describe("PlayerHeader", () => {
         centerTitle
         back={{ label: "Openings", onClick: () => {} }}
         title="London"
+        right={<span data-slot="right">1/5</span>}
       />,
     );
     expect(centered).toContain("text-center");
@@ -364,7 +365,27 @@ describe("PlayerHeader", () => {
       "grid-cols-[minmax(0,1fr)_minmax(0,max-content)_minmax(0,1fr)]",
     );
     expect(centered).toContain("min-h-12");
+    expect(centered).toMatch(
+      /<header class="grid min-h-12[^"]*items-center gap-2">/,
+    );
     expect(centered.match(/<h1/g)).toHaveLength(1);
+    expect(centered).toContain(">Openings<");
+    expect(centered).toContain('data-slot="right"');
+    // Two equal 1fr side tracks + max-content centre track keeps the title
+    // centred (0 px horizontal offset; ±1 px only from subpixel rounding).
+    const longTitle = html(
+      <PlayerHeader
+        layout="compact"
+        centerTitle
+        back={{ label: "Openings", onClick: () => {} }}
+        title="Queen's Pawn Game: London System, with Be2"
+        caption="One setup, one move per position."
+        right={<span>1/5</span>}
+      />,
+    );
+    expect(longTitle).toContain("min-h-12");
+    expect(longTitle.match(/<h1/g)).toHaveLength(1);
+    expect(longTitle).toContain("truncate font-display text-section");
     const normal = html(
       <PlayerHeader
         layout="compact"

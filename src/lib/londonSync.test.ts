@@ -1,8 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { repertoire } from "../data";
 import { parseLondonContent, type LondonContent } from "./londonContent";
 import { syncLondon } from "./londonSync";
-import { emptyProgress } from "./progress";
+import {
+  commitGrade,
+  emptyProgress,
+  legacyLondonLineIds,
+} from "./progress";
 import { newCard } from "./srs";
 import type { ProgressData } from "./types";
 
@@ -111,6 +116,108 @@ describe("syncLondon", () => {
     expect(result.progress.cards["a48-london-system"]).toBe(legacy);
     expect(save).toHaveBeenCalledTimes(1);
     expect(result.info.nextNodeId).toBe("root");
+  });
+
+  it("does not load the tree for saves with no London progress", async () => {
+    const load = vi.fn(async () => ({ ok: true as const, content }));
+    const save = vi.fn(async () => {});
+    const result = await syncLondon(emptyProgress(), TODAY, { load, save });
+    expect(load).not.toHaveBeenCalled();
+    expect(save).not.toHaveBeenCalled();
+    expect(result.changed).toBe(false);
+    expect(result.info).toMatchObject({ due: [], t: null, a: false, l: null });
+  });
+
+  it("derives legacy ids from the validated tree on first load", async () => {
+    const progress = emptyProgress();
+    progress.cards["a48-london-system"] = {
+      ...newCard("a48-london-system", "2026-12-01"),
+      intervalDays: 24,
+      reps: 4,
+      due: "2026-12-30",
+    };
+    const save = vi.fn(async () => {});
+    await syncLondon(progress, TODAY, { load: ok, save });
+    expect(repertoire.l).toEqual(
+      content.tree.legacyLines.map((line) => line.lineId),
+    );
+    expect(legacyLondonLineIds(repertoire)).toEqual(repertoire.l);
+  });
+
+  it("re-plans from current progress when a grade lands during the tree load", async () => {
+    const p0 = emptyProgress();
+    const legacy = {
+      ...newCard("a48-london-system", "2026-12-01"),
+      intervalDays: 26,
+      reps: 4,
+      due: "2026-12-30",
+    };
+    p0.cards["a48-london-system"] = legacy;
+    const graded = commitGrade(
+      p0,
+      "london:root",
+      true,
+      TODAY,
+      "session",
+      "2026-12-23T12:00:00.000Z",
+      { white: ["london:root"], black: [] },
+    ).progress;
+    let current = p0;
+    const saved: ProgressData[] = [];
+    const result = await syncLondon(p0, TODAY, {
+      load: async () => {
+        current = graded;
+        return { ok: true as const, content };
+      },
+      getCurrent: () => current,
+      save: async (next) => {
+        saved.push(next);
+      },
+    });
+    expect(result.error).toBe(false);
+    expect(result.base).toBe(graded);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]).toBe(result.progress);
+    expect(saved[0].reviews).toContainEqual(
+      expect.objectContaining({ lineId: "london:root", passed: true }),
+    );
+    expect(saved[0].cards["london:root"]).toBe(graded.cards["london:root"]);
+    expect(saved[0].cards["a48-london-system"]).toBe(legacy);
+    expect(saved[0].cards["london:nf6-g6"]).toMatchObject({
+      lineId: "london:nf6-g6",
+      intervalDays: 26,
+    });
+    expect(saved[0].rewards?.xp).toBe(graded.rewards?.xp);
+  });
+
+  it("aborts without writing if current changes immediately before save", async () => {
+    const p0 = emptyProgress();
+    p0.cards["a48-london-system"] = {
+      ...newCard("a48-london-system", "2026-12-01"),
+      intervalDays: 24,
+    };
+    const graded = commitGrade(
+      p0,
+      "london:root",
+      true,
+      TODAY,
+      "session",
+      "2026-12-23T12:00:00.000Z",
+      { white: ["london:root"], black: [] },
+    ).progress;
+    let calls = 0;
+    const save = vi.fn(async () => {});
+    const result = await syncLondon(p0, TODAY, {
+      load: ok,
+      getCurrent: () => {
+        calls += 1;
+        return calls >= 4 ? graded : p0;
+      },
+      save,
+    });
+    expect(save).not.toHaveBeenCalled();
+    expect(result.changed).toBe(false);
+    expect(result.progress).toBe(p0);
   });
 
   it("does not write when the tree is unavailable or invalid", async () => {
