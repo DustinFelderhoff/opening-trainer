@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ComponentProps } from "react";
+import { Chess, type Square } from "chess.js";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type {
@@ -242,17 +243,204 @@ function mainFens(): string[] {
   return replaySanPrefix(MAIN_SANS.map((san) => ({ san }))).fens;
 }
 
+function applyUci(base: string, moves: Array<[string, string]>): string {
+  const chess = new Chess(base);
+  for (const [from, to] of moves) {
+    chess.move({ from: from as Square, to: to as Square });
+  }
+  return chess.fen();
+}
+
+const QUEUE_SANS = ["e4", "e5", "Nf3", "Nc6"];
+function queueFens(): string[] {
+  return replaySanPrefix(QUEUE_SANS.map((san) => ({ san }))).fens;
+}
+
+interface RetryInit {
+  index: number;
+  start: number;
+  revealed: boolean;
+  wrongSan: string | null;
+  solved: boolean;
+  replayPly: number;
+}
+
+function retryState(overrides: Partial<RetryInit> = {}): RetryInit {
+  return {
+    index: 0,
+    start: 0,
+    revealed: false,
+    wrongSan: null,
+    solved: false,
+    replayPly: 0,
+    ...overrides,
+  };
+}
+
+function puzzleFor(
+  ply: number,
+  solutionSan: string[],
+  solutionUci: string[],
+  playedSan: string,
+  gameUrl = "https://www.chess.com/game/live/g1",
+): CoachPuzzle {
+  return {
+    id: `p-${ply}-${solutionUci[0] ?? "x"}`,
+    type: "personal_puzzle",
+    title: "Synthetic retry puzzle",
+    fen: "",
+    sideToMove: "white",
+    solutionSan,
+    solutionUci,
+    bestMove: { san: solutionSan[0] ?? "", uci: solutionUci[0] ?? "" },
+    motifTags: [],
+    motifEvidence: [],
+    evaluation: {
+      bestForMover: { winPct: 60 },
+      secondForMover: { winPct: 55 },
+      gapWinPct: 5,
+      gapCp: 50,
+      multipv: 2,
+      depth: 16,
+      secondBestMoveSan: "x",
+    },
+    source: {
+      username: "tester",
+      gameUrl,
+      gameDate: "2026-12-18T00:00:00.000Z",
+      ply,
+      moveNumber: Math.ceil(ply / 2),
+      color: "white",
+      opponent: "other-test",
+      opponentRating: 900,
+      openingEco: "C50",
+      openingName: "Italian Game",
+      playedSan,
+      playedUci: "",
+      classification: "blunder",
+      winPctLoss: 25,
+      cpLoss: 315,
+      evalBefore: { kind: "cp", cp: 55 },
+      evalAfter: { kind: "cp", cp: -260 },
+      bestMoveSan: solutionSan[0] ?? null,
+      result: "win",
+    },
+  };
+}
+
+function mainPuzzle(): CoachPuzzle {
+  return puzzleFor(
+    5,
+    ["Bb5", "Nf6", "O-O"],
+    ["f1b5", "g8f6", "e1g1"],
+    "Bc4",
+  );
+}
+
+function queueGame(): CoachGame {
+  const review: CoachGameReview = {
+    version: 2,
+    startEval: { kind: "cp", cp: 0 },
+    startWinPctWhite: 50,
+    accuracy: { user: 70, opponent: 75 },
+    moves: [
+      mv({
+        ply: 1,
+        san: "e4",
+        uci: "e2e4",
+        byUser: true,
+        classification: "mistake",
+        winPctLoss: 10,
+        cpLoss: 150,
+        evalAfter: { kind: "cp", cp: -100 },
+        winPctWhiteAfter: 40,
+        bestMoveSan: "d4",
+        bestMoveUci: "d2d4",
+        pvSan: ["d4", "d5", "c4"],
+        motifs: ["opening_pawn_move"],
+        grade: "mistake",
+        replySan: "d5",
+      }),
+      mv({
+        ply: 2,
+        san: "e5",
+        uci: "e7e5",
+        byUser: false,
+        evalAfter: { kind: "cp", cp: -100 },
+        winPctWhiteAfter: 40,
+        bestMoveSan: "e5",
+        bestMoveUci: "e7e5",
+        grade: "best",
+      }),
+      mv({
+        ply: 3,
+        san: "Nf3",
+        uci: "g1f3",
+        byUser: true,
+        classification: "blunder",
+        winPctLoss: 25,
+        cpLoss: 315,
+        evalAfter: { kind: "cp", cp: -350 },
+        winPctWhiteAfter: 25,
+        bestMoveSan: "Bc4",
+        bestMoveUci: "f1c4",
+        pvSan: ["Bc4", "Nf6"],
+        motifs: ["hanging_piece"],
+        grade: "blunder",
+        replySan: "Nf6",
+      }),
+      mv({
+        ply: 4,
+        san: "Nc6",
+        uci: "b8c6",
+        byUser: false,
+        evalAfter: { kind: "cp", cp: -350 },
+        winPctWhiteAfter: 25,
+        bestMoveSan: "Nc6",
+        bestMoveUci: "b8c6",
+        grade: "best",
+      }),
+    ],
+  };
+  return makeGame("g-queue", review, {
+    url: "https://www.chess.com/game/live/g-queue",
+    plyCount: 4,
+    userMoves: 2,
+    counts: { inaccuracy: 0, mistake: 1, blunder: 1 },
+  });
+}
+
+function queuePuzzles(): CoachPuzzle[] {
+  return [
+    puzzleFor(
+      1,
+      ["d4", "d5", "c4"],
+      ["d2d4", "d7d5", "c2c4"],
+      "e4",
+      "https://www.chess.com/game/live/g-queue",
+    ),
+    puzzleFor(
+      3,
+      ["Bc4", "Nf6"],
+      ["f1c4", "g8f6"],
+      "Nf3",
+      "https://www.chess.com/game/live/g-queue",
+    ),
+  ];
+}
+
 function renderReview(
   options: {
     game?: CoachGame;
     step?: number;
+    retry?: RetryInit | null;
     nextGame?: GameReviewProps["nextGame"];
     onOpenGame?: (gameId: string) => void;
     onExit?: () => void;
     puzzles?: CoachPuzzle[];
   } = {},
 ) {
-  stateQueue.values = [options.step ?? 0];
+  stateQueue.values = [options.step ?? 0, options.retry ?? null];
   stateQueue.index = 0;
   stateQueue.updates = [];
   effects.length = 0;
@@ -275,7 +463,7 @@ function renderReview(
       onExit={onExit}
     />,
   );
-  expect(stateQueue.index).toBe(1);
+  expect(stateQueue.index).toBe(2);
   return {
     markup,
     game,
@@ -310,6 +498,12 @@ function buttonNamed(name: string) {
 
 function clickButton(name: string) {
   (buttonNamed(name).onClick as () => void)();
+}
+
+function buttonById(id: string) {
+  const button = buttons.find((entry) => entry.id === id);
+  expect(button, `button ${id}`).toBeTruthy();
+  return button!;
 }
 
 function previousMistakeButton() {
@@ -409,10 +603,11 @@ describe("GameReview practice shell", () => {
       "Game summary. Your accuracy 74.2 percent, opponent 88.1 percent. 2 key moments.",
     );
 
-    // Reset effect keyed on game id, keyboard effect keyed on step + N.
-    expect(out.effects).toHaveLength(2);
+    // Reset effect keyed on game id, keyboard effect keyed on step + N + mode,
+    // timer effect and focus effect are registered unconditionally.
+    expect(out.effects).toHaveLength(4);
     expect(out.effects[0].deps).toEqual(["g1"]);
-    expect(out.effects[1].deps).toEqual([0, 6]);
+    expect(out.effects[1].deps).toEqual([0, 6, false]);
   });
 
   it("shows clear and flagged moves with heading, side, verdict, explanation, note, markers and arrow", () => {
@@ -439,7 +634,7 @@ describe("GameReview practice shell", () => {
       "Game review. 1. e4, your move, Best. The engine's top move. Evaluation +0.3.",
     );
     expect(step1.markup).toContain(
-      'aria-valuetext="After 1. e4, best, evaluation +0.3"',
+      'aria-valuetext="After 1. e4, Best, evaluation +0.3"',
     );
     expect(step1.markup).toContain(">0/2<");
     expect(buttonNamed("Next mistake")["aria-label"]).toBe(
@@ -465,7 +660,7 @@ describe("GameReview practice shell", () => {
       { from: "c7", to: "c5", kind: "warning" },
     ]);
     expect(step2.markup).toContain(
-      'aria-valuetext="After 1... e5, mistake, evaluation +1.6"',
+      'aria-valuetext="After 1... e5, Mistake, evaluation +1.6"',
     );
     expect(step2.markup).toContain(">1/2<");
     expect(step2.markup).toContain(
@@ -491,7 +686,7 @@ describe("GameReview practice shell", () => {
       { from: "d2", to: "d4", kind: "warning" },
     ]);
     expect(step3.markup).toContain(
-      'aria-valuetext="After 2. Nf3, inaccuracy, evaluation +0.6"',
+      'aria-valuetext="After 2. Nf3, Inaccuracy, evaluation +0.6"',
     );
 
     const step4 = renderReview({ step: 4 });
@@ -522,7 +717,7 @@ describe("GameReview practice shell", () => {
       { from: "f1", to: "b5", kind: "warning" },
     ]);
     expect(step5.markup).toContain(
-      'aria-valuetext="After 3. Bc4, blunder, evaluation -2.6"',
+      'aria-valuetext="After 3. Bc4, Blunder, evaluation -2.6"',
     );
     expect(step5.markup).toContain(">2/2<");
     expect(buttonNamed("Next mistake").disabled).toBe(true);
@@ -808,7 +1003,12 @@ describe("GameReview practice shell", () => {
     );
     expect(resetEffect).toBeTruthy();
     resetEffect!.cb();
-    expect(lastUpdate(reset.updates)).toBe(0);
+    expect(
+      reset.updates.some((update) => update.slot === 0 && update.value === 0),
+    ).toBe(true);
+    expect(
+      reset.updates.some((update) => update.slot === 1 && update.value === null),
+    ).toBe(true);
   });
 
   it("renders the Moves unavailable state in the shell with Back when no move replays", () => {
@@ -980,6 +1180,524 @@ describe("GameReview practice shell", () => {
   });
 });
 
+describe("GameReview retry (ungraded)", () => {
+  it("offers Retry this move only for the user's mistake/blunder with a matching puzzle", () => {
+    const withPuzzle = renderReview({ step: 5, puzzles: [mainPuzzle()] });
+    expect(withPuzzle.markup).toContain("Retry this move");
+    const retryButton = buttonNamed("Retry this move");
+    expect(retryButton.variant).toBe("primary");
+    expect(retryButton.size).toBe("sm");
+    expect(retryButton.block).toBe(true);
+    const regionStart = withPuzzle.markup.indexOf('role="region"');
+    const regionEnd = withPuzzle.markup.indexOf("</div>", regionStart);
+    const buttonIndex = withPuzzle.markup.indexOf("Retry this move");
+    expect(buttonIndex).toBeGreaterThan(regionStart);
+    expect(buttonIndex).toBeLessThan(regionEnd);
+    (retryButton.onClick as () => void)();
+    expect(lastUpdate(withPuzzle.updates)).toEqual(retryState());
+
+    for (const step of [0, 1, 2, 3, 4, 6]) {
+      expect(
+        renderReview({ step, puzzles: [mainPuzzle()] }).markup,
+      ).not.toContain("Retry this move");
+    }
+    expect(
+      renderReview({ step: 2, puzzles: [puzzleFor(2, ["c5"], ["c7c5"], "e5")] })
+        .markup,
+    ).not.toContain("Retry this move");
+    expect(
+      renderReview({ step: 3, puzzles: [puzzleFor(3, ["d4"], ["d2d4"], "Nf3")] })
+        .markup,
+    ).not.toContain("Retry this move");
+    expect(renderReview({ step: 5 }).markup).not.toContain("Retry this move");
+    expect(
+      renderReview({
+        step: 5,
+        puzzles: [
+          puzzleFor(
+            5,
+            ["Bb5"],
+            ["f1b5"],
+            "Bc4",
+            "https://www.chess.com/game/live/other",
+          ),
+        ],
+      }).markup,
+    ).not.toContain("Retry this move");
+    const noSolution = {
+      ...mainPuzzle(),
+      solutionSan: [],
+      solutionUci: [],
+    };
+    expect(
+      renderReview({ step: 5, puzzles: [noSolution] }).markup,
+    ).not.toContain("Retry this move");
+  });
+
+  it("swaps to the ungraded retry meter, bar and coach without spoilers", () => {
+    const out = renderReview({
+      step: 5,
+      retry: retryState(),
+      puzzles: [mainPuzzle()],
+    });
+    const text = visibleText(out.markup);
+    expect(text).toContain("Find a better move");
+    expect(out.markup).toContain("border-ink bg-ink");
+    expect(text).toContain("Retry");
+    expect(out.markup).toContain("bg-sand");
+    expect(out.markup).toContain('data-coach-bubble="muted"');
+    expect(text).toContain(
+      "In this game you played Bc4 (move 3). Find the move the engine preferred.",
+    );
+    expect(text).toContain("Puzzle 1 of 1 · ungraded");
+    expect(text).not.toContain("Bb5");
+    expect(text).not.toContain("Eval ");
+    expect(text).not.toContain("Best ");
+    expect(out.markup.match(/role="progressbar"/g)).toHaveLength(1);
+    expect(out.markup).toContain('aria-label="Retry progress, mistake 1 of 1"');
+    expect(out.markup).toContain('aria-valuenow="1"');
+    expect(out.markup).toContain('aria-valuemax="1"');
+    expect(out.markup).toContain(">1/1<");
+    expect(out.markup).not.toContain('role="slider"');
+    expect(out.markup).not.toContain('role="img"');
+    expect(out.markup).not.toContain("Evaluation meter");
+    expect(out.buttons.map((entry) => entry.children)).toEqual([
+      "Hint",
+      "Exit retry",
+      "Skip",
+    ]);
+    expect(out.buttons.every((entry) => entry.variant === "secondary")).toBe(
+      true,
+    );
+    expect(
+      out.buttons.every(
+        (entry) =>
+          entry.size === "sm" && entry.block === true && entry.stacked === true,
+      ),
+    ).toBe(true);
+    expect(buttonById("review-retry-hint").disabled).toBe(false);
+    expect(out.markup).toContain('id="review-retry-hint"');
+    expect(out.markup).toContain('id="review-retry-exit"');
+    expect(out.markup).toContain('id="review-retry-skip"');
+    expect(out.markup).toContain("grid-cols-3");
+    expect(out.markup).toContain("data-practice-actions");
+    expect(out.markup).not.toContain("Retry this move");
+    expect(out.iconButtons).toHaveLength(0);
+    expect(out.board?.fen).toBe(mainFens()[4]);
+    expect(out.board?.interactiveColor).toBe("white");
+    expect(out.board?.markers).toEqual([]);
+    expect(out.board?.arrows).toEqual([]);
+    expect(out.board?.onAttempt).toBeTypeOf("function");
+    expect(out.board?.ariaLabel).toBe(
+      "Game review board, you played white, retry position.",
+    );
+    expect(out.board?.ariaDescription).toBe(
+      "Game review. Find a better move. In this game you played Bc4 (move 3). Find the move the engine preferred. Puzzle 1 of 1 · ungraded",
+    );
+    expect(out.markup).toContain(
+      "Find a better move. In this game you played Bc4 (move 3). Find the move the engine preferred. Puzzle 1 of 1 · ungraded",
+    );
+    expect(out.markup.match(/role="status"/g)).toHaveLength(1);
+    expect(out.markup.match(/h-28/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
+  });
+
+  it("handles hint, wrong moves, illegal moves and correct moves on the board", () => {
+    const hinting = renderReview({
+      step: 5,
+      retry: retryState(),
+      puzzles: [mainPuzzle()],
+    });
+    (buttonById("review-retry-hint").onClick as () => void)();
+    expect(lastUpdate(hinting.updates)).toEqual(
+      retryState({ revealed: true }),
+    );
+
+    const hinted = renderReview({
+      step: 5,
+      retry: retryState({ revealed: true }),
+      puzzles: [mainPuzzle()],
+    });
+    expect(visibleText(hinted.markup)).toContain(
+      "In this game you played Bc4 (move 3). Find the move the engine preferred. Play Bb5 (f1 → b5).",
+    );
+    expect(hinted.board?.arrows).toEqual([
+      { from: "f1", to: "b5", kind: "warning" },
+    ]);
+    expect(hinted.board?.markers).toEqual([]);
+    expect(hinted.board?.fen).toBe(mainFens()[4]);
+    expect(hinted.board?.interactiveColor).toBe("white");
+    expect(buttonById("review-retry-hint").disabled).toBe(true);
+
+    const attempting = renderReview({
+      step: 5,
+      retry: retryState(),
+      puzzles: [mainPuzzle()],
+    });
+    const attempt = attempting.board?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(attempt("e2", "e5")).toBe("ignored");
+    expect(attempting.updates).toHaveLength(0);
+    expect(attempt("f1", "c4")).toBe("wrong");
+    expect(attempting.updates).toHaveLength(2);
+    expect(attempting.updates[0]).toEqual({ slot: 0, value: 5 });
+    expect(attempting.updates[1]).toEqual({
+      slot: 1,
+      value: retryState({ wrongSan: "Bc4" }),
+    });
+
+    const correct = renderReview({
+      step: 5,
+      retry: retryState(),
+      puzzles: [mainPuzzle()],
+    });
+    const play = correct.board?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(play("f1", "b5")).toBe("correct");
+    expect(correct.updates).toHaveLength(2);
+    expect(correct.updates[0]).toEqual({ slot: 0, value: 5 });
+    expect(correct.updates[1]).toEqual({
+      slot: 1,
+      value: retryState({ solved: true, replayPly: 1 }),
+    });
+
+    const wrong = renderReview({
+      step: 5,
+      retry: retryState({ wrongSan: "Bc4" }),
+      puzzles: [mainPuzzle()],
+    });
+    const wrongText = visibleText(wrong.markup);
+    expect(wrongText).toContain("Not quite");
+    expect(wrongText).toContain(
+      "Bc4 isn't the move. The engine preferred Bb5.",
+    );
+    expect(wrongText).toContain("Puzzle 1 of 1 · ungraded");
+    expect(wrong.markup).toContain('data-coach-bubble="warning"');
+    expect(wrong.board?.arrows).toEqual([
+      { from: "f1", to: "b5", kind: "warning" },
+    ]);
+    expect(wrong.board?.markers).toEqual([]);
+    expect(wrong.board?.fen).toBe(mainFens()[4]);
+    expect(wrong.board?.interactiveColor).toBe("white");
+    expect(wrong.board?.onAttempt).toBeTypeOf("function");
+    expect(buttonById("review-retry-hint").disabled).toBe(true);
+    expect(decodeEntities(wrong.markup)).toContain(
+      "Not quite. Bc4 isn't the move. The engine preferred Bb5. Puzzle 1 of 1 · ungraded",
+    );
+
+    const solved = renderReview({
+      step: 5,
+      retry: retryState({ solved: true, replayPly: 1 }),
+      puzzles: [mainPuzzle()],
+    });
+    const solvedText = visibleText(solved.markup);
+    expect(solvedText).toContain("Correct — Bb5");
+    expect(solved.markup).toContain('data-coach-bubble="success"');
+    expect(solvedText).toContain(
+      "Bb5 is the move. In the game you played Bc4.",
+    );
+    expect(solvedText).toContain("Line: Bb5 Nf6 O-O");
+    expect(solvedText).not.toContain("Puzzle 1 of 1");
+    expect(solved.board?.markers).toEqual([]);
+    expect(solved.board?.arrows).toEqual([
+      { from: "f1", to: "b5", kind: "warning" },
+    ]);
+    expect(solved.board?.interactiveColor).toBeUndefined();
+    expect(solved.board?.onAttempt).toBeUndefined();
+    expect(solved.board?.fen).toBe(
+      applyUci(mainFens()[4], [["f1", "b5"]]),
+    );
+    expect(solved.buttons.map((entry) => entry.children)).toEqual([
+      "Exit retry",
+      "Back to review",
+    ]);
+    expect(buttonById("review-retry-exit").variant).toBe("secondary");
+    expect(buttonById("review-retry-back").variant).toBe("primary");
+    expect(solved.markup).toContain("grid-cols-2");
+    expect(solved.markup).not.toContain("Hint");
+    expect(solved.markup).not.toContain(">Skip<");
+    expect(solved.markup).not.toContain('role="slider"');
+    expect(solved.markup.match(/role="progressbar"/g)).toHaveLength(1);
+    expect(solved.markup).toContain(
+      'aria-label="Retry progress, mistake 1 of 1"',
+    );
+    expect(decodeEntities(solved.markup)).toContain(
+      "Correct — Bb5. Bb5 is the move. In the game you played Bc4. Line: Bb5 Nf6 O-O",
+    );
+    (buttonById("review-retry-back").onClick as () => void)();
+    expect(solved.updates).toEqual([{ slot: 1, value: null }]);
+  });
+
+  it("replays the stored solution PV at 350ms, stops at the end, and cleans up the timer", () => {
+    const fens = mainFens();
+    const solved = renderReview({
+      step: 5,
+      retry: retryState({ solved: true, replayPly: 1 }),
+      puzzles: [mainPuzzle()],
+    });
+    const setTimeoutSpy = vi.fn((_cb: () => void, _ms: number) => 7);
+    const clearTimeoutSpy = vi.fn((_id: number) => {});
+    vi.stubGlobal("window", {
+      setTimeout: setTimeoutSpy,
+      clearTimeout: clearTimeoutSpy,
+    });
+    try {
+      const cleanup = solved.effects[2].cb();
+      expect(setTimeoutSpy).toHaveBeenCalledTimes(1);
+      expect(setTimeoutSpy.mock.calls[0][1]).toBe(350);
+      setTimeoutSpy.mock.calls[0][0]();
+      expect(lastUpdate(solved.updates)).toMatchObject({
+        solved: true,
+        replayPly: 2,
+      });
+      expect(typeof cleanup).toBe("function");
+      (cleanup as () => void)();
+      expect(clearTimeoutSpy).toHaveBeenCalledWith(7);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const replay2 = renderReview({
+      step: 5,
+      retry: retryState({ solved: true, replayPly: 2 }),
+      puzzles: [mainPuzzle()],
+    });
+    expect(replay2.board?.fen).toBe(
+      applyUci(fens[4], [
+        ["f1", "b5"],
+        ["g8", "f6"],
+      ]),
+    );
+    const replay3 = renderReview({
+      step: 5,
+      retry: retryState({ solved: true, replayPly: 3 }),
+      puzzles: [mainPuzzle()],
+    });
+    expect(replay3.board?.fen).toBe(
+      applyUci(fens[4], [
+        ["f1", "b5"],
+        ["g8", "f6"],
+        ["e1", "g1"],
+      ]),
+    );
+    vi.stubGlobal("window", {
+      setTimeout: setTimeoutSpy,
+      clearTimeout: clearTimeoutSpy,
+    });
+    try {
+      setTimeoutSpy.mockClear();
+      const cleanup = replay3.effects[2].cb();
+      expect(setTimeoutSpy).not.toHaveBeenCalled();
+      expect(cleanup).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+
+    const single = {
+      ...mainPuzzle(),
+      solutionSan: ["Bb5"],
+      solutionUci: ["f1b5"],
+    };
+    const singleOut = renderReview({
+      step: 5,
+      retry: retryState({ solved: true, replayPly: 1 }),
+      puzzles: [single],
+    });
+    expect(visibleText(singleOut.markup)).toContain("Line: Bb5");
+    vi.stubGlobal("window", {
+      setTimeout: setTimeoutSpy,
+      clearTimeout: clearTimeoutSpy,
+    });
+    try {
+      setTimeoutSpy.mockClear();
+      const cleanup = singleOut.effects[2].cb();
+      expect(setTimeoutSpy).not.toHaveBeenCalled();
+      expect(cleanup).toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("moves focus to an enabled retry bar button on entry and after solving", () => {
+    const focusSpy = vi.fn();
+    const getById = vi.fn((id: string) => ({
+      id,
+      disabled: false,
+      focus: focusSpy,
+    }));
+    vi.stubGlobal("document", { getElementById: getById });
+    try {
+      const solving = renderReview({
+        step: 5,
+        retry: retryState(),
+        puzzles: [mainPuzzle()],
+      });
+      solving.effects[3].cb();
+      expect(getById).toHaveBeenLastCalledWith("review-retry-hint");
+      expect(focusSpy).toHaveBeenCalledTimes(1);
+
+      const next = renderReview({
+        game: queueGame(),
+        step: 1,
+        retry: retryState({ solved: true, replayPly: 1 }),
+        puzzles: queuePuzzles(),
+      });
+      next.effects[3].cb();
+      expect(getById).toHaveBeenLastCalledWith("review-retry-next");
+
+      const last = renderReview({
+        step: 5,
+        retry: retryState({ solved: true, replayPly: 1 }),
+        puzzles: [mainPuzzle()],
+      });
+      last.effects[3].cb();
+      expect(getById).toHaveBeenLastCalledWith("review-retry-back");
+
+      focusSpy.mockClear();
+      const walkthrough = renderReview({ step: 5, puzzles: [mainPuzzle()] });
+      walkthrough.effects[3].cb();
+      expect(focusSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("chains the user's retryable mistakes from the entered one without wrapping", () => {
+    const game = queueGame();
+    const puzzles = queuePuzzles();
+    const qfens = queueFens();
+
+    const start = renderReview({ game, step: 1, puzzles });
+    (buttonNamed("Retry this move").onClick as () => void)();
+    expect(lastUpdate(start.updates)).toEqual(retryState());
+
+    const fromThird = renderReview({ game, step: 3, puzzles });
+    (buttonNamed("Retry this move").onClick as () => void)();
+    expect(lastUpdate(fromThird.updates)).toEqual(
+      retryState({ index: 1, start: 1 }),
+    );
+
+    const solvingFirst = renderReview({
+      game,
+      step: 1,
+      retry: retryState(),
+      puzzles,
+    });
+    expect(visibleText(solvingFirst.markup)).toContain(
+      "Puzzle 1 of 2 · ungraded",
+    );
+    expect(solvingFirst.markup).toContain(
+      'aria-label="Retry progress, mistake 1 of 2"',
+    );
+    expect(solvingFirst.markup).toContain(">1/2<");
+    expect(solvingFirst.board?.fen).toBe(qfens[0]);
+    expect(solvingFirst.board?.interactiveColor).toBe("white");
+    (buttonById("review-retry-exit").onClick as () => void)();
+    expect(solvingFirst.updates).toEqual([{ slot: 1, value: null }]);
+
+    const skipping = renderReview({
+      game,
+      step: 1,
+      retry: retryState(),
+      puzzles,
+    });
+    (buttonById("review-retry-skip").onClick as () => void)();
+    expect(skipping.updates).toEqual([
+      { slot: 0, value: 1 },
+      { slot: 1, value: retryState({ index: 1, start: 0 }) },
+    ]);
+
+    const solvingSecond = renderReview({
+      game,
+      step: 1,
+      retry: retryState({ index: 1, start: 0 }),
+      puzzles,
+    });
+    expect(visibleText(solvingSecond.markup)).toContain(
+      "Puzzle 2 of 2 · ungraded",
+    );
+    expect(solvingSecond.markup).toContain(
+      'aria-label="Retry progress, mistake 2 of 2"',
+    );
+    expect(solvingSecond.markup).toContain(">2/2<");
+    expect(solvingSecond.board?.fen).toBe(qfens[2]);
+    const hintSecond = buttonById("review-retry-hint");
+    (hintSecond.onClick as () => void)();
+    expect(lastUpdate(solvingSecond.updates)).toEqual(
+      retryState({ index: 1, start: 0, revealed: true }),
+    );
+    (buttonById("review-retry-hint").onClick as () => void)();
+    const hintedSecond = renderReview({
+      game,
+      step: 1,
+      retry: retryState({ index: 1, start: 0, revealed: true }),
+      puzzles,
+    });
+    expect(visibleText(hintedSecond.markup)).toContain("Play Bc4 (f1 → c4).");
+    expect(hintedSecond.board?.arrows).toEqual([
+      { from: "f1", to: "c4", kind: "warning" },
+    ]);
+    expect(hintedSecond.board?.fen).toBe(qfens[2]);
+
+    const skipLast = renderReview({
+      game,
+      step: 1,
+      retry: retryState({ index: 1, start: 0 }),
+      puzzles,
+    });
+    (buttonById("review-retry-skip").onClick as () => void)();
+    expect(skipLast.updates).toEqual([
+      { slot: 0, value: 3 },
+      { slot: 1, value: null },
+    ]);
+
+    const solvedFirst = renderReview({
+      game,
+      step: 1,
+      retry: retryState({ index: 0, start: 0, solved: true, replayPly: 1 }),
+      puzzles,
+    });
+    expect(solvedFirst.buttons.map((entry) => entry.children)).toEqual([
+      "Exit retry",
+      "Next mistake",
+    ]);
+    expect(buttonById("review-retry-next").variant).toBe("primary");
+    (buttonById("review-retry-next").onClick as () => void)();
+    expect(lastUpdate(solvedFirst.updates)).toEqual(
+      retryState({ index: 1, start: 0 }),
+    );
+
+    const solvedLast = renderReview({
+      game,
+      step: 1,
+      retry: retryState({ index: 1, start: 0, solved: true, replayPly: 1 }),
+      puzzles,
+    });
+    expect(solvedLast.buttons.map((entry) => entry.children)).toEqual([
+      "Exit retry",
+      "Back to review",
+    ]);
+    expect(buttonById("review-retry-back").variant).toBe("primary");
+
+    const enteredThird = renderReview({
+      game,
+      step: 3,
+      retry: retryState({ index: 1, start: 1 }),
+      puzzles,
+    });
+    expect(visibleText(enteredThird.markup)).toContain(
+      "Puzzle 1 of 1 · ungraded",
+    );
+    expect(enteredThird.markup).toContain(
+      'aria-label="Retry progress, mistake 1 of 1"',
+    );
+    expect(enteredThird.board?.fen).toBe(qfens[2]);
+  });
+});
+
 describe("reviewKeyStep", () => {
   const plain = (key: string, extra: Record<string, unknown> = {}) => ({
     key,
@@ -1074,7 +1792,7 @@ describe("Game review locality, read-only and styling guards", () => {
       expect(source).not.toMatch(/\bfetch\s*\(/);
       expect(source).not.toMatch(/localStorage|sessionStorage|indexedDB/);
       expect(source).not.toMatch(
-        /setMetaValue|saveStored|recordPuzzleAttempt|\bpersist\b|\bgrade\s*\(/,
+        /setMetaValue|saveStored|recordPuzzleAttempt|onGrade|\bpersist\b|\bgrade\s*\(|rewards|streak|puzzleLog|\bXP\b/,
       );
     }
     const fetchSpy = vi.fn();
@@ -1084,6 +1802,97 @@ describe("Game review locality, read-only and styling guards", () => {
       clickButton("Next mistake");
       (previousMistakeButton().onClick as () => void)();
       expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("writes no storage, grading, XP or network during the full retry flow", () => {
+    const fetchSpy = vi.fn();
+    const storageSpy = {
+      getItem: vi.fn(),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    };
+    const idbSpy = { open: vi.fn() };
+    vi.stubGlobal("fetch", fetchSpy);
+    vi.stubGlobal("localStorage", storageSpy);
+    vi.stubGlobal("indexedDB", idbSpy);
+    try {
+      const game = queueGame();
+      const puzzles = queuePuzzles();
+      const entry = renderReview({ game, step: 1, puzzles });
+      (buttonNamed("Retry this move").onClick as () => void)();
+      expect(entry.updates).toHaveLength(1);
+
+      const solving = renderReview({
+        game,
+        step: 1,
+        retry: retryState(),
+        puzzles,
+      });
+      (buttonById("review-retry-hint").onClick as () => void)();
+      let out = renderReview({
+        game,
+        step: 1,
+        retry: retryState({ revealed: true }),
+        puzzles,
+      });
+      let attempt = out.board?.onAttempt as (
+        from: string,
+        to: string,
+      ) => string;
+      expect(attempt("e2", "e4")).toBe("wrong");
+      out = renderReview({
+        game,
+        step: 1,
+        retry: retryState({ wrongSan: "e4", revealed: true }),
+        puzzles,
+      });
+      attempt = out.board?.onAttempt as (from: string, to: string) => string;
+      expect(attempt("d2", "d4")).toBe("correct");
+
+      const solved = renderReview({
+        game,
+        step: 1,
+        retry: retryState({ index: 0, start: 0, solved: true, replayPly: 1 }),
+        puzzles,
+      });
+      const solvedLabels = solved.buttons.map((entry) => entry.children);
+      (buttonById("review-retry-next").onClick as () => void)();
+      (buttonById("review-retry-exit").onClick as () => void)();
+      const skipped = renderReview({
+        game,
+        step: 1,
+        retry: retryState(),
+        puzzles,
+      });
+      (buttonById("review-retry-skip").onClick as () => void)();
+      const last = renderReview({
+        game,
+        step: 3,
+        retry: retryState({ index: 1, start: 0 }),
+        puzzles,
+      });
+      (buttonById("review-retry-skip").onClick as () => void)();
+      const exited = renderReview({
+        game,
+        step: 1,
+        retry: retryState(),
+        puzzles,
+      });
+      (buttonById("review-retry-exit").onClick as () => void)();
+
+      expect(solving.updates).toHaveLength(1);
+      expect(solvedLabels).toContain("Next mistake");
+      expect(skipped.updates.length).toBeGreaterThan(0);
+      expect(last.updates.length).toBeGreaterThan(0);
+      expect(exited.updates).toEqual([{ slot: 1, value: null }]);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(storageSpy.getItem).not.toHaveBeenCalled();
+      expect(storageSpy.setItem).not.toHaveBeenCalled();
+      expect(storageSpy.removeItem).not.toHaveBeenCalled();
+      expect(idbSpy.open).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }

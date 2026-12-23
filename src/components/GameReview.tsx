@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChessBoard, type BoardArrow, type BoardMarker } from "./ChessBoard";
+import { Chess, type Square } from "chess.js";
+import {
+  ChessBoard,
+  type AttemptOutcome,
+  type BoardArrow,
+  type BoardMarker,
+} from "./ChessBoard";
 import { ReviewMeter, type ReviewMeterPoint } from "./ReviewMeter";
 import {
   Button,
@@ -8,7 +14,7 @@ import {
   type CoachBubbleProps,
   type PracticeShellProps,
 } from "./ui";
-import { ChevronLeftIcon, ChevronRightIcon } from "./Icons";
+import { ChevronLeftIcon, ChevronRightIcon, HintIcon } from "./Icons";
 import type {
   CoachGame,
   CoachGameReviewMove,
@@ -25,13 +31,14 @@ import {
   moveHeading,
   replaySanPrefix,
   resultLabel,
+  REVIEW_SETTINGS,
   verdictLabel,
   verdictTone,
 } from "../lib/gameReviewFormat";
 
 export interface GameReviewProps {
   game: CoachGame;
-  /** Pack puzzles for this game (source.gameUrl === game.url); used by retry in B-R3. */
+  /** Pack puzzles for this game (source.gameUrl === game.url). */
   puzzles: CoachPuzzle[];
   nextGame?: { id: string; opponent: string } | null;
   onOpenGame: (gameId: string) => void;
@@ -42,6 +49,31 @@ export interface ReviewKeyEventLike {
   key: string;
   defaultPrevented?: boolean;
   target?: { tagName?: string; isContentEditable?: boolean } | null;
+}
+
+interface RetryState {
+  index: number;
+  start: number;
+  revealed: boolean;
+  wrongSan: string | null;
+  solved: boolean;
+  replayPly: number;
+}
+
+type Promotion = "q" | "r" | "b" | "n";
+
+function parseUci(
+  uci: string,
+): { from: Square; to: Square; promotion?: Promotion } | null {
+  if (uci.length < 4) return null;
+  const from = uci.slice(0, 2) as Square;
+  const to = uci.slice(2, 4) as Square;
+  const raw = uci[4];
+  const promotion =
+    raw === "q" || raw === "r" || raw === "b" || raw === "n"
+      ? raw
+      : undefined;
+  return promotion ? { from, to, promotion } : { from, to };
 }
 
 /** Maps a window keydown to the next review step, or null when ignored. */
@@ -94,15 +126,19 @@ function resultTone(result: string): "success" | "danger" | "neutral" {
 
 export function GameReview({
   game,
+  puzzles,
   nextGame,
   onOpenGame,
   onExit,
 }: GameReviewProps) {
   const review = game.review!;
   const [step, setStep] = useState(0);
+  const [retry, setRetry] = useState<RetryState | null>(null);
+  const inRetry = retry !== null;
 
   useEffect(() => {
     setStep(0);
+    setRetry(null);
   }, [game.id]);
 
   const derived = useMemo(() => deriveLegacyMoves(review), [review]);
@@ -114,6 +150,7 @@ export function GameReview({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (inRetry) return;
       const target = event.target as {
         tagName?: string;
         isContentEditable?: boolean;
@@ -133,7 +170,7 @@ export function GameReview({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [current, maxStep]);
+  }, [current, maxStep, inRetry]);
 
   const keyMoments = useMemo(() => keyMomentsOf(moves), [moves]);
   const keyPlies = keyMoments.map((moment) => moment.ply);
@@ -156,6 +193,101 @@ export function GameReview({
     }
     return list;
   }, [review, moves]);
+
+  const allRetryable = useMemo(() => {
+    const queue: Array<{ ply: number; puzzle: CoachPuzzle }> = [];
+    for (const entry of moves) {
+      if (
+        !entry.byUser ||
+        (entry.grade !== "mistake" && entry.grade !== "blunder")
+      ) {
+        continue;
+      }
+      const puzzle = puzzles.find(
+        (candidate) =>
+          candidate.source.gameUrl === game.url &&
+          candidate.source.ply === entry.ply &&
+          candidate.solutionUci.length > 0 &&
+          candidate.solutionSan.length > 0,
+      );
+      if (puzzle) queue.push({ ply: entry.ply, puzzle });
+    }
+    return queue.sort((a, b) => a.ply - b.ply);
+  }, [moves, puzzles, game.url]);
+
+  const retryItem = retry ? allRetryable[retry.index] ?? null : null;
+  const retryPuzzle = retryItem?.puzzle ?? null;
+  const retryTotal = retry ? allRetryable.length - retry.start : 0;
+  const retryPosition = retry ? retry.index - retry.start + 1 : 0;
+  const retryHasNext = retry ? retry.index + 1 < allRetryable.length : false;
+  const retryFen =
+    retryItem && retryPuzzle
+      ? fens[retryItem.ply - 1] ?? retryPuzzle.fen ?? fens[0] ?? ""
+      : fens[0] ?? "";
+
+  const retryLineFens = useMemo(() => {
+    if (!retryPuzzle || !retryFen) return [];
+    const list = [retryFen];
+    const chess = new Chess(retryFen);
+    for (const uci of retryPuzzle.solutionUci) {
+      const move = parseUci(uci);
+      if (!move) break;
+      try {
+        if (!chess.move(move)) break;
+      } catch {
+        break;
+      }
+      list.push(chess.fen());
+    }
+    return list;
+  }, [retryPuzzle, retryFen]);
+
+  const replayTotal = retryPuzzle
+    ? Math.min(retryPuzzle.solutionSan.length, retryLineFens.length - 1)
+    : 0;
+
+  useEffect(() => {
+    if (
+      !retry ||
+      !retry.solved ||
+      !retryItem ||
+      !retryPuzzle ||
+      retry.replayPly >= replayTotal
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setRetry((state) =>
+        state && state.solved && state.index === retry.index
+          ? {
+              ...state,
+              replayPly: Math.min(replayTotal, state.replayPly + 1),
+            }
+          : state,
+      );
+    }, REVIEW_SETTINGS.replayDelayMs);
+    return () => window.clearTimeout(timer);
+  }, [
+    retry?.solved,
+    retry?.replayPly,
+    retry?.index,
+    replayTotal,
+    retryItem,
+    retryPuzzle,
+  ]);
+
+  useEffect(() => {
+    if (!retry) return;
+    const id = retry.solved
+      ? retryHasNext
+        ? "review-retry-next"
+        : "review-retry-back"
+      : "review-retry-hint";
+    if (typeof document !== "undefined") {
+      const element = document.getElementById(id) as HTMLButtonElement | null;
+      if (element && !element.disabled) element.focus();
+    }
+  }, [retry?.index, retry?.solved]);
 
   const opening = game.opening.ecoName ?? game.opening.ecoCode ?? "Opening";
   const isSummary = current === 0 || current === maxStep;
@@ -216,9 +348,7 @@ export function GameReview({
     const missed = shownMove.missed ?? null;
     const label = verdictLabel(grade, missed);
     if (label) {
-      moveBadge = (
-        <Pill tone={verdictTone(grade, missed)}>{label}</Pill>
-      );
+      moveBadge = <Pill tone={verdictTone(grade, missed)}>{label}</Pill>;
     }
     if (missed || grade === "mistake" || grade === "blunder") {
       bubbleTone = "warning";
@@ -266,8 +396,61 @@ export function GameReview({
     }
   }
 
+  const retryActive = Boolean(retry && retryItem && retryPuzzle);
+  let retryHeading = "Find a better move";
+  let retryBody = "";
+  let retryNote = "";
+  let retryTone: CoachBubbleProps["tone"] = "muted";
+  let retryArrows: BoardArrow[] = [];
+  let retryFenNow = retryFen;
+  if (retry && retryItem && retryPuzzle) {
+    const bestUci =
+      retryPuzzle.solutionUci[0] ?? retryPuzzle.bestMove.uci ?? "";
+    const bestSan =
+      retryPuzzle.bestMove.san || retryPuzzle.solutionSan[0] || "";
+    const playedSan = retryPuzzle.source.playedSan;
+    const bestMove = parseUci(bestUci);
+    const queueNote = `Puzzle ${retryPosition} of ${retryTotal} · ungraded`;
+    const solvingBody = `In this game you played ${playedSan} (move ${retryPuzzle.source.moveNumber}). Find the move the engine preferred.`;
+    let showArrow = false;
+    if (retry.solved) {
+      retryHeading = `Correct — ${bestSan}`;
+      retryBody = `${bestSan} is the move. In the game you played ${playedSan}.`;
+      retryNote = `Line: ${retryPuzzle.solutionSan.slice(0, 6).join(" ")}`;
+      retryTone = "success";
+      showArrow = true;
+    } else if (retry.wrongSan !== null) {
+      retryHeading = "Not quite";
+      retryBody = `${retry.wrongSan} isn't the move. The engine preferred ${bestSan}.`;
+      retryNote = queueNote;
+      retryTone = "warning";
+      showArrow = true;
+    } else if (retry.revealed) {
+      retryHeading = "Find a better move";
+      retryBody = `${solvingBody} Play ${bestSan} (${bestMove?.from ?? ""} → ${bestMove?.to ?? ""}).`;
+      retryNote = queueNote;
+      showArrow = true;
+    } else {
+      retryBody = solvingBody;
+      retryNote = queueNote;
+    }
+    if (showArrow && bestMove) {
+      retryArrows = [
+        { from: bestMove.from, to: bestMove.to, kind: "warning" },
+      ];
+    }
+    if (retry.solved) {
+      retryFenNow =
+        retryLineFens[
+          Math.min(retryLineFens.length - 1, Math.max(0, retry.replayPly))
+        ] ?? retryFen;
+    }
+  }
+
   let announcement: string;
-  if (moves.length === 0) {
+  if (retryActive) {
+    announcement = `${retryHeading}. ${retryBody}${retryNote ? ` ${retryNote}` : ""}`;
+  } else if (moves.length === 0) {
     announcement =
       "Moves unavailable. This game's stored moves could not be replayed.";
   } else if (isSummary) {
@@ -293,6 +476,9 @@ export function GameReview({
   const previousKey = [...keyPlies].reverse().find((ply) => ply < current);
   const nextKey = keyPlies.find((ply) => ply > current);
   const nextKeyIndex = nextKey !== undefined ? keyPlies.indexOf(nextKey) + 1 : 0;
+  const shownRetryIndex = shownMove
+    ? allRetryable.findIndex((item) => item.ply === shownMove.ply)
+    : -1;
 
   const valueText = (target: number): string => {
     if (moves.length === 0) return "Review unavailable";
@@ -300,9 +486,8 @@ export function GameReview({
     if (target >= maxStep) return "Final position";
     const entry = moves[target - 1];
     if (!entry) return "Starting position";
-    const label = (
-      verdictLabel(entry.grade ?? null, entry.missed ?? null) ?? "no verdict"
-    ).toLowerCase();
+    const label =
+      verdictLabel(entry.grade ?? null, entry.missed ?? null) ?? "no verdict";
     return `After ${moveHeading(entry)}, ${label}, evaluation ${formatEvalText(
       entry.evalAfter,
     )}`;
@@ -310,6 +495,94 @@ export function GameReview({
 
   const seek = (target: number) => {
     setStep(Math.max(0, Math.min(maxStep, target)));
+  };
+
+  const startRetry = (index: number) => {
+    setRetry({
+      index,
+      start: index,
+      revealed: false,
+      wrongSan: null,
+      solved: false,
+      replayPly: 0,
+    });
+  };
+
+  const exitRetry = () => setRetry(null);
+
+  const advanceRetry = () => {
+    if (!retry || !retryHasNext) return;
+    setRetry({
+      index: retry.index + 1,
+      start: retry.start,
+      revealed: false,
+      wrongSan: null,
+      solved: false,
+      replayPly: 0,
+    });
+  };
+
+  const handleHint = () => {
+    if (!retry || retry.solved || retry.revealed || retry.wrongSan !== null) {
+      return;
+    }
+    setRetry({ ...retry, revealed: true });
+  };
+
+  const skipRetry = () => {
+    if (!retry || !retryItem) return;
+    setStep(retryItem.ply);
+    if (retryHasNext) advanceRetry();
+    else setRetry(null);
+  };
+
+  const attemptRetry = (from: string, to: string): AttemptOutcome => {
+    if (!retry || !retryItem || !retryPuzzle || retry.solved) {
+      return "ignored";
+    }
+    const expectedUci = retryPuzzle.solutionUci[0];
+    if (!expectedUci) return "ignored";
+    const chess = new Chess(retryFen);
+    try {
+      const piece = chess.get(from as Square);
+      let promotion: Promotion | undefined;
+      if (
+        piece?.type === "p" &&
+        ((piece.color === "w" && to.endsWith("8")) ||
+          (piece.color === "b" && to.endsWith("1")))
+      ) {
+        const parsed = parseUci(expectedUci);
+        promotion =
+          parsed && parsed.from === from && parsed.to === to
+            ? parsed.promotion ?? "q"
+            : "q";
+      }
+      const played = chess.move({
+        from: from as Square,
+        to: to as Square,
+        ...(promotion ? { promotion } : {}),
+      });
+      if (!played) return "ignored";
+      const playedUci = `${played.from}${played.to}${played.promotion ?? ""}`;
+      if (
+        playedUci === expectedUci ||
+        played.san === retryPuzzle.solutionSan[0]
+      ) {
+        setStep(retryItem.ply);
+        setRetry({ ...retry, wrongSan: null, solved: true, replayPly: 1 });
+        return "correct";
+      }
+      setStep(retryItem.ply);
+      setRetry({
+        ...retry,
+        wrongSan: played.san,
+        solved: false,
+        replayPly: 0,
+      });
+      return "wrong";
+    } catch {
+      return "ignored";
+    }
   };
 
   const meterNode = (
@@ -331,6 +604,7 @@ export function GameReview({
   let coach: CoachBubbleProps;
   let actions: ReactNode;
   let meter: PracticeShellProps["meter"];
+  let actionColumns: 2 | 3 = 3;
 
   if (moves.length === 0) {
     coach = {
@@ -349,10 +623,100 @@ export function GameReview({
         Back
       </Button>
     );
+  } else if (retryActive && retry) {
+    coach = {
+      heading: retryHeading,
+      side: game.userColor,
+      tone: retryTone,
+      badge: <Pill tone="neutral">Retry</Pill>,
+      children: retryBody,
+      note: { text: retryNote },
+      tall: true,
+    };
+    meter = {
+      value: retryPosition,
+      max: retryTotal,
+      label: `Retry progress, mistake ${retryPosition} of ${retryTotal}`,
+      count: `${retryPosition}/${retryTotal}`,
+    };
+    actionColumns = retry.solved ? 2 : 3;
+    actions = retry.solved ? (
+      <>
+        <Button
+          id="review-retry-exit"
+          variant="secondary"
+          size="sm"
+          block
+          onClick={exitRetry}
+        >
+          Exit retry
+        </Button>
+        {retryHasNext ? (
+          <Button
+            id="review-retry-next"
+            variant="primary"
+            size="sm"
+            block
+            onClick={advanceRetry}
+          >
+            Next mistake
+          </Button>
+        ) : (
+          <Button
+            id="review-retry-back"
+            variant="primary"
+            size="sm"
+            block
+            onClick={exitRetry}
+          >
+            Back to review
+          </Button>
+        )}
+      </>
+    ) : (
+      <>
+        <Button
+          id="review-retry-hint"
+          variant="secondary"
+          size="sm"
+          stacked
+          block
+          icon={<HintIcon className="h-5 w-5" />}
+          disabled={retry.revealed || retry.wrongSan !== null}
+          onClick={handleHint}
+        >
+          Hint
+        </Button>
+        <Button
+          id="review-retry-exit"
+          variant="secondary"
+          size="sm"
+          stacked
+          block
+          icon={<ChevronLeftIcon className="h-5 w-5" />}
+          onClick={exitRetry}
+        >
+          Exit retry
+        </Button>
+        <Button
+          id="review-retry-skip"
+          variant="secondary"
+          size="sm"
+          stacked
+          block
+          icon={<ChevronRightIcon className="h-5 w-5" />}
+          onClick={skipRetry}
+        >
+          Skip
+        </Button>
+      </>
+    );
   } else if (isSummary) {
     coach = {
       heading: "Game summary",
-      badge: <Pill tone={resultTone(game.result)}>{resultLabel(game.result)}</Pill>,
+      badge: (
+        <Pill tone={resultTone(game.result)}>{resultLabel(game.result)}</Pill>
+      ),
       children: summaryBody,
       note: summaryNote ? { text: summaryNote } : undefined,
       tall: true,
@@ -442,6 +806,17 @@ export function GameReview({
       children: moveBody ?? undefined,
       note: moveNote,
       tall: true,
+      action:
+        shownRetryIndex >= 0 ? (
+          <Button
+            variant="primary"
+            size="sm"
+            block
+            onClick={() => startRetry(shownRetryIndex)}
+          >
+            Retry this move
+          </Button>
+        ) : undefined,
     };
     meter = { node: meterNode, label: "Evaluation meter" };
     actions = (
@@ -488,6 +863,17 @@ export function GameReview({
     );
   }
 
+  const boardFen = retryActive ? retryFenNow : fens[current] ?? fens[0];
+  const boardMarkers = retryActive ? [] : markers;
+  const boardArrows = retryActive ? retryArrows : arrows;
+  const boardInteractive =
+    retryActive && retry && !retry.solved ? game.userColor : undefined;
+  const boardAttempt =
+    retryActive && retry && !retry.solved ? attemptRetry : undefined;
+  const boardLabel = retryActive
+    ? `Game review board, you played ${game.userColor}, retry position.`
+    : `Game review board, you played ${game.userColor}, ${moveText}.`;
+
   return (
     <div className="player-screen">
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
@@ -499,14 +885,17 @@ export function GameReview({
         coach={coach}
         meter={meter}
         actions={actions}
+        actionColumns={actionColumns}
       >
         <ChessBoard
-          fen={fens[current] ?? fens[0]}
+          fen={boardFen}
           orientation={game.userColor}
-          markers={markers}
-          arrows={arrows}
+          interactiveColor={boardInteractive}
+          markers={boardMarkers}
+          arrows={boardArrows}
           animatePosition
-          ariaLabel={`Game review board, you played ${game.userColor}, ${moveText}.`}
+          onAttempt={boardAttempt}
+          ariaLabel={boardLabel}
           ariaDescription={`Game review. ${announcement}`}
         />
       </PracticeShell>
