@@ -1,8 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { registerSW } from "virtual:pwa-register";
-import "cm-chessboard/assets/chessboard.css";
-import "cm-chessboard/assets/extensions/markers/markers.css";
-import "cm-chessboard/assets/extensions/arrows/arrows.css";
+import "./chessboard-subset.css";
 import "./index.css";
 import App from "./App";
 

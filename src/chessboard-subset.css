@@ -1,0 +1,141 @@
+/* Minimal cm-chessboard subset: base board/default theme + used markers/arrows.
+   Vendored per work/size/continuity-trims-20261222.md (T2). */
+
+.cm-chessboard .board.input-enabled .square {
+  cursor: pointer;
+}
+
+.cm-chessboard .coordinates,
+.cm-chessboard .markers-layer,
+.cm-chessboard .pieces-layer,
+.cm-chessboard .markers-top-layer {
+  pointer-events: none;
+}
+
+.cm-chessboard-accessibility.visually-hidden {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.cm-chessboard.default .board .square.white {
+  fill: #ecdab9;
+}
+
+.cm-chessboard.default .board .square.black {
+  fill: #c5a076;
+}
+
+.cm-chessboard.default.border-type-thin .board .border {
+  stroke: #c5a076;
+  stroke-width: 0.7%;
+  fill: #c5a076;
+}
+
+.cm-chessboard.default.border-type-none .board .border {
+  stroke: #c5a076;
+  stroke-width: 0;
+  fill: #c5a076;
+}
+
+.cm-chessboard.default.border-type-frame .board .border {
+  fill: #ecdab9;
+  stroke: none;
+}
+
+.cm-chessboard.default.border-type-frame .board .border-inner {
+  fill: #c5a076;
+  stroke: #c5a076;
+  stroke-width: 0.7%;
+}
+
+.cm-chessboard.default .coordinates {
+  pointer-events: none;
+  user-select: none;
+}
+
+.cm-chessboard.default .coordinates .coordinate {
+  fill: #b5936d;
+  font-size: 7px;
+  cursor: default;
+}
+
+.cm-chessboard.default .coordinates .coordinate.black {
+  fill: #eeddbf;
+}
+
+.cm-chessboard.default .coordinates .coordinate.white {
+  fill: #b5936d;
+}
+
+.cm-chessboard .keyboard-focus-indicator .keyboard-focus {
+  fill: none;
+  stroke: #0066cc;
+  stroke-width: 3px;
+  pointer-events: none;
+}
+
+.cm-chessboard .keyboard-focus-indicator .keyboard-from-square {
+  fill: rgba(0, 102, 204, 0.3);
+  stroke: #0066cc;
+  stroke-width: 2px;
+  pointer-events: none;
+}
+
+.cm-chessboard:focus {
+  outline: 2px solid #0066cc;
+  outline-offset: 2px;
+}
+
+.cm-chessboard .markers {
+  pointer-events: none;
+}
+
+.cm-chessboard .markers .marker.marker-frame {
+  stroke: black;
+  stroke-width: 1.8px;
+  opacity: 0.5;
+}
+
+.cm-chessboard .markers .marker.marker-circle-primary {
+  stroke: blue;
+  stroke-width: 3px;
+  opacity: 0.4;
+}
+
+.cm-chessboard .markers .marker.marker-circle-danger {
+  stroke: red;
+  stroke-width: 3px;
+  opacity: 0.4;
+}
+
+.cm-chessboard .markers .marker.marker-square {
+  fill: black;
+  opacity: 0.11;
+}
+
+.cm-chessboard .markers .marker.marker-dot {
+  fill: black;
+  opacity: 0.2;
+}
+
+.cm-chessboard .markers .marker.marker-bevel {
+  fill: black;
+  opacity: 0.2;
+}
+
+.cm-chessboard .arrow-warning .arrow-head {
+  fill: orange;
+  fill-rule: nonzero;
+}
+
+.cm-chessboard .arrow-warning .arrow-line {
+  stroke: orange;
+  stroke-linecap: round;
+  opacity: 0.6;
+}

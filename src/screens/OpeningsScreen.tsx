@@ -16,6 +16,7 @@ import {
   IconButton,
   ScreenHeader,
   SegmentedControl,
+  StickyNext,
 } from "../components/ui";
 import {
   LONDON_GUIDE_TITLE,
@@ -103,6 +104,24 @@ export function OpeningsScreen({
     };
   });
   const noMatches = isSearching && groups.every((g) => g.visibleLines.length === 0);
+  const stickyGroup =
+    !isSearching && expanded[selectedColor]
+      ? groups.find(({ group }) => group.color === selectedColor)
+      : undefined;
+  const stickyGuide = stickyGroup
+    ? showsStudyGuide(selectedColor, query)
+      ? pickStudyGuideRoot(stickyGroup.allLines)
+      : null
+    : null;
+  const stickyLine =
+    stickyGroup && !stickyGuide
+      ? stickyGroup.allLines.find(
+          (line) =>
+            line.id ===
+            (pickGroupDrillLineId(stickyGroup.allLines, progress, today) ??
+              stickyGroup.allLines[0]?.id),
+        )
+      : undefined;
 
   useLayoutEffect(() => {
     if (!isSearching && wasSearchingRef.current) {
@@ -130,7 +149,7 @@ export function OpeningsScreen({
   }, [pendingScrollRef, query, expanded]);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-3 pb-20">
       <ScreenHeader
         eyebrow="Repertoire"
         title="Openings"
@@ -367,6 +386,22 @@ export function OpeningsScreen({
           );
         })}
       </div>
+      )}
+
+      {(stickyGuide || stickyLine) && (
+        <StickyNext label="Openings next step">
+          <Button
+            variant="primary"
+            block
+            onClick={() =>
+              stickyGuide
+                ? onOpenGuide(stickyGuide.id)
+                : stickyLine && onLearn(stickyLine.id)
+            }
+          >
+            Continue · {stickyGuide ? LONDON_GUIDE_TITLE : stickyLine?.name}
+          </Button>
+        </StickyNext>
       )}
     </div>
   );

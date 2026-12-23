@@ -130,7 +130,7 @@ function pngChunk(type, data) {
   return Buffer.concat([length, typeBuffer, data, crc]);
 }
 
-function encodePng(width, height, rgba) {
+function encodeRgbaPng(width, height, rgba) {
   const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
@@ -154,6 +154,77 @@ function encodePng(width, height, rgba) {
     pngChunk("IDAT", idat),
     pngChunk("IEND", Buffer.alloc(0)),
   ]);
+}
+
+function encodePng(width, height, rgba) {
+  const palette = [];
+  const indexByColor = new Map();
+  const indices = Buffer.alloc(width * height);
+  for (let i = 0; i < width * height; i += 1) {
+    const offset = i * 4;
+    const key =
+      ((rgba[offset] << 24) |
+        (rgba[offset + 1] << 16) |
+        (rgba[offset + 2] << 8) |
+        rgba[offset + 3]) >>>
+      0;
+    let index = indexByColor.get(key);
+    if (index === undefined) {
+      index = palette.length;
+      if (index >= 256) {
+        return encodeRgbaPng(width, height, rgba);
+      }
+      indexByColor.set(key, index);
+      palette.push([
+        rgba[offset],
+        rgba[offset + 1],
+        rgba[offset + 2],
+        rgba[offset + 3],
+      ]);
+    }
+    indices[i] = index;
+  }
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 3; // indexed palette
+  ihdr[10] = 0;
+  ihdr[11] = 0;
+  ihdr[12] = 0;
+
+  const stride = width + 1;
+  const raw = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y += 1) {
+    raw[y * stride] = 0; // filter: none
+    indices.copy(raw, y * stride + 1, y * width, (y + 1) * width);
+  }
+  const plte = Buffer.alloc(palette.length * 3);
+  const alpha = Buffer.alloc(palette.length);
+  palette.forEach(([r, g, b, a], i) => {
+    plte[i * 3] = r;
+    plte[i * 3 + 1] = g;
+    plte[i * 3 + 2] = b;
+    alpha[i] = a;
+  });
+  let trnsLength = alpha.length;
+  while (trnsLength > 0 && alpha[trnsLength - 1] === 255) {
+    trnsLength -= 1;
+  }
+  const chunks = [
+    signature,
+    pngChunk("IHDR", ihdr),
+    pngChunk("PLTE", plte),
+  ];
+  if (trnsLength > 0) {
+    chunks.push(pngChunk("tRNS", alpha.subarray(0, trnsLength)));
+  }
+  chunks.push(
+    pngChunk("IDAT", deflateSync(raw, { level: 9 })),
+    pngChunk("IEND", Buffer.alloc(0)),
+  );
+  return Buffer.concat(chunks);
 }
 
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">

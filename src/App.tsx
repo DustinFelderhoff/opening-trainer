@@ -61,10 +61,14 @@ import {
   commitGrade,
   commitPotdAttempt,
   commitPuzzleAttempt,
+  effectiveNewLineLimit,
   emptyProgress,
   markLineLearned,
+  NEW_LINES_PER_DAY,
   progressImportSummary,
   PROGRESS_RESET_SUMMARY,
+  readNewLinesBoost,
+  readNewLinesPerDay,
 } from "./lib/progress";
 import {
   emptyProfile,
@@ -79,11 +83,13 @@ import { todayISO } from "./lib/srs";
 import type { BandId, PuzzleFocus, PuzzleSourceId, ReviewMode } from "./lib/types";
 import {
   clearProgress,
+  getMetaValue,
   isNewerDatabaseError,
   loadCheckpointGateCache,
   loadProgress,
   saveCheckpointGateCache,
   saveProgress,
+  setMetaValue,
 } from "./lib/storage";
 import type { Color, ProgressData } from "./lib/types";
 import { DrillScreen, type GradeOutcome } from "./screens/DrillScreen";
@@ -206,6 +212,18 @@ export default function App() {
   const [gateCache, setGateCache] = useState<CheckpointGateCache | null>(null);
   const [gateRunning, setGateRunning] = useState(false);
   const [focusFlowState, setFocusFlowState] = useState<FocusFlowState | null>(null);
+  const [newLinesPerDay, setNewLinesPerDay] = useState(NEW_LINES_PER_DAY);
+  const [newLinesBoost, setNewLinesBoost] = useState<{
+    date: string;
+    extra: number;
+  } | null>(null);
+  const now = todayISO();
+  const limitToday = effectiveNewLineLimit(
+    newLinesPerDay,
+    newLinesBoost?.extra ?? 0,
+    newLinesBoost?.date ?? null,
+    now,
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -345,12 +363,18 @@ export default function App() {
       import("./lib/coachHistory")
         .then((module) => module.loadStoredCoachPack())
         .catch(() => null),
+      getMetaValue("newLinesPerDay").catch(() => undefined),
+      getMetaValue("newLinesBoost").catch(() => undefined),
     ])
-      .then(([data, storedPack]) => {
+      .then(([data, storedPack, rawPerDay, rawBoost]) => {
         if (cancelled) {
           return;
         }
         const today = todayISO();
+        const perDay = readNewLinesPerDay(rawPerDay);
+        const boostExtra = readNewLinesBoost(rawBoost, today);
+        setNewLinesPerDay(perDay);
+        setNewLinesBoost(boostExtra > 0 ? { date: today, extra: boostExtra } : null);
         const hasDuePersonal = storedPack
           ? dueCoachPuzzleIds(storedPack, data, today).length +
               dueCoachOpeningCardIds(storedPack, data, today).length >
@@ -361,6 +385,7 @@ export default function App() {
           repertoire,
           today,
           hasDuePersonal,
+          perDay + boostExtra,
         );
         setCoachPack(storedPack);
         progressRef.current = adjusted;
@@ -410,6 +435,42 @@ export default function App() {
       );
     });
   };
+  const openToday = () => {
+    setView({ kind: "tabs", tab: "today" });
+  };
+  const applyResult = (result: {
+    progress: ProgressData;
+    unlockedBadgeIds: string[];
+  }) => {
+    progressRef.current = result.progress;
+    setProgress(result.progress);
+    persist(result.progress);
+    if (result.unlockedBadgeIds.length > 0) {
+      setBadgeAnnouncements((previous) => [
+        ...previous,
+        ...result.unlockedBadgeIds.filter((id) => !previous.includes(id)),
+      ]);
+    }
+  };
+  const saveMeta = (key: string, value: unknown) => {
+    void setMetaValue(key, value).catch(() => undefined);
+  };
+
+  const handleNewLinesPerDayChange = (limit: number) => {
+    const next = readNewLinesPerDay(limit);
+    setNewLinesPerDay(next);
+    saveMeta("newLinesPerDay", next);
+  };
+
+  const handleLearnMoreNewLines = () => {
+    const today = todayISO();
+    const next = {
+      date: today,
+      extra: readNewLinesBoost(newLinesBoost, today) + NEW_LINES_PER_DAY,
+    };
+    setNewLinesBoost(next);
+    saveMeta("newLinesBoost", next);
+  };
 
   const updateProgress = (
     updater: (current: ProgressData) => ProgressData,
@@ -433,7 +494,7 @@ export default function App() {
     if (!current) {
       return;
     }
-    const queue = buildTodayQueue(repertoire, current, todayISO());
+    const queue = buildTodayQueue(repertoire, current, todayISO(), limitToday);
     const firstLineId = queue[0];
     if (!firstLineId) {
       return;
@@ -508,15 +569,7 @@ export default function App() {
       undefined,
       lineIdsByColor,
     );
-    progressRef.current = result.progress;
-    setProgress(result.progress);
-    persist(result.progress);
-    if (result.unlockedBadgeIds.length > 0) {
-      setBadgeAnnouncements((previous) => [
-        ...previous,
-        ...result.unlockedBadgeIds.filter((id) => !previous.includes(id)),
-      ]);
-    }
+    applyResult(result);
     return {
       xpGained: result.xpGained,
       masteryBonus: result.masteryBonus,
@@ -593,7 +646,7 @@ export default function App() {
     }
     setLastSummary(summarizeSession(session, false));
     setSession(null);
-    setView({ kind: "tabs", tab: "today" });
+    openToday();
   };
 
   const finishLearnOrDrill = (returnTo: LearnReturnTo) => {
@@ -618,7 +671,7 @@ export default function App() {
         }));
       }
       setPendingCardReturn(null);
-      setView({ kind: "tabs", tab: "today" });
+      openToday();
       return;
     }
     if (returnTo === "puzzles") {
@@ -722,7 +775,7 @@ export default function App() {
     resetPlayState();
     setStorageError(null);
     setNotice({ tone: "success", text: progressImportSummary(merged) });
-    setView({ kind: "tabs", tab: "today" });
+    openToday();
   };
 
   const handlePuzzleAttempt = (
@@ -744,15 +797,7 @@ export default function App() {
         today,
         lineIdsByColor,
       );
-      progressRef.current = result.progress;
-      setProgress(result.progress);
-      persist(result.progress);
-      if (result.unlockedBadgeIds.length > 0) {
-        setBadgeAnnouncements((previous) => [
-          ...previous,
-          ...result.unlockedBadgeIds.filter((id) => !previous.includes(id)),
-        ]);
-      }
+      applyResult(result);
       return {
         xpGained: result.xpGained,
         unlockedBadgeIds: result.unlockedBadgeIds,
@@ -818,15 +863,7 @@ export default function App() {
         lineIdsByColor,
       );
     }
-    progressRef.current = result.progress;
-    setProgress(result.progress);
-    persist(result.progress);
-    if (result.unlockedBadgeIds.length > 0) {
-      setBadgeAnnouncements((previous) => [
-        ...previous,
-        ...result.unlockedBadgeIds.filter((id) => !previous.includes(id)),
-      ]);
-    }
+    applyResult(result);
     return {
       xpGained: result.xpGained,
       unlockedBadgeIds: result.unlockedBadgeIds,
@@ -1025,21 +1062,22 @@ export default function App() {
     setProgress(fresh);
     setCoachPack(null);
     setFocusFlowState(emptyFocusFlowState());
+    setNewLinesPerDay(NEW_LINES_PER_DAY);
+    setNewLinesBoost(null);
     finishCoachRun(null);
     resetPlayState();
     setStorageError(null);
     setNotice({ tone: "success", text: PROGRESS_RESET_SUMMARY });
-    setView({ kind: "tabs", tab: "today" });
+    openToday();
   };
 
   const handleSetFinished = (summary: LastSetSummary) => {
     if (setOrigin !== "today") return;
     setLastSet(summary);
     setSetOrigin("puzzles");
-    setView({ kind: "tabs", tab: "today" });
+    openToday();
   };
 
-  const now = todayISO();
   const dailyPlan =
     progress && corePack
       ? buildDailyPlan({
@@ -1051,6 +1089,7 @@ export default function App() {
           checkpoints: CHECKPOINTS,
           gateCache: gateCache ?? emptyGateCache(),
           coachPack,
+          newLineLimit: limitToday,
         })
       : null;
   const focusBand: BandId =
@@ -1143,6 +1182,8 @@ export default function App() {
             setView({ kind: "focus", returnTab: "today" });
           }}
           focusSummary={focusSummary}
+          newLineLimit={limitToday}
+          onLearnMoreNewLines={handleLearnMoreNewLines}
           onStartPuzzleSet={() => {
             setNotice(null);
             setSetOrigin("today");
@@ -1207,7 +1248,7 @@ export default function App() {
               Loading puzzles…
             </p>
           }
-          onBack={() => setView({ kind: "tabs", tab: "today" })}
+          onBack={openToday}
           render={(Screen) => (
             <Screen
               progress={progress}
@@ -1270,7 +1311,7 @@ export default function App() {
               Loading Settings…
             </p>
           }
-          onBack={() => setView({ kind: "tabs", tab: "today" })}
+          onBack={openToday}
           render={(Screen) => (
             <Screen
               progress={progress}
@@ -1291,11 +1332,14 @@ export default function App() {
               onReplaceProgress={handleReplaceProgress}
               onResetProgress={handleResetProgress}
               onSaveUsername={handleSaveUsername}
-              onOpenToday={() => setView({ kind: "tabs", tab: "today" })}
+              onOpenToday={openToday}
               onOpenCrush={() => {
                 previousTabRef.current = "settings";
                 setView({ kind: "tabs", tab: "crush" });
               }}
+              newLinesPerDay={newLinesPerDay}
+              onNewLinesPerDayChange={handleNewLinesPerDayChange}
+              onDone={openToday}
             />
           )}
         />
@@ -1310,7 +1354,7 @@ export default function App() {
       if (pendingScrollRef.current?.tab === "today") {
         skipScrollResetRef.current = true;
       }
-      setView({ kind: "tabs", tab: "today" });
+      openToday();
     };
     content = reviewGame ? (
       <LazyScreen

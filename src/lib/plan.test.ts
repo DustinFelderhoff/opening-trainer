@@ -188,6 +188,46 @@ describe("buildDailyPlan", () => {
     ]);
   });
 
+  it("threads newLineLimit into planned new lines and the Today queue", () => {
+    const core = loadCore();
+    const repertoire7 = {
+      openings: ["l1", "l2", "l3", "l4", "l5", "l6", "l7"].map((id) => ({ id })),
+    };
+    const ids = ["l1", "l2", "l3", "l4", "l5"];
+    const progress: ProgressData = {
+      ...emptyProgress(),
+      cards: Object.fromEntries(
+        ids.map((id) => [
+          id,
+          {
+            lineId: id,
+            ease: 2.5,
+            intervalDays: 1,
+            reps: 1,
+            due: "2026-12-20",
+            lapses: 0,
+          },
+        ]),
+      ),
+      introduced: Object.fromEntries(ids.map((id) => [id, "2026-12-19"])),
+    };
+    const base = {
+      today: "2026-12-19",
+      progress,
+      profile: null,
+      repertoire: repertoire7,
+      corePack: core,
+      checkpoints: [],
+      gateCache: emptyGateCacheForTest(),
+    };
+    const defaultPlan = buildDailyPlan(base);
+    expect(defaultPlan.lineReview.newLines).toEqual([]);
+    expect(defaultPlan.lineReview.queue).toEqual([]);
+    const boosted = buildDailyPlan({ ...base, newLineLimit: 10 });
+    expect(boosted.lineReview.newLines).toEqual(["l6", "l7"]);
+    expect(boosted.lineReview.queue).toEqual(["l6", "l7"]);
+  });
+
   it("builds in <=5 ms on the real core pack", () => {
     const core = loadCore();
     const input = {

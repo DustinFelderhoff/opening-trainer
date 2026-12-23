@@ -13,7 +13,7 @@ import {
 import { ensurePersisted, type PersistenceInfo } from "../lib/persist";
 import { normalizeChesscomUsername } from "../lib/profile";
 import { coachOutcomeTone, type CoachOutcome } from "../lib/coachErrors";
-import { plural } from "../lib/progress";
+import { NEW_LINES_CHOICES, plural } from "../lib/progress";
 import {
   BADGE_DEFINITIONS,
   emptyRewards,
@@ -29,6 +29,8 @@ import {
   Eyebrow,
   ProgressBar,
   ScreenHeader,
+  SegmentedControl,
+  StickyNext,
 } from "../components/ui";
 
 export interface CoachRunViewLike {
@@ -55,6 +57,9 @@ interface SettingsScreenProps {
   onSaveUsername: (username: string | null) => Promise<void>;
   onOpenToday?: () => void;
   onOpenCrush?: () => void;
+  newLinesPerDay: number;
+  onNewLinesPerDayChange: (limit: number) => void;
+  onDone: () => void;
 }
 
 const ABOUT_LINK_CLASS =
@@ -91,6 +96,9 @@ export function SettingsScreen({
   onSaveUsername,
   onOpenToday,
   onOpenCrush,
+  newLinesPerDay,
+  onNewLinesPerDayChange,
+  onDone,
 }: SettingsScreenProps) {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [packNotice, setPackNotice] = useState<string | null>(null);
@@ -323,7 +331,7 @@ export function SettingsScreen({
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-5 pb-20">
       <ScreenHeader
         eyebrow="App"
         title="Settings"
@@ -629,6 +637,22 @@ export function SettingsScreen({
           ))}
         </dl>
 
+        <h2 className="mt-5 font-display text-xl font-semibold text-ink">
+          New lines per day
+        </h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          A default, not a cap — you can always learn more in place.
+        </p>
+        <SegmentedControl
+          label="New lines per day"
+          value={String(newLinesPerDay)}
+          onChange={(id) => onNewLinesPerDayChange(Number(id))}
+          options={NEW_LINES_CHOICES.map((n) => ({
+            id: String(n),
+            label: String(n),
+          }))}
+        />
+
         <Eyebrow as="p" className="mt-5">
           Badges
         </Eyebrow>
@@ -758,6 +782,12 @@ export function SettingsScreen({
           </li>
         </ul>
       </section>
+
+      <StickyNext label="Settings next step">
+        <Button variant="primary" block onClick={onDone}>
+          Done
+        </Button>
+      </StickyNext>
 
       <ConfirmDialog
         open={pendingImport !== null}

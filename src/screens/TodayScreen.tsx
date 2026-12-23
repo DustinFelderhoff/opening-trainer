@@ -19,7 +19,6 @@ import {
   dueLineIds,
   introducedTodayCount,
   lineStatus,
-  NEW_LINES_PER_DAY,
   remainingNewAllowance,
   unintroducedLineIds,
 } from "../lib/progress";
@@ -43,7 +42,14 @@ import { ChevronDownIcon, ChevronRightIcon, PlayIcon } from "../components/Icons
 import { InstallRow } from "../components/InstallRow";
 import { ChesscomGames } from "../components/ChesscomGames";
 import { MasteryBar } from "../components/MasteryBar";
-import { Alert, Button, Eyebrow, ProgressBar, ScreenHeader } from "../components/ui";
+import {
+  Alert,
+  Button,
+  Eyebrow,
+  ProgressBar,
+  ScreenHeader,
+  StickyNext,
+} from "../components/ui";
 import { summarizeOpeningGroup } from "../components/openingsGroups";
 import {
   focusFlowLabel,
@@ -125,6 +131,8 @@ interface TodayScreenProps {
   onOpenPlan?: () => void;
   onOpenFocusFlow?: () => void;
   focusSummary?: { title: string; done: number; total: number } | null;
+  newLineLimit: number;
+  onLearnMoreNewLines?: () => void;
   onStartPuzzleSet?: () => void;
   plan?: DailyPlan | null;
   gateRunning?: boolean;
@@ -182,6 +190,8 @@ export function TodayScreen({
   onOpenPlan,
   onOpenFocusFlow,
   focusSummary = null,
+  newLineLimit,
+  onLearnMoreNewLines,
   onStartPuzzleSet,
   plan = null,
   gateRunning = false,
@@ -245,7 +255,7 @@ export function TodayScreen({
           ? "Middlegame tactics"
           : "London";
   const dueCount = plan?.lineReview.due.length ?? dueLineIds(repertoire, progress, today).length;
-  const remainingNew = remainingNewAllowance(progress, today);
+  const remainingNew = remainingNewAllowance(progress, today, newLineLimit);
   const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
   const newPlanned =
     plan?.lineReview.newLines.length ?? Math.min(remainingNew, unintroducedCount);
@@ -499,8 +509,10 @@ export function TodayScreen({
     dueCount,
     newPlanned,
     remainingNew,
-    newLinesPerDay: NEW_LINES_PER_DAY,
+    newLinesPerDay: newLineLimit,
   });
+  const primaryOnClick =
+    primary.kind === "review" ? onStartReview : onOpenFocusFlow;
   const showFromGames = Boolean(
     coachPack && (mappedPersonal.length > 0 || validOpeningCards.length > 0),
   );
@@ -512,7 +524,7 @@ export function TodayScreen({
   });
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-20">
       <ScreenHeader
         eyebrow="Opening Trainer"
         eyebrowRight={
@@ -550,23 +562,12 @@ export function TodayScreen({
 
         <p className="mt-1 text-base font-semibold text-ink">{upNextLine}</p>
 
-        {primary.kind === "review" && (
+        {primary.kind !== "none" && (
           <Button
             variant="primary"
             block
             icon={<PlayIcon className="h-5 w-5" />}
-            onClick={onStartReview}
-            className="mt-2"
-          >
-            {primary.label}
-          </Button>
-        )}
-        {primary.kind === "focus" && onOpenFocusFlow && (
-          <Button
-            variant="primary"
-            block
-            icon={<PlayIcon className="h-5 w-5" />}
-            onClick={onOpenFocusFlow}
+            onClick={primaryOnClick}
             className="mt-2"
           >
             {primary.label}
@@ -619,6 +620,24 @@ export function TodayScreen({
             All caught up. Pick any line in <strong>Openings</strong> to practise
             freely.
           </p>
+        )}
+
+        {unintroducedCount === 0 ? (
+          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+            Every repertoire line is already in your rotation.
+          </p>
+        ) : (
+          onLearnMoreNewLines &&
+          remainingNew === 0 && (
+            <Button
+              variant="secondary"
+              block
+              className="mt-2"
+              onClick={onLearnMoreNewLines}
+            >
+              Learn 5 more
+            </Button>
+          )
         )}
 
         {lastSummary && (
@@ -715,7 +734,7 @@ export function TodayScreen({
                   first try
                 </p>
                 <p className="text-sm leading-snug text-ink-soft">
-                  Starts on Puzzles · comes back to Today.
+                  Starts on Puzzles · &quot;Another set&quot; keeps you on the board.
                 </p>
               </div>
               {onStartPuzzleSet && (
@@ -725,7 +744,7 @@ export function TodayScreen({
                   className="shrink-0"
                   onClick={onStartPuzzleSet}
                 >
-                  Start puzzle set
+                  {lastSet ? "Start another set" : "Start puzzle set"}
                 </Button>
               )}
             </div>
@@ -1071,6 +1090,19 @@ export function TodayScreen({
       </section>
 
       <InstallRow />
+
+      {primary.kind !== "none" && (
+        <StickyNext label="Today next step">
+          <Button
+            variant="primary"
+            block
+            icon={<PlayIcon className="h-5 w-5" />}
+            onClick={primaryOnClick}
+          >
+            {primary.label}
+          </Button>
+        </StickyNext>
+      )}
     </div>
   );
 }
