@@ -9,6 +9,11 @@ self.addEventListener("activate", (event) => {
       } catch {
         // Best-effort: the v1 London bucket may not exist.
       }
+      try {
+        await caches.delete("opening-trainer-packs-v1");
+      } catch {
+        // Best-effort: the v1 puzzle-pack bucket may not exist.
+      }
       await self.clients.claim();
     })(),
   );
