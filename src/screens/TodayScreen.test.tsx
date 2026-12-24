@@ -120,6 +120,22 @@ function renderScreen(overrides: Partial<Props> = {}) {
   );
 }
 
+function primaryLabels(markup: string) {
+  const buttonLabels = (html: string) =>
+    [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) =>
+      match[1].replace(/<[^>]*>/g, "").trim(),
+    );
+  const heroStart = markup.indexOf('aria-labelledby="up-next-heading"');
+  expect(heroStart).toBeGreaterThan(-1);
+  const heroEnd = markup.indexOf("</section>", heroStart);
+  expect(heroEnd).toBeGreaterThan(heroStart);
+  const hero = buttonLabels(markup.slice(heroStart, heroEnd));
+  const stickyStart = markup.indexOf('aria-label="Today next step"');
+  expect(stickyStart).toBeGreaterThan(-1);
+  const sticky = buttonLabels(markup.slice(stickyStart));
+  return { hero, sticky };
+}
+
 describe("TodayScreen review primary", () => {
   it("mirrors Review due lines in the hero and sticky with focus flow available, suppresses the secondary, and calls onStartReview", () => {
     buttons.length = 0;
@@ -162,6 +178,109 @@ describe("TodayScreen review primary", () => {
     expect(focusButtons).toHaveLength(2);
     for (const button of focusButtons) button.onClick?.();
     expect(onOpenFocusFlow).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps hero and sticky on the same primary label and handler across due-only, mixed, new-only and nothing-due states", () => {
+    const mixedProgress = () => {
+      const progress = emptyProgress();
+      const first = repertoire.openings.find(
+        (opening) => opening.group !== "London System",
+      )!;
+      progress.cards[first.id] = { ...newCard(first.id, TODAY), due: TODAY };
+      return progress;
+    };
+    const dueFive = () => {
+      const progress = emptyProgress();
+      const nonLondon = repertoire.openings.filter(
+        (opening) => opening.group !== "London System",
+      );
+      for (const opening of repertoire.openings) {
+        progress.cards[opening.id] = {
+          ...newCard(opening.id, TODAY),
+          due: "2099-01-01",
+        };
+      }
+      for (const opening of nonLondon.slice(0, 5)) {
+        progress.cards[opening.id].due = TODAY;
+      }
+      return progress;
+    };
+    const states = [
+      { name: "due-only 1", progress: dueOnlyProgress() },
+      { name: "due-only 5", progress: dueFive() },
+      { name: "mixed", progress: mixedProgress() },
+      { name: "new-only", progress: emptyProgress() },
+      { name: "nothing-due", progress: allIntroducedNothingDue() },
+    ];
+    const focusSummaries = [
+      null,
+      { title: "Tactics", done: 1, total: 5 },
+    ];
+    const londonSentinels: Array<{ label: string; value: string | null }> = [
+      { label: "none", value: null },
+      { label: "all-due", value: "" },
+      { label: "new-node", value: "root" },
+    ];
+
+    for (const state of states) {
+      for (const focusSummary of focusSummaries) {
+        for (const london of londonSentinels) {
+          buttons.length = 0;
+          const onOpenFocusFlow = vi.fn();
+          const onStartReview = vi.fn();
+          const onStartLearning = vi.fn();
+          const out = renderScreen({
+            progress: state.progress,
+            focusSummary,
+            london: london.value,
+            onOpenFocusFlow,
+            onStartReview,
+            onStartLearning,
+          });
+          const labels = primaryLabels(out);
+          expect(
+            labels.hero.length,
+            `${state.name}/${focusSummary ? "summary" : "no-summary"}/${london.label}`,
+          ).toBeGreaterThan(0);
+          expect(labels.sticky.length).toBe(1);
+          const heroLabel = labels.hero[0];
+          expect(heroLabel, `${state.name}/${focusSummary ? "summary" : "no-summary"}/${london.label}`).toBe(
+            labels.sticky[0],
+          );
+
+          // A due-only learner always gets the due review as the primary,
+          // even if a London sentinel is set; the sticky mirrors it.
+          if (
+            (state.name === "due-only 1" || state.name === "due-only 5") &&
+            focusSummary === null
+          ) {
+            expect(heroLabel).toBe(
+              london.value === "" ? "Review due positions" : "Review due lines",
+            );
+          }
+          // Focus summary present always leads with the focus continuation
+          // in these states.
+          if (focusSummary !== null) {
+            expect(heroLabel).toBe("Continue learning");
+          }
+
+          const matching = buttons.filter((button) => button.label === heroLabel);
+          expect(matching).toHaveLength(2);
+          for (const button of matching) button.onClick?.();
+          if (heroLabel === "Review due lines" || heroLabel === "Review due positions") {
+            expect(onStartReview).toHaveBeenCalledTimes(2);
+            expect(onOpenFocusFlow).not.toHaveBeenCalled();
+            expect(onStartLearning).not.toHaveBeenCalled();
+          } else if (heroLabel === "Start focus flow" || heroLabel === "Continue learning") {
+            expect(onOpenFocusFlow).toHaveBeenCalledTimes(2);
+            expect(onStartReview).not.toHaveBeenCalled();
+            expect(onStartLearning).not.toHaveBeenCalled();
+          } else {
+            throw new Error(`unexpected primary label ${heroLabel}`);
+          }
+        }
+      }
+    }
   });
 
   it("does not render the generic Next line placeholder twice in the status line", () => {

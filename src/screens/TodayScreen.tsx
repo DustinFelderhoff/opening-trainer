@@ -271,7 +271,10 @@ export function TodayScreen({
   const dueIds =
     plan?.lineReview.due ?? dueLineIds(repertoire, progress, today);
   const dueCount = dueIds.length;
-  const londonNext = Boolean(london);
+  // A London new-position sentinel is only actionable when nothing is due;
+  // otherwise the due review is the primary step (and stale sentinels must
+  // not turn a due-only Today into a focus-flow action).
+  const londonNext = Boolean(london) && dueCount === 0;
   const londonDue = london === "";
   const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
   const hasUnintroduced = unintroducedCount > 0 || londonNext;
@@ -547,6 +550,7 @@ export function TodayScreen({
       : primary.kind === "review"
         ? onStartReview
         : onOpenFocusFlow;
+  const primaryAction = { label: primary.label, onClick: primaryOnClick };
   const showFromGames = Boolean(
     coachPack && (mappedPersonal.length > 0 || validOpeningCards.length > 0),
   );
@@ -601,10 +605,10 @@ export function TodayScreen({
             variant="primary"
             block
             icon={<PlayIcon className="h-5 w-5" />}
-            onClick={primaryOnClick}
+            onClick={primaryAction.onClick}
             className="mt-2"
           >
-            {primary.label}
+            {primaryAction.label}
           </Button>
         )}
         {primary.kind === "focus" && hasUnintroduced && onStartLearning && (
@@ -1127,9 +1131,9 @@ export function TodayScreen({
             variant="primary"
             block
             icon={<PlayIcon className="h-5 w-5" />}
-            onClick={primaryOnClick}
+            onClick={primaryAction.onClick}
           >
-            {primary.label}
+            {primaryAction.label}
           </Button>
         </StickyNext>
       )}
