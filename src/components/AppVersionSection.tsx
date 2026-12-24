@@ -61,8 +61,12 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
   if (registration.waiting) return finish("ready");
   const installing = registration.installing;
   if (installing) {
+    // autoUpdate activates immediately after install; "activated" can be observed
+    // before "installed" and must not fall through to the 8 s timeout as "current".
     const settled = () =>
-      installing.state === "installed" || installing.state === "redundant";
+      installing.state === "installed" ||
+      installing.state === "activated" ||
+      installing.state === "redundant";
     if (!settled()) {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => resolve(), 8000);
@@ -74,7 +78,12 @@ export async function checkForAppUpdate(): Promise<UpdateCheckResult> {
         });
       });
     }
-    if (installing.state === "installed" && sw.controller) return finish("ready");
+    if (
+      sw.controller &&
+      (installing.state === "installed" || installing.state === "activated")
+    ) {
+      return finish("ready");
+    }
   }
   return finish("current");
 }

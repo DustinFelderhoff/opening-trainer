@@ -20,6 +20,12 @@ const SW_UPDATE_ASSET = `sw-update-${createHash("sha256")
   .update(SW_UPDATE_SOURCE)
   .digest("hex")
   .slice(0, 8)}.mjs`;
+// Served as .mjs (verified text/javascript on the deploy host, 2026-12-24); this
+// assertion keeps the Workbox importScripts asset a JavaScript file. importScripts
+// hard-fails on non-JS MIME types.
+if (!/\.m?js$/.test(SW_UPDATE_ASSET)) {
+  throw new Error("The Workbox importScripts asset must be a JavaScript file");
+}
 const APP_PACKAGE_VERSION =
   (
     JSON.parse(
@@ -442,7 +448,7 @@ export default defineConfig({
           "**/*.{js,css,html,svg,png,ico,json,webmanifest}",
           "content/packs/puzzles/core.lpk",
         ],
-        globIgnores: ["sw-update*.js", "assets/engine/**"],
+        globIgnores: ["sw-update*", "assets/engine/**"],
         importScripts: [`./${SW_UPDATE_ASSET}`],
         navigateFallback: "index.html",
         cleanupOutdatedCaches: true,

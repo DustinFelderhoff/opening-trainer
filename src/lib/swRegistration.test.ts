@@ -42,7 +42,13 @@ function registration(update = vi.fn(async () => undefined)) {
   };
 }
 
-function harness(options: { controller?: unknown; registerError?: Error } = {}) {
+function harness(
+  options: {
+    controller?: unknown;
+    registerError?: Error;
+    preExistingRegistration?: unknown;
+  } = {},
+) {
   const events: string[] = [];
   const target = () => {
     const listeners = new Map<string, Array<() => void>>();
@@ -82,6 +88,15 @@ function harness(options: { controller?: unknown; registerError?: Error } = {}) 
   const sw = {
     controller: options.controller ?? null,
     register,
+    ...(options.preExistingRegistration !== undefined
+      ? {
+          getRegistration: vi.fn(async () =>
+            options.preExistingRegistration === null
+              ? undefined
+              : options.preExistingRegistration,
+          ),
+        }
+      : {}),
     addEventListener: swTarget.addEventListener,
   };
   vi.stubGlobal("window", win);
@@ -144,6 +159,52 @@ describe("manual service-worker registration", () => {
     expect(h.events).toEqual([]);
     expect(h.reload).not.toHaveBeenCalled();
     expect(h.reg.installing!.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("never banners on first install when register resolves with an active worker before controllerchange", async () => {
+    const h = harness({ controller: null });
+    h.reg.active = worker("activated");
+    h.reg.installing = null;
+    registerServiceWorker();
+    await flush();
+    // Initial control acquisition for this brand-new install is not an update.
+    h.emitControllerChange();
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+    expect(h.events).toEqual([]);
+    // A later update in the same long-lived document still reports.
+    const updateWorker = worker("installing");
+    h.reg.installing = updateWorker;
+    h.reg.emit("updatefound");
+    updateWorker.state = "installed";
+    updateWorker.emit("statechange");
+    expect(h.win.__openingTrainerUpdate).toBe(true);
+    expect(h.events).toEqual(["opening-trainer:update-available"]);
+  });
+
+  it("uses a pre-registration active worker as an update source without bannering the first claim", async () => {
+    const existingActive = worker("activated");
+    const existing = registration();
+    existing.active = existingActive;
+    existing.installing = null;
+    const h = harness({
+      controller: null,
+      preExistingRegistration: existing,
+    });
+    h.reg.active = existingActive;
+    h.reg.installing = null;
+    registerServiceWorker();
+    await flush();
+    h.emitControllerChange();
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+    expect(h.events).toEqual([]);
+
+    const updateWorker = worker("installing");
+    h.reg.installing = updateWorker;
+    h.reg.emit("updatefound");
+    updateWorker.state = "installed";
+    updateWorker.emit("statechange");
+    expect(h.win.__openingTrainerUpdate).toBe(true);
+    expect(h.events).toEqual(["opening-trainer:update-available"]);
   });
 
   it("reports an update later in the same first-install document (long-lived page)", async () => {

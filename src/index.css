@@ -48,6 +48,7 @@
    the darker background tokens so white button text stays high-contrast. */
 :root {
   color-scheme: dark;
+  --update-banner-h: 3rem; /* 48px update banner above the tab bar */
 }
 
 .text-pine {
@@ -232,9 +233,14 @@
   box-shadow: 0 -6px 24px rgb(28 42 36 / 0.08);
 }
 
-/* Update banner occupies 48px (3rem) above the tab bar; clear it. */
+/* Update banner occupies --update-banner-h above the tab bar; clear it for pinned
+   actions and reserve it below scrolling content on every non-player screen. */
 .has-update-banner .sticky-next {
-  bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px) + 3rem);
+  bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px) + var(--update-banner-h));
+}
+
+.has-update-banner main {
+  padding-bottom: calc(1.5rem + var(--update-banner-h));
 }
 
 /* Chess.com-style board: cream light squares, green dark squares. */

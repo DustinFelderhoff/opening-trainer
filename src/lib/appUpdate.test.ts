@@ -131,9 +131,28 @@ describe("checkForAppUpdate", () => {
     expect(store.setMetaValue).toHaveBeenCalledTimes(1);
   });
 
-  it("returns current when an installing worker installs without a controller", async () => {
-    const installing = worker("installed");
-    stubServiceWorker({ controller: null, registration: { installing } });
+  it("returns ready when autoUpdate activates the installing worker before an installed event", async () => {
+    const installing = worker("installing");
+    stubServiceWorker({
+      controller: {},
+      registration: { installing },
+    });
+    const promise = checkForAppUpdate();
+    await Promise.resolve();
+    await Promise.resolve();
+    installing.state = "activated";
+    installing.emit("statechange");
+    await expect(promise).resolves.toBe("ready");
+    expect(store.setMetaValue).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns current when an installing worker installs or activates without a controller", async () => {
+    const installed = worker("installed");
+    stubServiceWorker({ controller: null, registration: { installing: installed } });
+    await expect(checkForAppUpdate()).resolves.toBe("current");
+
+    const activated = worker("activated");
+    stubServiceWorker({ controller: null, registration: { installing: activated } });
     await expect(checkForAppUpdate()).resolves.toBe("current");
   });
 });

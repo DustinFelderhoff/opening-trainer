@@ -42,6 +42,7 @@ export function registerServiceWorker(): SwRegistrationController | null {
         url: string,
         options: { scope: string; updateViaCache?: "none" | "imports" | "all" },
       ): Promise<ServiceWorkerRegistrationLike>;
+      getRegistration?(): Promise<ServiceWorkerRegistrationLike | null | undefined>;
       addEventListener(type: string, listener: () => void): void;
     } };
     window?: {
@@ -60,7 +61,10 @@ export function registerServiceWorker(): SwRegistrationController | null {
   const win = g.window!;
   const doc = g.document!;
   let registration: ServiceWorkerRegistrationLike | null = null;
-  let hasActiveWorker = Boolean(sw.controller);
+  // A document that starts uncontrolled gets its first controllerchange from this
+  // registration's own install (skipWaiting + clientsClaim); never treat that as an update.
+  let controlled = Boolean(sw.controller);
+  let hasActiveWorker = controlled;
   let accepted = false;
   let reloaded = false;
   let lastCheckAt: number | null = null;
@@ -111,6 +115,11 @@ export function registerServiceWorker(): SwRegistrationController | null {
       reloadOnce();
       return;
     }
+    if (!controlled) {
+      controlled = true;
+      hasActiveWorker = true;
+      return;
+    }
     if (hasActiveWorker) showUpdate();
     hasActiveWorker = true;
   });
@@ -120,25 +129,44 @@ export function registerServiceWorker(): SwRegistrationController | null {
   win.addEventListener("focus", checkForUpdate);
   win.addEventListener("pageshow", checkForUpdate);
 
-  let pending: Promise<ServiceWorkerRegistrationLike> | undefined;
-  try {
-    pending = sw.register("./sw.js", {
-      scope: "./",
-      updateViaCache: "none",
-    });
-  } catch {
-    pending = undefined;
+  const startRegistration = (preExistingActive: boolean) => {
+    if (preExistingActive) hasActiveWorker = true;
+    let pending: Promise<ServiceWorkerRegistrationLike> | undefined;
+    try {
+      pending = sw.register("./sw.js", {
+        scope: "./",
+        updateViaCache: "none",
+      });
+    } catch {
+      pending = undefined;
+    }
+    Promise.resolve(pending)
+      .then((registered) => {
+        registration = registered!;
+        // An active worker alongside installing/waiting pre-dates this registration.
+        // An active worker alone may be the one this registration just activated.
+        if (registered!.active && (registered!.installing || registered!.waiting)) {
+          hasActiveWorker = true;
+        }
+        registered!.addEventListener("updatefound", watchInstalling);
+        watchInstalling();
+        seeWaiting();
+        checkForUpdate();
+      })
+      .catch(() => undefined);
+  };
+
+  // Snapshot an already-active registration before register(): on a first install
+  // skipWaiting + clientsClaim can activate and set registered.active before the
+  // register() promise resolves, so registered.active alone is ambiguous.
+  if (typeof sw.getRegistration === "function") {
+    Promise.resolve()
+      .then(() => sw.getRegistration!())
+      .catch(() => undefined)
+      .then((existing) => startRegistration(Boolean(existing?.active)));
+  } else {
+    startRegistration(false);
   }
-  Promise.resolve(pending)
-    .then((registered) => {
-      registration = registered!;
-      if (registered!.active) hasActiveWorker = true;
-      registered!.addEventListener("updatefound", watchInstalling);
-      watchInstalling();
-      seeWaiting();
-      checkForUpdate();
-    })
-    .catch(() => undefined);
 
   const controller: SwRegistrationController = {
     acceptUpdate() {
