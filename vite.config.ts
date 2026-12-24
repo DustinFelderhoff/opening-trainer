@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, relative, resolve } from "node:path";
@@ -14,6 +15,11 @@ import { LONDON_CACHE_NAME } from "./src/lib/londonCache.js";
 
 const APP_ROOT = fileURLToPath(new URL(".", import.meta.url));
 const CONTENT_ROOT = resolve(APP_ROOT, "content");
+const SW_UPDATE_SOURCE = readFileSync(resolve(APP_ROOT, "public", "sw-update.js"));
+const SW_UPDATE_ASSET = `sw-update-${createHash("sha256")
+  .update(SW_UPDATE_SOURCE)
+  .digest("hex")
+  .slice(0, 8)}.js`;
 const LONDON_CHUNK_NAME_RE = /london/i;
 const LONDON_CHUNK_URL_RE = /\/assets\/[^/]*london[^/]*\.mjs$/i;
 const LONDON_WARMUP_MARKER = "@@LONDON_CHUNK_URLS@@";
@@ -316,6 +322,11 @@ function contentAssetsPlugin(): Plugin {
           source: readNormalizedExplanations(explanations),
         });
       }
+      this.emitFile({
+        type: "asset",
+        fileName: SW_UPDATE_ASSET,
+        source: SW_UPDATE_SOURCE,
+      });
       // London tree/patterns are runtime-cached static assets (never precached),
       // emitted extensionless like explanations so the Workbox glob excludes them.
       for (const name of ["tree", "patterns"]) {
@@ -419,8 +430,8 @@ export default defineConfig({
           "**/*.{js,css,html,svg,png,ico,json,webmanifest}",
           "content/packs/puzzles/core.lpk",
         ],
-        globIgnores: ["sw-update.js", "assets/engine/**"],
-        importScripts: ["./sw-update.js"],
+        globIgnores: ["sw-update*.js", "assets/engine/**"],
+        importScripts: [`./${SW_UPDATE_ASSET}`],
         navigateFallback: "index.html",
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,

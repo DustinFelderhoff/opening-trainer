@@ -316,6 +316,12 @@ export default function App() {
   useEffect(() => {
     const showUpdate = () => setUpdateAvailable(true);
     window.addEventListener("opening-trainer:update-available", showUpdate);
+    if (
+      (window as Window & { __openingTrainerUpdate?: boolean })
+        .__openingTrainerUpdate
+    ) {
+      showUpdate();
+    }
     return () =>
       window.removeEventListener("opening-trainer:update-available", showUpdate);
   }, []);

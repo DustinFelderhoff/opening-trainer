@@ -1,5 +1,12 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { registerServiceWorker } from "./swRegistration";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { installPendingUpdate, registerServiceWorker } from "./swRegistration";
+
+const meta = vi.hoisted(() => ({ writes: [] as Array<{ key: string; value: unknown }> }));
+vi.mock("./storage", () => ({
+  setMetaValue: vi.fn(async (key: string, value: unknown) => {
+    meta.writes.push({ key, value });
+  }),
+}));
 
 function worker(state = "installing") {
   const listeners = new Map<string, Array<() => void>>();
@@ -20,8 +27,9 @@ function worker(state = "installing") {
 function registration(update = vi.fn(async () => undefined)) {
   const listeners = new Map<string, Array<() => void>>();
   return {
-    installing: worker("installing"),
+    installing: worker("installing") as ReturnType<typeof worker> | null,
     waiting: null as ReturnType<typeof worker> | null,
+    active: null as ReturnType<typeof worker> | null,
     update,
     addEventListener(type: string, listener: () => void) {
       const list = listeners.get(type) ?? [];
@@ -92,40 +100,89 @@ function harness(options: { controller?: unknown; registerError?: Error } = {}) 
   };
 }
 
+async function flush() {
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+}
+
+beforeEach(() => {
+  meta.writes.length = 0;
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
-  vi.resetAllMocks();
+  vi.clearAllMocks();
 });
 
 describe("manual service-worker registration", () => {
   it("does nothing and never throws when serviceWorker is unavailable", () => {
+    vi.stubGlobal("window", { location: { reload: vi.fn() } });
     vi.stubGlobal("navigator", {});
     expect(registerServiceWorker()).toBeNull();
   });
 
-  it("registers ./sw.js at the same scope immediately and never prompts on first install", async () => {
+  it("registers ./sw.js with updateViaCache none, checks on launch, writes timestamp, and never prompts on first install", async () => {
     const h = harness({ controller: null });
     const controller = registerServiceWorker();
     expect(controller).not.toBeNull();
-    expect(h.register).toHaveBeenCalledWith("./sw.js", { scope: "./" });
-    await Promise.resolve();
-    await Promise.resolve();
+    expect(h.register).toHaveBeenCalledWith("./sw.js", {
+      scope: "./",
+      updateViaCache: "none",
+    });
+    await flush();
+    expect(h.reg.update).toHaveBeenCalledTimes(1);
+    expect(meta.writes).toEqual([
+      { key: "updateLastCheckedAt", value: expect.any(Number) },
+    ]);
+
     h.reg.emit("updatefound");
-    h.reg.installing.state = "installed";
-    h.reg.installing.emit("statechange");
+    h.reg.installing!.state = "installed";
+    h.reg.installing!.emit("statechange");
     h.emitControllerChange();
+    await flush();
     expect(h.win.__openingTrainerUpdate).toBeUndefined();
     expect(h.events).toEqual([]);
     expect(h.reload).not.toHaveBeenCalled();
-    expect(h.reg.installing.postMessage).not.toHaveBeenCalled();
+    expect(h.reg.installing!.postMessage).not.toHaveBeenCalled();
+  });
+
+  it("reports an update later in the same first-install document (long-lived page)", async () => {
+    const h = harness({ controller: null });
+    registerServiceWorker();
+    await flush();
+    // First install claims this document: still no banner.
+    h.emitControllerChange();
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+    expect(h.events).toEqual([]);
+
+    const updateWorker = worker("installing");
+    h.reg.installing = updateWorker;
+    h.reg.emit("updatefound");
+    updateWorker.state = "installed";
+    updateWorker.emit("statechange");
+    expect(h.win.__openingTrainerUpdate).toBe(true);
+    expect(h.events).toEqual(["opening-trainer:update-available"]);
+  });
+
+  it("reports an update when the registration has an active worker but controller was initially null", async () => {
+    const h = harness({ controller: null });
+    h.reg.active = worker("activated");
+    registerServiceWorker();
+    await flush();
+    const updateWorker = worker("installing");
+    h.reg.installing = updateWorker;
+    h.reg.emit("updatefound");
+    updateWorker.state = "installed";
+    updateWorker.emit("statechange");
+    expect(h.win.__openingTrainerUpdate).toBe(true);
+    expect(h.events).toEqual(["opening-trainer:update-available"]);
   });
 
   it("prompts on a waiting update found, skips waiting on accept, and reloads once on controllerchange", async () => {
     const h = harness({ controller: {} });
     const controller = registerServiceWorker();
-    await Promise.resolve();
-    await Promise.resolve();
-    const newWorker = h.reg.installing;
+    await flush();
+    const newWorker = h.reg.installing!;
     h.reg.emit("updatefound");
     newWorker.state = "installed";
     h.reg.waiting = newWorker;
@@ -141,11 +198,42 @@ describe("manual service-worker registration", () => {
     expect(h.reload).toHaveBeenCalledTimes(1);
   });
 
+  it("installPendingUpdate posts SKIP_WAITING for a waiting worker and reloads once via controllerchange", async () => {
+    const h = harness({ controller: {} });
+    registerServiceWorker();
+    await flush();
+    const newWorker = worker("installed");
+    h.reg.waiting = newWorker;
+    installPendingUpdate();
+    expect(newWorker.postMessage).toHaveBeenCalledWith({ type: "SKIP_WAITING" });
+    expect(h.reload).not.toHaveBeenCalled();
+    h.emitControllerChange();
+    h.emitControllerChange();
+    expect(h.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("installPendingUpdate reloads immediately when no worker is waiting", async () => {
+    const h = harness({ controller: {} });
+    registerServiceWorker();
+    await flush();
+    installPendingUpdate();
+    installPendingUpdate();
+    expect(h.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("installPendingUpdate falls back to reload when no controller was registered", () => {
+    const reload = vi.fn();
+    vi.stubGlobal("window", { location: { reload } });
+    vi.stubGlobal("navigator", {});
+    registerServiceWorker();
+    installPendingUpdate();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it("prompts when a controlled page's controller changes and reloads once when accepted", async () => {
     const h = harness({ controller: {} });
     const controller = registerServiceWorker();
-    await Promise.resolve();
-    await Promise.resolve();
+    await flush();
     h.emitControllerChange();
     expect(h.win.__openingTrainerUpdate).toBe(true);
     expect(h.events).toEqual(["opening-trainer:update-available"]);
@@ -157,33 +245,56 @@ describe("manual service-worker registration", () => {
     expect(h.reload).toHaveBeenCalledTimes(1);
   });
 
-  it("checks for updates on visible tab and focus, and never throws on rejected update or registration", async () => {
+  it("throttles automatic checks and writes updateLastCheckedAt after success or rejection", async () => {
+    vi.useFakeTimers();
     const h = harness({ controller: {} });
-    h.reg.update.mockRejectedValueOnce(new Error("offline"));
     registerServiceWorker();
-    await Promise.resolve();
-    await Promise.resolve();
-    h.doc.visibilityState = "hidden";
-    h.doc.emit("visibilitychange");
-    expect(h.reg.update).not.toHaveBeenCalled();
+    await flush();
+    expect(h.reg.update).toHaveBeenCalledTimes(1);
+    expect(meta.writes).toHaveLength(1);
+
     h.doc.visibilityState = "visible";
     h.doc.emit("visibilitychange");
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(h.reg.update).toHaveBeenCalledTimes(1);
     h.winTarget.emit("focus");
-    await Promise.resolve();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(h.reg.update).toHaveBeenCalledTimes(2);
+    h.winTarget.emit("pageshow");
+    await flush();
+    expect(h.reg.update).toHaveBeenCalledTimes(1);
 
-    const failing = harness({ controller: {}, registerError: new Error("denied") });
+    await vi.advanceTimersByTimeAsync(5001);
+    h.doc.visibilityState = "visible";
+    h.doc.emit("visibilitychange");
+    await flush();
+    expect(h.reg.update).toHaveBeenCalledTimes(2);
+    expect(meta.writes).toHaveLength(2);
+
+    await vi.advanceTimersByTimeAsync(5001);
+    h.reg.update.mockRejectedValueOnce(new Error("offline"));
+    h.winTarget.emit("focus");
+    await flush();
+    expect(h.reg.update).toHaveBeenCalledTimes(3);
+    expect(meta.writes).toHaveLength(3);
+    expect(meta.writes.every((entry) => entry.key === "updateLastCheckedAt")).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(5001);
+    h.winTarget.emit("pageshow");
+    await flush();
+    expect(h.reg.update).toHaveBeenCalledTimes(4);
+    expect(meta.writes).toHaveLength(4);
+    expect(h.reload).not.toHaveBeenCalled();
+  });
+
+  it("never throws when registration or update rejects and stays silent", async () => {
+    const h = harness({ controller: {} });
+    h.reg.update.mockRejectedValue(new Error("offline"));
+    registerServiceWorker();
+    await flush();
+    expect(meta.writes).toHaveLength(1);
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+
+    const failing = harness({ registerError: new Error("denied") });
     const failed = registerServiceWorker();
     expect(failed).not.toBeNull();
-    await Promise.resolve();
-    await Promise.resolve();
-    failing.winTarget.emit("focus");
-    await Promise.resolve();
+    await flush();
     expect(failing.reg.update).not.toHaveBeenCalled();
     expect(failing.win.__openingTrainerUpdate).toBeUndefined();
     failed!.acceptUpdate();
