@@ -46,6 +46,7 @@ type GetRegistrationOption =
   | { value: unknown }
   | { throws: Error }
   | { rejects: Error }
+  | { deferred: true }
   | "pending";
 
 function harness(
@@ -93,8 +94,14 @@ function harness(
   });
   const gr = options.getRegistration;
   let getRegistration: ReturnType<typeof vi.fn> | undefined;
+  let resolveGetRegistration: ((value: unknown) => void) | undefined;
   if (gr === "pending") {
     getRegistration = vi.fn(() => new Promise(() => undefined));
+  } else if (gr && "deferred" in gr) {
+    const deferred = new Promise((resolve) => {
+      resolveGetRegistration = resolve;
+    });
+    getRegistration = vi.fn(() => deferred);
   } else if (gr && "throws" in gr) {
     const error = gr.throws;
     getRegistration = vi.fn(() => {
@@ -123,6 +130,7 @@ function harness(
     reg,
     register,
     getRegistration,
+    resolveGetRegistration: (value: unknown) => resolveGetRegistration!(value),
     win,
     doc,
     reload,
@@ -227,6 +235,76 @@ describe("manual service-worker registration", () => {
     // can tell this is an update rather than a first install.
     expect(h.win.__openingTrainerUpdate).toBe(true);
     expect(h.events).toEqual(["opening-trainer:update-available"]);
+  });
+
+  it("banners when a late live snapshot resolves after updatefound on an uncontrolled returning visit", async () => {
+    const h = harness({ controller: null, getRegistration: { deferred: true } });
+    h.reg.active = worker("activated");
+    h.reg.installing = null;
+    registerServiceWorker();
+    await flush();
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+
+    const updateWorker = worker("installed");
+    h.reg.installing = updateWorker;
+    h.reg.emit("updatefound");
+    updateWorker.emit("statechange");
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+
+    h.resolveGetRegistration(h.reg);
+    await flush();
+    expect(h.win.__openingTrainerUpdate).toBe(true);
+    expect(h.events).toEqual(["opening-trainer:update-available"]);
+  });
+
+  it("banners when a late snapshot resolves while an update is already waiting", async () => {
+    const h = harness({ controller: null, getRegistration: { deferred: true } });
+    h.reg.active = worker("activated");
+    h.reg.installing = null;
+    registerServiceWorker();
+    await flush();
+
+    const updateWorker = worker("installed");
+    h.reg.installing = updateWorker;
+    h.reg.emit("updatefound");
+    h.reg.waiting = updateWorker;
+    h.reg.installing = null;
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+
+    h.resolveGetRegistration(h.reg);
+    await flush();
+    expect(h.win.__openingTrainerUpdate).toBe(true);
+    expect(h.events).toEqual(["opening-trainer:update-available"]);
+  });
+
+  it("ignores a late live snapshot that exposes this document's own first-install worker", async () => {
+    const h = harness({ controller: null, getRegistration: { deferred: true } });
+    registerServiceWorker();
+    await flush();
+    const own = h.reg.installing!;
+    own.state = "installed";
+    h.reg.active = own;
+
+    h.resolveGetRegistration(h.reg);
+    await flush();
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+    expect(h.events).toEqual([]);
+    h.emitControllerChange();
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+    expect(h.events).toEqual([]);
+  });
+
+  it("stays silent when register resolves with an active worker and the snapshot settles later", async () => {
+    const h = harness({ controller: null, getRegistration: { deferred: true } });
+    h.reg.active = worker("activated");
+    h.reg.installing = null;
+    registerServiceWorker();
+    await flush();
+    h.resolveGetRegistration(h.reg);
+    await flush();
+    h.emitControllerChange();
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+    expect(h.events).toEqual([]);
   });
 
   it("registers and checks for updates even if getRegistration never settles", async () => {

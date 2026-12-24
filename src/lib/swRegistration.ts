@@ -89,14 +89,17 @@ export function registerServiceWorker(): SwRegistrationController | null {
   const seeWaiting = () => {
     if (registration?.waiting && hasActiveWorker) showUpdate();
   };
+  let watchedInstalling: ServiceWorkerLike | null = null;
   const watchInstalling = () => {
     const installing = registration?.installing;
     if (!installing) return;
-    const isUpdate = hasActiveWorker;
     const onChange = () => {
-      if (installing.state === "installed" && isUpdate) showUpdate();
+      if (installing.state === "installed" && hasActiveWorker) showUpdate();
     };
-    installing.addEventListener("statechange", onChange);
+    if (installing !== watchedInstalling) {
+      watchedInstalling = installing;
+      installing.addEventListener("statechange", onChange);
+    }
     onChange();
   };
   const checkForUpdate = () => {
@@ -129,6 +132,7 @@ export function registerServiceWorker(): SwRegistrationController | null {
   win.addEventListener("focus", checkForUpdate);
   win.addEventListener("pageshow", checkForUpdate);
 
+  let firstWorker: ServiceWorkerLike | null = null;
   const startRegistration = () => {
     let pending: Promise<ServiceWorkerRegistrationLike> | undefined;
     try {
@@ -146,6 +150,8 @@ export function registerServiceWorker(): SwRegistrationController | null {
         // An active worker alone may be the one this registration just activated.
         if (registered!.active && (registered!.installing || registered!.waiting)) {
           hasActiveWorker = true;
+        } else if (!registered!.active) {
+          firstWorker = registered!.installing ?? null;
         }
         registered!.addEventListener("updatefound", watchInstalling);
         watchInstalling();
@@ -155,10 +161,11 @@ export function registerServiceWorker(): SwRegistrationController | null {
       .catch(() => undefined);
   };
 
-  // Snapshot an already-active registration before register(): on a first install
-  // skipWaiting + clientsClaim can activate and set registered.active before the
-  // register() promise resolves, so registered.active alone is ambiguous. Never
-  // delay register() on this API; a late snapshot is merged when it settles.
+  // Check for an already-active worker before register(): skipWaiting + clientsClaim
+  // can activate this document's own worker before register() resolves, and
+  // getRegistration() resolves the live registration, so a late settle must ignore
+  // the first-install worker (firstWorker). Never delay register() on this API;
+  // when a pre-existing active worker is found late, re-evaluate pending updates.
   if (typeof sw.getRegistration === "function") {
     let snapshot: Promise<ServiceWorkerRegistrationLike | null | undefined>;
     try {
@@ -168,7 +175,11 @@ export function registerServiceWorker(): SwRegistrationController | null {
     }
     snapshot.then(
       (existing) => {
-        if (existing?.active) hasActiveWorker = true;
+        const active = existing?.active;
+        if (!active || active === firstWorker || hasActiveWorker) return;
+        hasActiveWorker = true;
+        seeWaiting();
+        watchInstalling();
       },
       () => undefined,
     );
