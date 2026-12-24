@@ -283,6 +283,58 @@ describe("TodayScreen review primary", () => {
     }
   });
 
+  it("keeps hero and sticky on Review due lines when a stale London sentinel meets a newly due review", () => {
+    const reachableNew = renderScreen({
+      progress: allIntroducedNothingDue(),
+      london: "root",
+      focusSummary: null,
+      onOpenFocusFlow: noop,
+    });
+    expect(reachableNew).toContain("Start focus flow");
+    expect(reachableNew).not.toContain("Review due lines");
+
+    buttons.length = 0;
+    const staleProgress = allIntroducedNothingDue();
+    const firstNonLondon = repertoire.openings.find(
+      (opening) => opening.group !== "London System",
+    )!;
+    staleProgress.cards[firstNonLondon.id].due = TODAY;
+    const onOpenFocusFlow = vi.fn();
+    const onStartReview = vi.fn();
+    const onStartLearning = vi.fn();
+    const stale = renderScreen({
+      progress: staleProgress,
+      london: "root",
+      focusSummary: null,
+      onOpenFocusFlow,
+      onStartReview,
+      onStartLearning,
+    });
+    const labels = primaryLabels(stale);
+    expect(labels.hero[0]).toBe("Review due lines");
+    expect(labels.sticky).toEqual(["Review due lines"]);
+    expect(labels.hero).toContain("Next London position");
+    expect(stale).toContain(
+      "Next London position · 1 due to review · 0 learned today (goal 5)",
+    );
+    expect(stale).toContain("One London position at a time");
+    expect(stale).not.toContain("Start focus flow");
+
+    const reviewButtons = buttons.filter(
+      (button) => button.label === "Review due lines",
+    );
+    expect(reviewButtons).toHaveLength(2);
+    for (const button of reviewButtons) button.onClick?.();
+    expect(onStartReview).toHaveBeenCalledTimes(2);
+    const londonButtons = buttons.filter(
+      (button) => button.label === "Next London position",
+    );
+    expect(londonButtons).toHaveLength(1);
+    londonButtons[0].onClick?.();
+    expect(onStartLearning).toHaveBeenCalledTimes(1);
+    expect(onOpenFocusFlow).not.toHaveBeenCalled();
+  });
+
   it("does not render the generic Next line placeholder twice in the status line", () => {
     const out = renderScreen({
       progress: emptyProgress(),

@@ -271,10 +271,10 @@ export function TodayScreen({
   const dueIds =
     plan?.lineReview.due ?? dueLineIds(repertoire, progress, today);
   const dueCount = dueIds.length;
-  // A London new-position sentinel is only actionable when nothing is due;
-  // otherwise the due review is the primary step (and stale sentinels must
-  // not turn a due-only Today into a focus-flow action).
-  const londonNext = Boolean(london) && dueCount === 0;
+  // A pending London new-position sentinel drives status, copy and the London
+  // secondary, but only counts toward primary selection when nothing is due
+  // (stale sentinels must not turn a due-only Today into a focus-flow action).
+  const londonNext = Boolean(london);
   const londonDue = london === "";
   const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
   const hasUnintroduced = unintroducedCount > 0 || londonNext;
@@ -527,7 +527,7 @@ export function TodayScreen({
   const primary = pickPrimaryAction({
     hasFocusFlow: Boolean(onOpenFocusFlow),
     hasFocusSummary: Boolean(focusSummary),
-    hasUnintroduced,
+    hasUnintroduced: unintroducedCount > 0 || (londonNext && dueCount === 0),
     hasDue: dueCount > 0,
     londonNext,
     londonDue,
@@ -611,16 +611,18 @@ export function TodayScreen({
             {primaryAction.label}
           </Button>
         )}
-        {primary.kind === "focus" && hasUnintroduced && onStartLearning && (
-          <Button
-            variant="secondary"
-            block
-            onClick={onStartLearning}
-            className="mt-2"
-          >
-            {londonNext ? "Next London position" : "Learn next line"}
-          </Button>
-        )}
+        {((primary.kind === "focus" && hasUnintroduced) ||
+          (primary.kind === "review" && londonNext)) &&
+          onStartLearning && (
+            <Button
+              variant="secondary"
+              block
+              onClick={onStartLearning}
+              className="mt-2"
+            >
+              {londonNext ? "Next London position" : "Learn next line"}
+            </Button>
+          )}
         {dueCount > 0 && primary.kind !== "review" && (
           <Button
             variant="secondary"
