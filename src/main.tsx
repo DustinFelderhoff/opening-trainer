@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { registerServiceWorker } from "./lib/swRegistration";
+import { scheduleLondonWarmup } from "./lib/londonWarmup";
 import "./chessboard-subset.css";
 import "./index.css";
 import App from "./App";
@@ -12,3 +13,4 @@ if (!rootElement) {
 }
 
 createRoot(rootElement).render(<App />);
+scheduleLondonWarmup();

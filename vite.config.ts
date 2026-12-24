@@ -15,6 +15,64 @@ const APP_ROOT = fileURLToPath(new URL(".", import.meta.url));
 const CONTENT_ROOT = resolve(APP_ROOT, "content");
 const LONDON_CHUNK_NAME_RE = /london/i;
 const LONDON_CHUNK_URL_RE = /\/assets\/[^/]*london[^/]*\.mjs$/i;
+const LONDON_WARMUP_MARKER = "@@LONDON_CHUNK_URLS@@";
+
+/** Injects the built London chunk URLs into the idle warm-up list. */
+function londonWarmupPlugin(): Plugin {
+  let isServe = false;
+  return {
+    name: "opening-trainer-london-warmup",
+    configResolved(config) {
+      isServe = config.command === "serve";
+    },
+    transform(code, id) {
+      if (
+        isServe &&
+        id.replace(/\\/g, "/").split("?")[0].endsWith("/src/lib/londonWarmup.ts")
+      ) {
+        return {
+          code: code.replace(`["${LONDON_WARMUP_MARKER}"]`, "[]"),
+          map: null,
+        };
+      }
+      return null;
+    },
+    generateBundle(_options, bundle) {
+      const urls = new Set<string>();
+      for (const [fileName, item] of Object.entries(bundle)) {
+        if (item.type !== "chunk") continue;
+        if (LONDON_CHUNK_URL_RE.test(`/${fileName}`)) urls.add(fileName);
+        // Derive the same chunks from Vite's generated preload maps.
+        const mapRe = /m\.f=\[([^\]]*)\]/g;
+        let match: RegExpExecArray | null;
+        while ((match = mapRe.exec(item.code))) {
+          for (const entry of match[1].matchAll(/["'`]\.\/([^"'`]+)["'`]/g)) {
+            const url = `assets/${entry[1]}`;
+            if (LONDON_CHUNK_URL_RE.test(`/${url}`)) urls.add(url);
+          }
+        }
+      }
+      const list = [...urls].sort();
+      const encoded = JSON.stringify(list).slice(1, -1);
+      for (const item of Object.values(bundle)) {
+        if (item.type !== "chunk" || !item.code.includes(LONDON_WARMUP_MARKER)) {
+          continue;
+        }
+        const at = item.code.indexOf(LONDON_WARMUP_MARKER);
+        const quote = item.code[at - 1];
+        if (
+          (quote === '"' || quote === "'" || quote === "`") &&
+          item.code[at + LONDON_WARMUP_MARKER.length] === quote
+        ) {
+          item.code =
+            item.code.slice(0, at - 1) +
+            encoded +
+            item.code.slice(at + LONDON_WARMUP_MARKER.length + 1);
+        }
+      }
+    },
+  };
+}
 const ENGINE_JS_FILE = "stockfish-17.1-lite-single-03e3232.js";
 const ENGINE_WASM_FILE = "stockfish-17.1-lite-single-03e3232.wasm";
 const ENGINE_SOURCE_CANDIDATES = [
@@ -309,6 +367,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     contentAssetsPlugin(),
+    londonWarmupPlugin(),
     VitePWA({
       registerType: "autoUpdate",
       injectRegister: null,
@@ -378,21 +437,13 @@ export default defineConfig({
             },
           },
           {
-            urlPattern: /\/content\/london\/(?:tree|patterns)(?:\.json)?$/,
+            urlPattern:
+              /\/assets\/[^/]*london[^/]*\.mjs$|\/content\/london\/(?:tree|patterns)(?:\.json)?$/i,
             handler: "CacheFirst",
             options: {
               cacheName: "opening-trainer-london-v2",
               cacheableResponse: { statuses: [0, 200] },
-              expiration: { maxEntries: 4 },
-            },
-          },
-          {
-            urlPattern: LONDON_CHUNK_URL_RE,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "opening-trainer-london-chunks-v1",
-              cacheableResponse: { statuses: [0, 200] },
-              expiration: { maxEntries: 8 },
+              expiration: { maxEntries: 12 },
             },
           },
         ],
