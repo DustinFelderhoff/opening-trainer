@@ -21,6 +21,9 @@ function worker(state = "installing") {
     emit(type: string) {
       for (const listener of listeners.get(type) ?? []) listener();
     },
+    count(type: string) {
+      return (listeners.get(type) ?? []).length;
+    },
   };
 }
 
@@ -305,6 +308,56 @@ describe("manual service-worker registration", () => {
     h.emitControllerChange();
     expect(h.win.__openingTrainerUpdate).toBeUndefined();
     expect(h.events).toEqual([]);
+  });
+
+  it("stays silent when register resolves before installing is set and the late snapshot lands in the own installed window", async () => {
+    const h = harness({ controller: null, getRegistration: { deferred: true } });
+    h.reg.active = null;
+    h.reg.installing = null;
+    registerServiceWorker();
+    await flush();
+    // The initial worker is announced via updatefound, after register() resolved.
+    const own = worker("installing");
+    h.reg.installing = own;
+    h.reg.emit("updatefound");
+    own.state = "installed";
+    h.reg.active = own;
+    h.resolveGetRegistration(h.reg);
+    await flush();
+    own.emit("statechange");
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+    expect(h.events).toEqual([]);
+
+    h.emitControllerChange();
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+    const later = worker("installed");
+    h.reg.installing = later;
+    h.reg.emit("updatefound");
+    expect(h.win.__openingTrainerUpdate).toBe(true);
+    expect(h.events).toEqual(["opening-trainer:update-available"]);
+  });
+
+  it("banners once with one statechange listener when the snapshot flips while the update is still installing", async () => {
+    const h = harness({ controller: null, getRegistration: { deferred: true } });
+    h.reg.active = worker("activated");
+    h.reg.installing = null;
+    registerServiceWorker();
+    await flush();
+
+    const updateWorker = worker("installing");
+    h.reg.installing = updateWorker;
+    h.reg.emit("updatefound");
+    h.resolveGetRegistration(h.reg);
+    await flush();
+    expect(updateWorker.count("statechange")).toBe(1);
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+
+    updateWorker.state = "installed";
+    updateWorker.emit("statechange");
+    updateWorker.emit("statechange");
+    expect(updateWorker.count("statechange")).toBe(1);
+    expect(h.win.__openingTrainerUpdate).toBe(true);
+    expect(h.events).toEqual(["opening-trainer:update-available"]);
   });
 
   it("registers and checks for updates even if getRegistration never settles", async () => {

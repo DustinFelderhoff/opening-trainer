@@ -176,7 +176,9 @@ export function registerServiceWorker(): SwRegistrationController | null {
     snapshot.then(
       (existing) => {
         const active = existing?.active;
-        if (!active || active === firstWorker || hasActiveWorker) return;
+        if (!active || active === firstWorker || active === existing?.installing || hasActiveWorker) {
+          return;
+        }
         hasActiveWorker = true;
         seeWaiting();
         watchInstalling();
