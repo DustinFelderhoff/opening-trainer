@@ -440,15 +440,15 @@ describe("londonContent parsing", () => {
 });
 
 describe("loadLondonContent", () => {
-  it("fetches the .json path first, validates, memoises and caches both files", async () => {
+  it("fetches the runtime content assets, validates, memoises and caches both files", async () => {
     const fixture = minimalFixture();
     repertoire.l = ["stale-id"];
     const cache = new MemoryCache();
     const storage = cacheStorage(cache);
     vi.stubGlobal("caches", storage);
     const fetchMock = vi.fn(async (url: string) => {
-      if (url.endsWith("tree.json")) return jsonResponse(fixture.tree);
-      if (url.endsWith("patterns.json")) return jsonResponse(fixture.patterns);
+      if (url.endsWith("/tree")) return jsonResponse(fixture.tree);
+      if (url.endsWith("/patterns")) return jsonResponse(fixture.patterns);
       return jsonResponse({}, false);
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -460,17 +460,20 @@ describe("loadLondonContent", () => {
       ok: true,
       content: { tree: fixture.tree, patterns: fixture.patterns },
     });
-    expect(storage.deletes).toContain("opening-trainer-london-v1");
+    expect(storage.deletes).toEqual([
+      "opening-trainer-london-v1",
+      "opening-trainer-london-chunks-v1",
+    ]);
     expect(storage.opened).toEqual([LONDON_CACHE_NAME]);
     expect(repertoire.l).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "https://example.test/app/content/london/tree.json",
-      "https://example.test/app/content/london/patterns.json",
+      "https://example.test/app/content/london/tree",
+      "https://example.test/app/content/london/patterns",
     ]);
     expect(cache.puts).toEqual([
-      "https://example.test/app/content/london/tree.json",
-      "https://example.test/app/content/london/patterns.json",
+      "https://example.test/app/content/london/tree",
+      "https://example.test/app/content/london/patterns",
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -496,6 +499,7 @@ describe("loadLondonContent", () => {
     const result = await loadLondonContent("https://example.test/app/");
     expect(result.ok).toBe(true);
     expect(storage.deletes).toContain("opening-trainer-london-v1");
+    expect(storage.deletes).toContain("opening-trainer-london-chunks-v1");
     expect(v2.puts).toHaveLength(2);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -504,8 +508,8 @@ describe("loadLondonContent", () => {
     const fixture = minimalFixture();
     const cache = new MemoryCache();
     for (const [name, data] of [
-      ["tree.json", { ...fixture.tree, schema: 1 }],
-      ["patterns.json", { ...fixture.patterns, schema: 1 }],
+      ["tree", { ...fixture.tree, schema: 1 }],
+      ["patterns", { ...fixture.patterns, schema: 1 }],
     ] as const) {
       cache.entries.set(
         `https://example.test/app/content/london/${name}`,
@@ -521,15 +525,15 @@ describe("loadLondonContent", () => {
     const result = await loadLondonContent("https://example.test/app/");
     expect(result).toMatchObject({ ok: true });
     expect(cache.deletes).toContain(
-      "https://example.test/app/content/london/tree.json",
+      "https://example.test/app/content/london/tree",
     );
     expect(cache.deletes).toContain(
-      "https://example.test/app/content/london/patterns.json",
+      "https://example.test/app/content/london/patterns",
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(cache.puts).toEqual([
-      "https://example.test/app/content/london/tree.json",
-      "https://example.test/app/content/london/patterns.json",
+      "https://example.test/app/content/london/tree",
+      "https://example.test/app/content/london/patterns",
     ]);
   });
 
@@ -538,7 +542,7 @@ describe("loadLondonContent", () => {
     const fixture = minimalFixture();
     const cache = new MemoryCache();
     cache.entries.set(
-      "https://example.test/app/content/london/tree.json",
+      "https://example.test/app/content/london/tree",
       jsonResponse({
         format: "london-next-compact/1",
         schema: 2,
@@ -550,7 +554,7 @@ describe("loadLondonContent", () => {
       }),
     );
     cache.entries.set(
-      "https://example.test/app/content/london/patterns.json",
+      "https://example.test/app/content/london/patterns",
       jsonResponse({
         format: "london-next-compact/1",
         schema: 2,
@@ -567,18 +571,17 @@ describe("loadLondonContent", () => {
       loadLondonContent("https://example.test/app/"),
     ).resolves.toMatchObject({ ok: true });
     expect(cache.deletes).toContain(
-      "https://example.test/app/content/london/tree.json",
+      "https://example.test/app/content/london/tree",
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(cache.puts).toHaveLength(2);
   });
 
-  it("falls back to the extensionless runtime asset when .json is unavailable", async () => {
+  it("requests the extensionless runtime assets without a .json probe", async () => {
     const fixture = minimalFixture();
     const cache = new MemoryCache();
     vi.stubGlobal("caches", cacheStorage(cache));
     const fetchMock = vi.fn(async (url: string) => {
-      if (url.endsWith(".json")) return jsonResponse({}, false);
       if (url.endsWith("/tree")) return jsonResponse(fixture.tree);
       if (url.endsWith("/patterns")) return jsonResponse(fixture.patterns);
       return jsonResponse({}, false);
@@ -586,7 +589,10 @@ describe("loadLondonContent", () => {
     vi.stubGlobal("fetch", fetchMock);
     const result = await loadLondonContent("https://example.test/app/");
     expect(result.ok).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      fetchMock.mock.calls.every(([url]) => !url.endsWith(".json")),
+    ).toBe(true);
     expect(cache.puts).toEqual([
       "https://example.test/app/content/london/tree",
       "https://example.test/app/content/london/patterns",
@@ -625,7 +631,7 @@ describe("loadLondonContent", () => {
       offline: true,
       message: LONDON_OFFLINE_MESSAGE,
     });
-    expect(failing).toHaveBeenCalledTimes(4);
+    expect(failing).toHaveBeenCalledTimes(2);
     // A second call retries (the failed promise is not memoised) but warns once.
     await expect(loadLondonContent("https://example.test/")).resolves.toMatchObject({
       ok: false,

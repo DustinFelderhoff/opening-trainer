@@ -247,7 +247,10 @@ export interface LondonContentFailure {
 export type LondonContentResult = LondonContentSuccess | LondonContentFailure;
 
 export const LONDON_CACHE_NAME = "opening-trainer-london-v2";
-const LEGACY_CACHE_NAMES = ["opening-trainer-london-v1"];
+const LEGACY_CACHE_NAMES = [
+  "opening-trainer-london-v1",
+  "opening-trainer-london-chunks-v1",
+];
 export const LONDON_BASE_PATH = "content/london/";
 export const LONDON_OFFLINE_MESSAGE =
   "London needs one online visit first — connect and tap Retry.";
@@ -524,23 +527,21 @@ async function loadFile(
   baseHref?: string,
   skipCache = false,
 ): Promise<{ file: LoadedFile | null; hadResponse: boolean }> {
-  const paths = [`${LONDON_BASE_PATH}${name}.json`, `${LONDON_BASE_PATH}${name}`];
-  let hadResponse = false;
-  for (const path of paths) {
-    const result = await fetchJson(resolveUrl(path, baseHref), skipCache ? null : cache);
-    if (result.hadResponse) hadResponse = true;
-    if (result.data !== undefined) {
-      return {
-        file: {
-          data: result.data,
-          ...(result.fromCache ? { fromCache: true } : {}),
-          ...(result.cacheable ? { cacheable: result.cacheable } : {}),
-        },
-        hadResponse,
-      };
-    }
+  const result = await fetchJson(
+    resolveUrl(`${LONDON_BASE_PATH}${name}`, baseHref),
+    skipCache ? null : cache,
+  );
+  if (result.data === undefined) {
+    return { file: null, hadResponse: result.hadResponse };
   }
-  return { file: null, hadResponse };
+  return {
+    file: {
+      data: result.data,
+      ...(result.fromCache ? { fromCache: true } : {}),
+      ...(result.cacheable ? { cacheable: result.cacheable } : {}),
+    },
+    hadResponse: result.hadResponse,
+  };
 }
 
 let legacyCacheCleared = false;

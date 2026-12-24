@@ -38,22 +38,22 @@ function londonWarmupPlugin(): Plugin {
       return null;
     },
     generateBundle(_options, bundle) {
-      const urls = new Set<string>();
-      for (const [fileName, item] of Object.entries(bundle)) {
-        if (item.type !== "chunk") continue;
-        if (LONDON_CHUNK_URL_RE.test(`/${fileName}`)) urls.add(fileName);
-        // Derive the same chunks from Vite's generated preload maps.
-        const mapRe = /m\.f=\[([^\]]*)\]/g;
-        let match: RegExpExecArray | null;
-        while ((match = mapRe.exec(item.code))) {
-          for (const entry of match[1].matchAll(/["'`]\.\/([^"'`]+)["'`]/g)) {
-            const url = `assets/${entry[1]}`;
-            if (LONDON_CHUNK_URL_RE.test(`/${url}`)) urls.add(url);
-          }
-        }
+      const chunks = Object.entries(bundle).filter(
+        ([, item]) => item.type === "chunk",
+      );
+      const londonChunks = chunks
+        .map(([fileName]) => fileName)
+        .filter((fileName) => fileName.endsWith(".mjs"));
+      const list = londonChunks
+        .filter((fileName) => LONDON_CHUNK_URL_RE.test(`/${fileName}`))
+        .sort();
+      if (londonChunks.length > 0 && list.length !== londonChunks.length) {
+        this.error(
+          "Not every emitted London .mjs chunk matched the runtime cache and warm-up URL pattern",
+        );
       }
-      const list = [...urls].sort();
       const encoded = JSON.stringify(list).slice(1, -1);
+      let injected = false;
       for (const item of Object.values(bundle)) {
         if (item.type !== "chunk" || !item.code.includes(LONDON_WARMUP_MARKER)) {
           continue;
@@ -68,7 +68,13 @@ function londonWarmupPlugin(): Plugin {
             item.code.slice(0, at - 1) +
             encoded +
             item.code.slice(at + LONDON_WARMUP_MARKER.length + 1);
+          injected = true;
         }
+      }
+      if (londonChunks.length > 0 && (list.length === 0 || !injected)) {
+        this.error(
+          "The London warm-up URL list is empty or was not injected into the bundle",
+        );
       }
     },
   };
