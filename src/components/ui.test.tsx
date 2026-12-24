@@ -361,8 +361,9 @@ describe("PlayerHeader", () => {
       />,
     );
     expect(centered).toContain("text-center");
+    expect(centered).toContain("pointer-events-none");
     expect(centered).toContain(
-      "grid-cols-[minmax(0,1fr)_minmax(0,max-content)_minmax(0,1fr)]",
+      "grid-cols-[minmax(max-content,1fr)_minmax(0,1fr)_minmax(max-content,1fr)]",
     );
     expect(centered).toContain("min-h-12");
     expect(centered).toMatch(
@@ -386,6 +387,15 @@ describe("PlayerHeader", () => {
     expect(longTitle).toContain("min-h-12");
     expect(longTitle.match(/<h1/g)).toHaveLength(1);
     expect(longTitle).toContain("truncate font-display text-section");
+    // The title cell cannot intercept pointer input and the centred column is
+    // the only shrinkable (1fr) track; both side tracks take max-content first,
+    // so the back button stays in its own column and keeps its full tap target.
+    const titleStart = longTitle.indexOf("pointer-events-none min-w-0 max-w-full text-center");
+    expect(titleStart).toBeGreaterThan(-1);
+    expect(longTitle).toContain(
+      "minmax(max-content,1fr)_minmax(0,1fr)_minmax(max-content,1fr)",
+    );
+    expect(longTitle.slice(0, titleStart)).toContain("min-h-11");
     const normal = html(
       <PlayerHeader
         layout="compact"
@@ -395,6 +405,29 @@ describe("PlayerHeader", () => {
     );
     expect(normal).not.toContain("text-center");
     expect(normal).not.toContain("grid-cols-");
+  });
+
+  it("keeps the centred title in its own shrinkable track so it cannot cover Back", () => {
+    const out = html(
+      <PlayerHeader
+        layout="compact"
+        centerTitle
+        back={{ label: "End session", onClick: () => {} }}
+        title="Italian Game: Classical Variation, Giuoco Pianissimo"
+      />,
+    );
+    expect(out).toContain(
+      "grid-cols-[minmax(max-content,1fr)_minmax(0,1fr)_minmax(max-content,1fr)]",
+    );
+    const titleCell = out.indexOf(
+      "pointer-events-none min-w-0 max-w-full text-center",
+    );
+    const backCell = out.indexOf('class="flex min-w-0 items-center"');
+    expect(backCell).toBeGreaterThan(-1);
+    expect(titleCell).toBeGreaterThan(backCell);
+    expect(out.slice(backCell, titleCell)).toContain("min-h-11");
+    expect(out.slice(titleCell)).toContain("truncate font-display text-section");
+    expect(out.match(/<h1/g)).toHaveLength(1);
   });
 
   it("stacked renders belowBack between the back row and eyebrow", () => {
