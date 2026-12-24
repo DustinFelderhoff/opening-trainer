@@ -82,96 +82,50 @@ describe("warmLondonCache", () => {
     await expect(warmLondonCache(URLS, env)).resolves.toBeUndefined();
     expect(fetchMock).toHaveBeenCalledTimes(URLS.length);
   });
+
+  it("stores every warmed response in opening-trainer-london-v2", async () => {
+    const puts: string[] = [];
+    const open = vi.fn(async (_name: string) => ({
+      put: vi.fn(async (url: string, _response: Response) => {
+        puts.push(url);
+      }),
+    }));
+    vi.stubGlobal("caches", { open });
+    const fetchMock = vi.fn(async (_url: string) => new Response("ok"));
+    const env = {
+      fetch: fetchMock as unknown as typeof fetch,
+      navigator: { onLine: true },
+      baseUrl: BASE,
+    };
+    await expect(warmLondonCache(URLS, env)).resolves.toBeUndefined();
+    expect(open).toHaveBeenCalledWith("opening-trainer-london-v2");
+    expect(puts).toEqual(URLS.map((url) => new URL(url, BASE).href));
+  });
 });
 
 describe("scheduleLondonWarmup", () => {
-  it("waits for idle and warms when a service worker already controls the page", async () => {
-    const idleCallbacks: Array<() => void> = [];
-    const requestIdleCallback = vi.fn((callback: () => void) => {
-      idleCallbacks.push(callback);
-      return 1;
-    });
+  it("starts warming immediately without waiting for service worker activation", () => {
     const addEventListener = vi.fn();
     vi.stubGlobal("navigator", {
       onLine: true,
       serviceWorker: {
-        controller: {},
-        ready: Promise.resolve({}),
-        addEventListener,
-      },
-    });
-    vi.stubGlobal("document", { baseURI: BASE });
-    vi.stubGlobal("requestIdleCallback", requestIdleCallback);
-    const fetchMock = vi.fn(async (_url: string) => new Response("ok"));
-    vi.stubGlobal("fetch", fetchMock);
-
-    scheduleLondonWarmup();
-    expect(requestIdleCallback).not.toHaveBeenCalled();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(addEventListener).not.toHaveBeenCalled();
-    expect(requestIdleCallback).toHaveBeenCalledTimes(1);
-    expect(requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), {
-      timeout: 1000,
-    });
-    expect(fetchMock).not.toHaveBeenCalled();
-    idleCallbacks[0]();
-    expect(fetchMock).toHaveBeenCalled();
-  });
-
-  it("waits for controllerchange when the page is not controlled yet", async () => {
-    let changeHandler: (() => void) | undefined;
-    const addEventListener = vi.fn((type: string, handler: () => void) => {
-      if (type === "controllerchange") changeHandler = handler;
-    });
-    const requestIdleCallback = vi.fn(() => 1);
-    vi.stubGlobal("navigator", {
-      onLine: true,
-      serviceWorker: {
         controller: null,
-        ready: Promise.resolve({}),
+        ready: new Promise(() => {}),
         addEventListener,
       },
     });
     vi.stubGlobal("document", { baseURI: BASE });
-    vi.stubGlobal("requestIdleCallback", requestIdleCallback);
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("ok")));
-
-    scheduleLondonWarmup();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(addEventListener).toHaveBeenCalledWith(
-      "controllerchange",
-      expect.any(Function),
-      { once: true },
-    );
-    expect(requestIdleCallback).not.toHaveBeenCalled();
-    expect(changeHandler).toBeTypeOf("function");
-    changeHandler?.();
-    expect(requestIdleCallback).toHaveBeenCalledTimes(1);
-  });
-
-  it("falls back to setTimeout when requestIdleCallback is unavailable", async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal("navigator", {
-      onLine: true,
-      serviceWorker: {
-        controller: {},
-        ready: Promise.resolve({}),
-        addEventListener: vi.fn(),
-      },
-    });
-    vi.stubGlobal("document", { baseURI: BASE });
-    vi.stubGlobal("requestIdleCallback", undefined);
+    vi.stubGlobal("requestIdleCallback", vi.fn());
     const fetchMock = vi.fn(async (_url: string) => new Response("ok"));
     vi.stubGlobal("fetch", fetchMock);
 
     scheduleLondonWarmup();
-    await Promise.resolve();
-    await Promise.resolve();
-    await vi.advanceTimersByTimeAsync(499);
-    expect(fetchMock).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
+    expect(addEventListener).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it("never throws when navigator is unavailable", () => {
+    vi.stubGlobal("navigator", undefined);
+    expect(() => scheduleLondonWarmup()).not.toThrow();
   });
 });
