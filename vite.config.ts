@@ -452,7 +452,7 @@ export default defineConfig({
             urlPattern: /\/content\/packs\/puzzles\/.*\.lpk$/,
             handler: "CacheFirst",
             options: {
-              cacheName: "opening-trainer-packs-v1",
+              cacheName: "opening-trainer-packs-v2",
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 50 },
             },

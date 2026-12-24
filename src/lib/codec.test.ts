@@ -113,11 +113,18 @@ describe("codec format compatibility (reference vectors)", () => {
     expect(decodedAttempts.byPuzzle["li-1"].xp).toBe(30 * 8);
   });
 
-  it("decodes the real LPK1 core and a chunk and matches puzzles.json records", () => {
+  it("decodes the real LPK2 core and a chunk and matches puzzles.json records", () => {
     const root = new URL("../../content/", import.meta.url);
     const source = JSON.parse(
       readFileSync(new URL("puzzles/puzzles.json", root), "utf8"),
-    ) as { puzzles: unknown[] };
+    ) as { puzzles: Array<Record<string, unknown>> };
+    const withoutDropped = (p: Record<string, unknown>) => {
+      const { openingTags, popularity, nbPlays, ...rest } = p;
+      void openingTags;
+      void popularity;
+      void nbPlays;
+      return rest;
+    };
     const coreBytes = new Uint8Array(
       readFileSync(new URL("packs/puzzles/core.lpk", root)),
     );
@@ -135,7 +142,7 @@ describe("codec format compatibility (reference vectors)", () => {
       const expected = source.puzzles[core.dailyIndexes![i] as number];
       // The core pack carries the same decoded fields as puzzles.json.
       expect(JSON.parse(JSON.stringify(puzzle))).toEqual(
-        source.puzzles[core.dailyIndexes![i] as number],
+        withoutDropped(source.puzzles[core.dailyIndexes![i] as number]),
       );
       expect(expected).toBeDefined();
     });
@@ -157,7 +164,7 @@ describe("codec format compatibility (reference vectors)", () => {
     );
     chunk.puzzles.forEach((puzzle, i) => {
       expect(JSON.parse(JSON.stringify(puzzle))).toEqual(
-        source.puzzles[chunk.__indexes![i] as number],
+        withoutDropped(source.puzzles[chunk.__indexes![i] as number]),
       );
     });
     // Reassembled chunk ordering matches original indexes.
@@ -166,7 +173,7 @@ describe("codec format compatibility (reference vectors)", () => {
     );
   });
 
-  it("rejects bad LPK1 magic, magic length, version and trailing bytes", () => {
+  it("rejects bad LPK2 magic, magic length, version and trailing bytes", () => {
     const coreBytes = new Uint8Array(
       readFileSync(
         new URL("../../content/packs/puzzles/core.lpk", import.meta.url),

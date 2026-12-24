@@ -15,7 +15,7 @@
 //      every mined ("lx-") puzzle and no others
 //   4b. app/content/puzzles/llm-verified.json - provenance + Stockfish gate evidence
 //      matches every LLM ("lm-") puzzle and no others (candidates/verified files)
-//   5. app/content/packs/puzzles/*.lpk - decode every pack with the reference LPK1
+//   5. app/content/packs/puzzles/*.lpk - decode every pack with the reference LPK2
 //      decoder; the chunks must reassemble in originalIndex order to exactly
 //      puzzles.json; core holds the 366-day puzzle-of-the-day pool + manifest and
 //      matches manifest counts/rawBytes/ratings/motifs; required weakness chunks
@@ -677,6 +677,13 @@ async function validatePacks(puzzleResult) {
     fail("packs: no .lpk files found");
     return null;
   }
+  const packExpected = (p) => {
+    const { openingTags, popularity, nbPlays, ...rest } = p;
+    void openingTags;
+    void popularity;
+    void nbPlays;
+    return rest;
+  };
   const readPack = async (name) => {
     const buf = await readFile(path.join(PACKS_DIR, name));
     try {
@@ -710,7 +717,7 @@ async function validatePacks(puzzleResult) {
       fail(`packs/core.lpk: dailyIndexes[${d}] out of range`);
       continue;
     }
-    if (!deepEqual(core.puzzles[d], doc.puzzles[idx])) {
+    if (!deepEqual(core.puzzles[d], packExpected(doc.puzzles[idx]))) {
       fail(`packs/core.lpk: daily puzzle ${d} does not equal puzzles[${idx}]`);
     }
     if (d > 0 && idx <= core.dailyIndexes[d - 1]) fail("packs/core.lpk: dailyIndexes must be strictly increasing");
@@ -772,7 +779,7 @@ async function validatePacks(puzzleResult) {
       }
       if (reassembled[originalIndex] !== null) fail(`${label}: originalIndex ${originalIndex} appears in two chunks`);
       reassembled[originalIndex] = puzzle;
-      if (!deepEqual(puzzle, doc.puzzles[originalIndex])) {
+      if (!deepEqual(puzzle, packExpected(doc.puzzles[originalIndex]))) {
         fail(`${label}: record at originalIndex ${originalIndex} differs from puzzles.json`);
       }
     });
@@ -786,7 +793,7 @@ async function validatePacks(puzzleResult) {
   }
   if (reassembled.some((puzzle) => puzzle === null)) {
     fail("packs: reassembly is missing puzzles (chunks do not cover every originalIndex)");
-  } else if (!deepEqual(reassembled, doc.puzzles)) {
+  } else if (!deepEqual(reassembled, doc.puzzles.map(packExpected))) {
     fail("packs: reassembled chunks differ from puzzles.json");
   }
 

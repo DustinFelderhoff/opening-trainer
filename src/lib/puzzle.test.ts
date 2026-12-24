@@ -21,9 +21,6 @@ const LINE: PuzzleRecord = {
   band: "1000-1199",
   focus: "london",
   themes: ["opening"],
-  openingTags: [],
-  popularity: 0,
-  nbPlays: 0,
 };
 
 const MATE_IN_ONE: PuzzleRecord = {
@@ -34,9 +31,6 @@ const MATE_IN_ONE: PuzzleRecord = {
   band: "1200-1399",
   focus: "middlegame-tactics",
   themes: ["mate", "mateIn1"],
-  openingTags: [],
-  popularity: 0,
-  nbPlays: 0,
 };
 
 describe("puzzle solver", () => {

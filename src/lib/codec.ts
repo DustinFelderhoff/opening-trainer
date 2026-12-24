@@ -1109,10 +1109,10 @@ export function positionKey(fen: string): string {
   return bytesToHex(out);
 }
 
-// --- LPK1 puzzle packs ------------------------------------------------------
+// --- LPK2 puzzle packs ------------------------------------------------------
 
-export const PUZZLE_MAGIC = "LPK1";
-export const PUZZLE_FORMAT_VERSION = 1;
+export const PUZZLE_MAGIC = "LPK2";
+export const PUZZLE_FORMAT_VERSION = 2;
 export const PUZZLE_BANDS = [
   "800-999",
   "1000-1199",
@@ -1134,9 +1134,6 @@ export interface PuzzleRecord {
   band: string | null;
   focus: string;
   themes: string[];
-  openingTags: string[];
-  popularity: number;
-  nbPlays: number;
   /** Runtime puzzle origin (coach personal puzzles use "coach-pack"). */
   source?: "lichess-puzzle-db" | "lichess-open-masters" | "coach-pack";
   sourceId?: string;
@@ -1233,14 +1230,11 @@ function writePuzzleRecord(
   w: Writer,
   p: PuzzleRecord,
   themes: string[],
-  openingTags: string[],
   themeIdx: Map<string, number>,
-  tagIdx: Map<string, number>,
   withIndex: boolean,
   originalIndex: number,
 ): void {
   void themes;
-  void openingTags;
   if (withIndex) w.varint(originalIndex);
   writePuzzleId(w, p.id);
   const bandIdx = PUZZLE_BANDS.indexOf((p.band ?? "") as (typeof PUZZLE_BANDS)[number]);
@@ -1270,10 +1264,7 @@ function writePuzzleRecord(
     else w.str(move);
   }
   w.varint(p.rating ?? 0);
-  w.svarint(p.popularity);
-  w.varint(p.nbPlays);
   writeIndexList(w, p.themes ?? [], themeIdx);
-  writeIndexList(w, p.openingTags ?? [], tagIdx);
 }
 
 export function encodePuzzlePack(
@@ -1282,9 +1273,7 @@ export function encodePuzzlePack(
 ): Uint8Array {
   const puzzles = doc.puzzles ?? [];
   const themes = [...new Set(puzzles.flatMap((p) => p.themes ?? []))].sort();
-  const openingTags = [...new Set(puzzles.flatMap((p) => p.openingTags ?? []))].sort();
   const themeIdx = new Map(themes.map((s, i) => [s, i] as const));
-  const tagIdx = new Map(openingTags.map((s, i) => [s, i] as const));
   const meta: PuzzlePackHeader = { ...doc };
   delete meta.puzzles;
   const header: PuzzlePackHeader = { ...meta, withIndex: Boolean(opts.indexes) };
@@ -1295,16 +1284,13 @@ export function encodePuzzlePack(
   w.u32(headerBytes.length);
   w.bytes(headerBytes);
   writeStringTable(w, themes);
-  writeStringTable(w, openingTags);
   w.u32(puzzles.length);
   puzzles.forEach((puzzle, i) => {
     writePuzzleRecord(
       w,
       puzzle,
       themes,
-      openingTags,
       themeIdx,
-      tagIdx,
       Boolean(opts.indexes),
       opts.indexes ? opts.indexes[i] : 0,
     );
@@ -1324,7 +1310,6 @@ export function decodePuzzlePack(buf: Uint8Array): DecodedPuzzlePack {
     textDecoder.decode(r.bytes(headerLen)),
   ) as PuzzlePackHeader;
   const themes = readStringTable(r);
-  const openingTags = readStringTable(r);
   const count = r.u32();
   const withIndex = Boolean(header.withIndex);
   delete header.withIndex;
@@ -1332,7 +1317,7 @@ export function decodePuzzlePack(buf: Uint8Array): DecodedPuzzlePack {
   const indexes = withIndex ? new Array<number>(count) : null;
   for (let i = 0; i < count; i += 1) {
     if (withIndex && indexes) indexes[i] = r.varint();
-    puzzles[i] = readPuzzleRecord(r, themes, openingTags);
+    puzzles[i] = readPuzzleRecord(r, themes);
   }
   if (r.remaining !== 0) {
     throw new Error(`trailing bytes in puzzle pack: ${r.remaining}`);
@@ -1344,11 +1329,7 @@ export function decodePuzzlePack(buf: Uint8Array): DecodedPuzzlePack {
   return out;
 }
 
-function readPuzzleRecord(
-  r: Reader,
-  themes: string[],
-  openingTags: string[],
-): PuzzleRecord {
+function readPuzzleRecord(r: Reader, themes: string[]): PuzzleRecord {
   const id = readPuzzleId(r);
   const flags = r.u8();
   const bandSentinel = Boolean(flags & (1 << 7));
@@ -1364,18 +1345,11 @@ function readPuzzleRecord(
     moves[i] = movesPacked ? unpackUci(r.u16()) : r.str();
   }
   const rating = r.varint();
-  const popularity = r.svarint();
-  const nbPlays = r.varint();
   const themeIdxList = readIndexList(r);
-  const tagIdxList = readIndexList(r);
   if (themeIdxList.some((i) => i >= themes.length)) {
     throw new Error("theme index out of range");
   }
-  if (tagIdxList.some((i) => i >= openingTags.length)) {
-    throw new Error("opening tag index out of range");
-  }
   const themesOut = themeIdxList.map((i) => themes[i]);
-  const tagsOut = tagIdxList.map((i) => openingTags[i]);
   return {
     id,
     fen,
@@ -1384,9 +1358,6 @@ function readPuzzleRecord(
     band,
     focus,
     themes: themesOut,
-    openingTags: tagsOut,
-    popularity,
-    nbPlays,
   };
 }
 

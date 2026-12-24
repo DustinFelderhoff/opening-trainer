@@ -6,7 +6,7 @@ import {
 } from "./codec";
 import type { BandId } from "./types";
 
-const PACK_CACHE = "opening-trainer-packs-v1";
+const PACK_CACHE = "opening-trainer-packs-v2";
 const PACK_PATH = "content/packs/puzzles/";
 
 export class PuzzleLoadError extends Error {
