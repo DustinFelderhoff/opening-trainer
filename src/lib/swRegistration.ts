@@ -129,8 +129,7 @@ export function registerServiceWorker(): SwRegistrationController | null {
   win.addEventListener("focus", checkForUpdate);
   win.addEventListener("pageshow", checkForUpdate);
 
-  const startRegistration = (preExistingActive: boolean) => {
-    if (preExistingActive) hasActiveWorker = true;
+  const startRegistration = () => {
     let pending: Promise<ServiceWorkerRegistrationLike> | undefined;
     try {
       pending = sw.register("./sw.js", {
@@ -158,15 +157,23 @@ export function registerServiceWorker(): SwRegistrationController | null {
 
   // Snapshot an already-active registration before register(): on a first install
   // skipWaiting + clientsClaim can activate and set registered.active before the
-  // register() promise resolves, so registered.active alone is ambiguous.
+  // register() promise resolves, so registered.active alone is ambiguous. Never
+  // delay register() on this API; a late snapshot is merged when it settles.
   if (typeof sw.getRegistration === "function") {
-    Promise.resolve()
-      .then(() => sw.getRegistration!())
-      .catch(() => undefined)
-      .then((existing) => startRegistration(Boolean(existing?.active)));
-  } else {
-    startRegistration(false);
+    let snapshot: Promise<ServiceWorkerRegistrationLike | null | undefined>;
+    try {
+      snapshot = Promise.resolve(sw.getRegistration());
+    } catch {
+      snapshot = Promise.resolve(undefined);
+    }
+    snapshot.then(
+      (existing) => {
+        if (existing?.active) hasActiveWorker = true;
+      },
+      () => undefined,
+    );
   }
+  startRegistration();
 
   const controller: SwRegistrationController = {
     acceptUpdate() {

@@ -42,11 +42,17 @@ function registration(update = vi.fn(async () => undefined)) {
   };
 }
 
+type GetRegistrationOption =
+  | { value: unknown }
+  | { throws: Error }
+  | { rejects: Error }
+  | "pending";
+
 function harness(
   options: {
     controller?: unknown;
     registerError?: Error;
-    preExistingRegistration?: unknown;
+    getRegistration?: GetRegistrationOption;
   } = {},
 ) {
   const events: string[] = [];
@@ -85,18 +91,28 @@ function harness(
     if (options.registerError) throw options.registerError;
     return reg;
   });
+  const gr = options.getRegistration;
+  let getRegistration: ReturnType<typeof vi.fn> | undefined;
+  if (gr === "pending") {
+    getRegistration = vi.fn(() => new Promise(() => undefined));
+  } else if (gr && "throws" in gr) {
+    const error = gr.throws;
+    getRegistration = vi.fn(() => {
+      throw error;
+    });
+  } else if (gr && "rejects" in gr) {
+    const error = gr.rejects;
+    getRegistration = vi.fn(async () => {
+      throw error;
+    });
+  } else if (gr && "value" in gr) {
+    const value = gr.value;
+    getRegistration = vi.fn(async () => value);
+  }
   const sw = {
     controller: options.controller ?? null,
     register,
-    ...(options.preExistingRegistration !== undefined
-      ? {
-          getRegistration: vi.fn(async () =>
-            options.preExistingRegistration === null
-              ? undefined
-              : options.preExistingRegistration,
-          ),
-        }
-      : {}),
+    ...(getRegistration ? { getRegistration } : {}),
     addEventListener: swTarget.addEventListener,
   };
   vi.stubGlobal("window", win);
@@ -106,6 +122,7 @@ function harness(
     events,
     reg,
     register,
+    getRegistration,
     win,
     doc,
     reload,
@@ -181,31 +198,75 @@ describe("manual service-worker registration", () => {
     expect(h.events).toEqual(["opening-trainer:update-available"]);
   });
 
-  it("uses a pre-registration active worker as an update source without bannering the first claim", async () => {
+  it("snapshots an active registration before register and banners an update while never claimed", async () => {
     const existingActive = worker("activated");
     const existing = registration();
     existing.active = existingActive;
     existing.installing = null;
     const h = harness({
       controller: null,
-      preExistingRegistration: existing,
+      getRegistration: { value: existing },
     });
+    expect(h.getRegistration).toBeDefined();
     h.reg.active = existingActive;
     h.reg.installing = null;
-    registerServiceWorker();
-    await flush();
-    h.emitControllerChange();
-    expect(h.win.__openingTrainerUpdate).toBeUndefined();
-    expect(h.events).toEqual([]);
-
     const updateWorker = worker("installing");
-    h.reg.installing = updateWorker;
-    h.reg.emit("updatefound");
-    updateWorker.state = "installed";
-    updateWorker.emit("statechange");
+    h.reg.update = vi.fn(async () => {
+      // The post-register checkForUpdate() discovers the waiting update.
+      h.reg.installing = updateWorker;
+      h.reg.emit("updatefound");
+      updateWorker.state = "installed";
+      updateWorker.emit("statechange");
+    });
+    registerServiceWorker();
+    expect(h.getRegistration!.mock.invocationCallOrder[0]).toBeLessThan(
+      h.register.mock.invocationCallOrder[0],
+    );
+    await flush();
+    // Page is uncontrolled and never gets a controllerchange: only the snapshot
+    // can tell this is an update rather than a first install.
     expect(h.win.__openingTrainerUpdate).toBe(true);
     expect(h.events).toEqual(["opening-trainer:update-available"]);
   });
+
+  it("registers and checks for updates even if getRegistration never settles", async () => {
+    const h = harness({ controller: null, getRegistration: "pending" });
+    registerServiceWorker();
+    expect(h.register).toHaveBeenCalledTimes(1);
+    expect(h.getRegistration!.mock.invocationCallOrder[0]).toBeLessThan(
+      h.register.mock.invocationCallOrder[0],
+    );
+    await flush();
+    expect(h.reg.update).toHaveBeenCalledTimes(1);
+    expect(meta.writes).toHaveLength(1);
+    expect(h.win.__openingTrainerUpdate).toBeUndefined();
+  });
+
+  const getRegistrationFailures: Array<[string, GetRegistrationOption]> = [
+    ["throws synchronously", { throws: new Error("blocked") }],
+    ["rejects", { rejects: new Error("blocked") }],
+    ["resolves null", { value: null }],
+    ["resolves undefined", { value: undefined }],
+  ];
+  it.each(getRegistrationFailures)(
+    "still registers and stays silent on first install when getRegistration %s",
+    async (_label, getRegistration) => {
+      const h = harness({ controller: null, getRegistration });
+      h.reg.active = worker("activated");
+      h.reg.installing = null;
+      registerServiceWorker();
+      expect(h.getRegistration!.mock.invocationCallOrder[0]).toBeLessThan(
+        h.register.mock.invocationCallOrder[0],
+      );
+      await flush();
+      expect(h.reg.update).toHaveBeenCalledTimes(1);
+      expect(meta.writes).toHaveLength(1);
+      // First install claim from this registration's own worker is not an update.
+      h.emitControllerChange();
+      expect(h.win.__openingTrainerUpdate).toBeUndefined();
+      expect(h.events).toEqual([]);
+    },
+  );
 
   it("reports an update later in the same first-install document (long-lived page)", async () => {
     const h = harness({ controller: null });
