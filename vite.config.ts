@@ -10,6 +10,7 @@ import {
   expandRepertoire,
   type CompactRepertoire,
 } from "./src/data/compact.js";
+import { LONDON_CACHE_NAME } from "./src/lib/londonCache.js";
 
 const APP_ROOT = fileURLToPath(new URL(".", import.meta.url));
 const CONTENT_ROOT = resolve(APP_ROOT, "content");
@@ -17,7 +18,7 @@ const LONDON_CHUNK_NAME_RE = /london/i;
 const LONDON_CHUNK_URL_RE = /\/assets\/[^/]*london[^/]*\.mjs$/i;
 const LONDON_WARMUP_MARKER = "@@LONDON_CHUNK_URLS@@";
 
-/** Injects the built London chunk URLs into the idle warm-up list. */
+/** Injects the built London chunk URLs into the London warm-up list. */
 function londonWarmupPlugin(): Plugin {
   let isServe = false;
   return {
@@ -447,7 +448,7 @@ export default defineConfig({
               /\/assets\/[^/]*london[^/]*\.mjs$|\/content\/london\/(?:tree|patterns)(?:\.json)?$/i,
             handler: "CacheFirst",
             options: {
-              cacheName: "opening-trainer-london-v2",
+              cacheName: LONDON_CACHE_NAME,
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 12 },
             },

@@ -1,4 +1,5 @@
 import { repertoire } from "../data";
+import { LEGACY_LONDON_CACHE_NAMES, LONDON_CACHE_NAME } from "./londonCache";
 import {
   LONDON_COMPACT_FORMAT,
   LONDON_PAYLOAD_SCHEMA,
@@ -246,11 +247,7 @@ export interface LondonContentFailure {
 
 export type LondonContentResult = LondonContentSuccess | LondonContentFailure;
 
-export const LONDON_CACHE_NAME = "opening-trainer-london-v2";
-const LEGACY_CACHE_NAMES = [
-  "opening-trainer-london-v1",
-  "opening-trainer-london-chunks-v1",
-];
+export { LONDON_CACHE_NAME } from "./londonCache";
 export const LONDON_BASE_PATH = "content/london/";
 export const LONDON_OFFLINE_MESSAGE =
   "London needs one online visit first — connect and tap Retry.";
@@ -551,7 +548,7 @@ async function openLondonCache(): Promise<Cache | null> {
     if (typeof caches === "undefined") return null;
     if (!legacyCacheCleared) {
       legacyCacheCleared = true;
-      for (const name of LEGACY_CACHE_NAMES) {
+      for (const name of LEGACY_LONDON_CACHE_NAMES) {
         try {
           await caches.delete(name);
         } catch {
