@@ -6,8 +6,6 @@ import { LEGACY_LONDON_CACHE_NAMES, LONDON_CACHE_NAME } from "./londonCache";
 
 /** Replaced at build time with hashed London chunk URLs from the preload map. */
 const LONDON_CHUNK_URLS: string[] = ["@@LONDON_CHUNK_URLS@@"];
-const LONDON_CONTENT_URLS = ["content/london/tree", "content/london/patterns"];
-const TYPE_RE = /json|javascript|ecmascript/i;
 
 interface WarmupNavigator {
   onLine?: boolean;
@@ -21,116 +19,99 @@ export interface LondonWarmupEnv {
 }
 
 let warmPromise: Promise<void> | null = null;
-let scheduled = false;
-
-function looksCacheable(response: Response): boolean {
-  return (
-    response.ok &&
-    response.type === "basic" &&
-    TYPE_RE.test(response.headers.get("content-type") ?? "")
-  );
-}
 
 /** Fetches every URL once; skipped offline/data-saver and never rejects. */
 export function warmLondonCache(
-  urls: readonly string[] = [...LONDON_CHUNK_URLS, ...LONDON_CONTENT_URLS],
+  urls: readonly string[] = [
+    ...LONDON_CHUNK_URLS,
+    "content/london/tree",
+    "content/london/patterns",
+  ],
   env: LondonWarmupEnv = {},
 ): Promise<void> {
   if (warmPromise) return warmPromise;
-  const nav: WarmupNavigator | undefined =
-    env.navigator ??
-    (typeof navigator === "undefined" ? undefined : navigator);
-  if (!nav || nav.onLine === false || nav.connection?.saveData) {
+  const g = globalThis;
+  const nav: WarmupNavigator | undefined = env.navigator ?? g.navigator;
+  const load = env.fetch ?? g.fetch;
+  const base = env.baseUrl ?? g.document?.baseURI;
+  if (!nav?.onLine || nav.connection?.saveData || !load || !base) {
     return Promise.resolve();
   }
-  const load = env.fetch ?? (typeof fetch === "function" ? fetch : undefined);
-  const base =
-    env.baseUrl ??
-    (typeof document === "undefined" ? undefined : document.baseURI);
-  if (!load || !base || urls.length === 0) return Promise.resolve();
-  let cacheReady: Promise<Cache | null> = Promise.resolve(null);
-  if (typeof caches !== "undefined") {
+  // Warmed entries bypass Workbox's expiration index; prune stale hashed
+  // chunks against the current warm list so the cache stays bounded.
+  warmPromise = (async () => {
+    let cache: Cache | null = null;
     try {
-      for (const name of LEGACY_LONDON_CACHE_NAMES) {
-        void caches.delete(name).catch(() => false);
+      LEGACY_LONDON_CACHE_NAMES.map((name) =>
+        caches.delete(name).catch(() => {}),
+      );
+      cache = await caches.open(LONDON_CACHE_NAME);
+      for (const key of await cache.keys()) {
+        if (!urls.some((url) => key.url.endsWith(url))) {
+          await cache.delete(key);
+        }
       }
-      cacheReady = caches
-        .open(LONDON_CACHE_NAME)
-        .then(async (cache) => {
-          // Warmed entries bypass Workbox's expiry index; drop non-asset
-          // responses (e.g. a poisoned .mjs key containing the SPA shell).
-          for (const key of await cache.keys()) {
-            const hit = await cache.match(key);
-            if (!TYPE_RE.test(hit?.headers.get("content-type") ?? "")) {
-              await cache.delete(key);
-            }
-          }
-          return cache;
-        })
-        .catch(() => null);
     } catch {
       // Cache Storage is optional; fetches still warm the HTTP cache.
     }
-  }
-  warmPromise = Promise.allSettled(
-    urls.map((url) => {
-      try {
-        if (url.includes("@@")) return Promise.resolve();
+    const results = await Promise.allSettled(
+      urls.map(async (url) => {
+        if (url[0] === "@") return;
         const href = new URL(url, base).href;
-        return Promise.all([cacheReady, load(href)]).then(
-          async ([cache, response]) => {
-            if (!cache) return;
-            if (!looksCacheable(response)) {
-              await cache.delete(href);
-              throw 0;
-            }
-            await cache.put(href, response);
-          },
-        );
-      } catch {
-        return Promise.reject();
-      }
-    }),
-  ).then(
-    (results) => {
-      if (results.some((result) => result.status === "rejected")) {
-        warmPromise = null;
-      }
-    },
-    () => {
+        const response = await load(href);
+        const contentType = response.headers.get("content-type") ?? "";
+        const content = !url.endsWith(".mjs");
+        const body = await response.clone().text();
+        let allowed =
+          response.ok &&
+          response.type === "basic" &&
+          (content
+            ? /json|octet|plain/i
+            : /script/i
+          ).test(contentType);
+        if (allowed && content) {
+          try {
+            JSON.parse(body);
+          } catch {
+            allowed = false;
+          }
+        }
+        if (allowed) {
+          if (cache) await cache.put(href, response);
+          return;
+        }
+        await response.text().catch(() => {});
+        if (cache && response.ok && /^\s*</.test(body)) {
+          await cache.delete(href);
+        }
+        throw Error("warm " + href);
+      }),
+    );
+    if (results.some((result) => result.status === "rejected")) {
       warmPromise = null;
-    },
-  );
+    }
+  })();
   return warmPromise;
 }
 
 /** Warms after the window load event, or immediately if already complete. */
 export function scheduleLondonWarmup(): void {
-  if (scheduled) return;
-  scheduled = true;
   const run = () => {
-    try {
-      void warmLondonCache();
-    } catch {
-      // Warm-up must never affect the app.
-    }
+    void warmLondonCache();
   };
+  const once = { once: true };
+  window.addEventListener("online", run, once);
   const start = () => {
     try {
-      if (typeof requestIdleCallback === "function") {
-        requestIdleCallback(run, { timeout: 1500 });
-      } else {
-        setTimeout(run, 800);
-      }
+      requestIdleCallback(run, { timeout: 1500 });
     } catch {
-      run();
+      setTimeout(run, 800);
     }
   };
   if (document.readyState === "complete") start();
-  else window.addEventListener("load", start, { once: true });
+  else window.addEventListener("load", start, once);
 }
 
 export function clearLondonWarmupForTests(): void {
   warmPromise = null;
-  scheduled = false;
 }

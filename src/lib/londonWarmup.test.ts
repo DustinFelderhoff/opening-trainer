@@ -24,7 +24,9 @@ function assetResponse(
 ) {
   const contentType =
     options.contentType ??
-    (url.endsWith(".mjs") ? "application/javascript" : "application/json");
+    (url.endsWith(".mjs")
+      ? "application/javascript"
+      : "application/octet-stream");
   const response = new Response(
     options.body ?? (url.endsWith(".mjs") ? "export default 1;" : "{}"),
     {
@@ -42,7 +44,7 @@ function fakeCache() {
     typeof request === "string" ? request : request.url;
   const cache = {
     entries,
-    keys: vi.fn(async () => [...entries.keys()]),
+    keys: vi.fn(async () => [...entries.keys()].map((key) => ({ url: key }))),
     match: vi.fn(async (request: string | { url: string }) =>
       entries.get(url(request)),
     ),
@@ -132,7 +134,7 @@ describe("warmLondonCache", () => {
     expect(fetchMock).toHaveBeenCalledTimes(URLS.length);
   });
 
-  it("stores validated responses in opening-trainer-london-v2 and purges legacy caches", async () => {
+  it("accepts octet-stream content as JSON, stores it and purges legacy caches", async () => {
     const cache = fakeCache();
     const storage = stubCaches(cache);
     const fetchMock = vi.fn(async (url: string) => assetResponse(url));
@@ -148,6 +150,10 @@ describe("warmLondonCache", () => {
       "opening-trainer-london-chunks-v1",
     ]);
     expect([...cache.entries.keys()].sort()).toEqual([...HREFS].sort());
+    const treeHref = HREFS.find((href) => href.endsWith("/tree"))!;
+    const storedTree = cache.entries.get(treeHref)!;
+    expect(storedTree.headers.get("content-type")).toBe("application/octet-stream");
+    expect(JSON.parse(await storedTree.text())).toEqual({});
   });
 
   it("rejects non-ok, SPA HTML, opaque and placeholder responses and purges poisoned keys", async () => {
@@ -199,6 +205,74 @@ describe("warmLondonCache", () => {
       fetch: fetchMock as unknown as typeof fetch,
     });
     expect(cache.entries.size).toBe(0);
+  });
+
+  it("rejects HTML-200 for chunks and content and purges poisoned entries", async () => {
+    const cache = fakeCache();
+    stubCaches(cache);
+    const chunkHref = HREFS[0];
+    const contentHref = HREFS.find((href) => href.endsWith("/tree"))!;
+    cache.entries.set(chunkHref, assetResponse(chunkHref));
+    cache.entries.set(contentHref, assetResponse(contentHref));
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === chunkHref || url === contentHref) {
+        return assetResponse(url, {
+          contentType: "text/html",
+          body: "<!doctype html><html><body>shell</body></html>",
+        });
+      }
+      return assetResponse(url);
+    });
+    await warmLondonCache(URLS, {
+      ...withEnv({ onLine: true }),
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    expect(cache.entries.has(chunkHref)).toBe(false);
+    expect(cache.entries.has(contentHref)).toBe(false);
+    expect(cache.entries.size).toBe(URLS.length - 2);
+  });
+
+  it("keeps valid existing entries when a fresh response is non-ok or non-HTML wrong type", async () => {
+    const cache = fakeCache();
+    stubCaches(cache);
+    const chunkHref = HREFS[0];
+    const contentHref = HREFS.find((href) => href.endsWith("/tree"))!;
+    const existingChunk = assetResponse(chunkHref);
+    const existingContent = assetResponse(contentHref);
+    cache.entries.set(chunkHref, existingChunk);
+    cache.entries.set(contentHref, existingContent);
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url === chunkHref) {
+        return assetResponse(url, {
+          contentType: "text/plain",
+          body: "not javascript",
+        });
+      }
+      if (url === contentHref) {
+        return assetResponse(url, { status: 404, body: "missing" });
+      }
+      return assetResponse(url);
+    });
+    await warmLondonCache(URLS, {
+      ...withEnv({ onLine: true }),
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    expect(cache.entries.get(chunkHref)).toBe(existingChunk);
+    expect(cache.entries.get(contentHref)).toBe(existingContent);
+  });
+
+  it("prunes cached London chunk keys that are not in the current warm list", async () => {
+    const cache = fakeCache();
+    stubCaches(cache);
+    const staleHref = new URL("assets/LondonTrainerScreen-old.mjs", BASE).href;
+    cache.entries.set(staleHref, assetResponse(staleHref));
+    const fetchMock = vi.fn(async (url: string) => assetResponse(url));
+    await warmLondonCache(URLS, {
+      ...withEnv({ onLine: true }),
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    expect(cache.entries.has(staleHref)).toBe(false);
+    expect(cache.entries.size).toBe(URLS.length);
   });
 
   it("still fetches everything and resolves when caches.open rejects", async () => {
@@ -271,19 +345,22 @@ describe("warmLondonCache", () => {
 
 describe("scheduleLondonWarmup", () => {
   function stubPage(readyState: string) {
-    const loadListeners: Array<() => void> = [];
+    const listeners: Record<string, Array<() => void>> = {};
     const window = {
-      addEventListener: vi.fn((type: string, handler: () => void) => {
-        if (type === "load") loadListeners.push(handler);
-      }),
+      addEventListener: vi.fn(
+        (type: string, handler: () => void, options?: { once?: boolean }) => {
+          void options;
+          (listeners[type] ??= []).push(handler);
+        },
+      ),
     };
     vi.stubGlobal("window", window);
     vi.stubGlobal("document", { readyState, baseURI: BASE });
-    return { window, loadListeners };
+    return { window, listeners };
   }
 
   it("waits for load and then requestIdleCallback with a 1500ms cap", () => {
-    const { window, loadListeners } = stubPage("interactive");
+    const { window, listeners } = stubPage("interactive");
     const idleCallbacks: Array<() => void> = [];
     const requestIdleCallback = vi.fn((callback: () => void) => {
       idleCallbacks.push(callback);
@@ -296,13 +373,18 @@ describe("scheduleLondonWarmup", () => {
 
     scheduleLondonWarmup();
     expect(window.addEventListener).toHaveBeenCalledWith(
+      "online",
+      expect.any(Function),
+      { once: true },
+    );
+    expect(window.addEventListener).toHaveBeenCalledWith(
       "load",
       expect.any(Function),
       { once: true },
     );
     expect(requestIdleCallback).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
-    loadListeners[0]();
+    listeners.load[0]();
     expect(requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 1500,
     });
@@ -312,7 +394,7 @@ describe("scheduleLondonWarmup", () => {
   });
 
   it("schedules immediately when document.readyState is already complete", () => {
-    const { window } = stubPage("complete");
+    const { window, listeners } = stubPage("complete");
     const idleCallbacks: Array<() => void> = [];
     const requestIdleCallback = vi.fn((callback: () => void) => {
       idleCallbacks.push(callback);
@@ -323,7 +405,12 @@ describe("scheduleLondonWarmup", () => {
     const fetchMock = vi.fn(async (url: string) => assetResponse(url));
     vi.stubGlobal("fetch", fetchMock);
     scheduleLondonWarmup();
-    expect(window.addEventListener).not.toHaveBeenCalled();
+    expect(window.addEventListener).not.toHaveBeenCalledWith(
+      "load",
+      expect.any(Function),
+      expect.anything(),
+    );
+    expect(listeners.load).toBeUndefined();
     expect(requestIdleCallback).toHaveBeenCalledWith(expect.any(Function), {
       timeout: 1500,
     });
@@ -333,18 +420,53 @@ describe("scheduleLondonWarmup", () => {
 
   it("falls back to setTimeout when requestIdleCallback is unavailable", async () => {
     vi.useFakeTimers();
-    stubPage("complete");
+    const { listeners } = stubPage("complete");
     vi.stubGlobal("requestIdleCallback", undefined);
     vi.stubGlobal("navigator", { onLine: true });
     const fetchMock = vi.fn(async (url: string) => assetResponse(url));
     vi.stubGlobal("fetch", fetchMock);
 
     scheduleLondonWarmup();
+    expect(listeners.online).toHaveLength(1);
     expect(fetchMock).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(799);
     expect(fetchMock).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(fetchMock).toHaveBeenCalled();
+  });
+
+  it("retries once on the online event after a partial failure", async () => {
+    const { listeners } = stubPage("complete");
+    const idleCallbacks: Array<() => void> = [];
+    vi.stubGlobal("requestIdleCallback", (callback: () => void) => {
+      idleCallbacks.push(callback);
+      return 1;
+    });
+    vi.stubGlobal("navigator", { onLine: true });
+    const cache = fakeCache();
+    stubCaches(cache);
+    let failOnce = true;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error("flaky");
+      }
+      return assetResponse(url);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    scheduleLondonWarmup();
+    expect(listeners.online).toHaveLength(1);
+    idleCallbacks[0]();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const firstCalls = fetchMock.mock.calls.length;
+    expect(firstCalls).toBeGreaterThan(0);
+    expect(cache.entries.size).toBe(firstCalls - 1);
+
+    listeners.online[0]();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(fetchMock.mock.calls.length).toBe(firstCalls * 2);
+    expect(cache.entries.size).toBe(firstCalls);
   });
 
   it("never throws when navigator is unavailable", () => {
