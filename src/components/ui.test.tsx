@@ -361,9 +361,11 @@ describe("PlayerHeader", () => {
       />,
     );
     expect(centered).toContain("text-center");
-    expect(centered).toContain("pointer-events-none");
+    expect(centered).toMatch(
+      /<h1 class="truncate font-display text-section font-semibold leading-tight text-ink pointer-events-none">London<\/h1>/,
+    );
     expect(centered).toContain(
-      "grid-cols-[minmax(max-content,1fr)_minmax(0,1fr)_minmax(max-content,1fr)]",
+      "grid-cols-[max-content_minmax(0,1fr)_max-content]",
     );
     expect(centered).toContain("min-h-12");
     expect(centered).toMatch(
@@ -372,8 +374,8 @@ describe("PlayerHeader", () => {
     expect(centered.match(/<h1/g)).toHaveLength(1);
     expect(centered).toContain(">Openings<");
     expect(centered).toContain('data-slot="right"');
-    // Two equal 1fr side tracks + max-content centre track keeps the title
-    // centred (0 px horizontal offset; ±1 px only from subpixel rounding).
+    // max-content side tracks keep Back intact while the 1fr middle track
+    // gives the centred title the remaining width (0 px offset; ±1 px rounding).
     const longTitle = html(
       <PlayerHeader
         layout="compact"
@@ -387,15 +389,26 @@ describe("PlayerHeader", () => {
     expect(longTitle).toContain("min-h-12");
     expect(longTitle.match(/<h1/g)).toHaveLength(1);
     expect(longTitle).toContain("truncate font-display text-section");
-    // The title cell cannot intercept pointer input and the centred column is
-    // the only shrinkable (1fr) track; both side tracks take max-content first,
-    // so the back button stays in its own column and keeps its full tap target.
-    const titleStart = longTitle.indexOf("pointer-events-none min-w-0 max-w-full text-center");
-    expect(titleStart).toBeGreaterThan(-1);
-    expect(longTitle).toContain(
-      "minmax(max-content,1fr)_minmax(0,1fr)_minmax(max-content,1fr)",
+    // pointer-events-none is scoped to the h1; the body cell and its meta
+    // stay interactive. Back keeps its own max-content column and 44px target.
+    const bodyCellStart = longTitle.indexOf(
+      'class="min-w-0 max-w-full text-center"',
     );
-    expect(longTitle.slice(0, titleStart)).toContain("min-h-11");
+    const titleTagStart = longTitle.indexOf('<h1 class="truncate');
+    expect(bodyCellStart).toBeGreaterThan(-1);
+    expect(titleTagStart).toBeGreaterThan(bodyCellStart);
+    const titleOpenTag = longTitle.slice(
+      titleTagStart,
+      longTitle.indexOf(">", titleTagStart) + 1,
+    );
+    expect(titleOpenTag).toContain("pointer-events-none");
+    expect(longTitle.slice(bodyCellStart, titleTagStart)).not.toContain(
+      "pointer-events-none",
+    );
+    expect(longTitle).toContain(
+      "grid-cols-[max-content_minmax(0,1fr)_max-content]",
+    );
+    expect(longTitle.slice(0, bodyCellStart)).toContain("min-h-11");
     const normal = html(
       <PlayerHeader
         layout="compact"
@@ -405,6 +418,7 @@ describe("PlayerHeader", () => {
     );
     expect(normal).not.toContain("text-center");
     expect(normal).not.toContain("grid-cols-");
+    expect(normal).not.toContain("pointer-events-none");
   });
 
   it("keeps the centred title in its own shrinkable track so it cannot cover Back", () => {
@@ -417,16 +431,19 @@ describe("PlayerHeader", () => {
       />,
     );
     expect(out).toContain(
-      "grid-cols-[minmax(max-content,1fr)_minmax(0,1fr)_minmax(max-content,1fr)]",
+      "grid-cols-[max-content_minmax(0,1fr)_max-content]",
     );
-    const titleCell = out.indexOf(
-      "pointer-events-none min-w-0 max-w-full text-center",
-    );
+    const bodyStart = out.indexOf('class="min-w-0 max-w-full text-center"');
+    const titleStart = out.indexOf('<h1 class="truncate');
     const backCell = out.indexOf('class="flex min-w-0 items-center"');
     expect(backCell).toBeGreaterThan(-1);
-    expect(titleCell).toBeGreaterThan(backCell);
-    expect(out.slice(backCell, titleCell)).toContain("min-h-11");
-    expect(out.slice(titleCell)).toContain("truncate font-display text-section");
+    expect(bodyStart).toBeGreaterThan(backCell);
+    expect(titleStart).toBeGreaterThan(bodyStart);
+    expect(out.slice(titleStart, out.indexOf(">", titleStart))).toContain(
+      "pointer-events-none",
+    );
+    expect(out.slice(backCell, bodyStart)).toContain("min-h-11");
+    expect(out.slice(titleStart)).toContain("truncate font-display text-section");
     expect(out.match(/<h1/g)).toHaveLength(1);
   });
 

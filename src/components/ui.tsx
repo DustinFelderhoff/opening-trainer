@@ -552,12 +552,12 @@ export function PlayerHeader({
       <div
         className={
           centerTitle
-            ? "pointer-events-none min-w-0 max-w-full text-center"
+            ? "min-w-0 max-w-full text-center"
             : "min-w-0 flex-1"
         }
       >
         <h1
-          className={`truncate font-display text-section font-semibold leading-tight text-ink${hideTitle ? " sr-only" : ""}`}
+          className={`truncate font-display text-section font-semibold leading-tight text-ink${centerTitle ? " pointer-events-none" : ""}${hideTitle ? " sr-only" : ""}`}
         >
           {title}
         </h1>
@@ -573,7 +573,7 @@ export function PlayerHeader({
     );
     return centerTitle ? (
       <header
-        className={`grid min-h-12 shrink-0 grid-cols-[minmax(max-content,1fr)_minmax(0,1fr)_minmax(max-content,1fr)] items-center gap-2${className ? ` ${className}` : ""}`}
+        className={`grid min-h-12 shrink-0 grid-cols-[max-content_minmax(0,1fr)_max-content] items-center gap-2${className ? ` ${className}` : ""}`}
       >
         <div className="flex min-w-0 items-center">
           {back && <BackButton {...back} />}
