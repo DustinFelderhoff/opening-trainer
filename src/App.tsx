@@ -9,6 +9,7 @@ import {
 import { BottomTabs, type Tab } from "./components/BottomTabs";
 import { LazyScreen } from "./components/LazyScreen";
 import { Alert, Button } from "./components/ui";
+import { installPendingUpdate } from "./lib/swRegistration";
 import {
   BACK_TO_PATH,
   initialOpeningsUi,
@@ -1826,9 +1827,12 @@ export default function App() {
     playerActive ||
     (view.kind === "tabs" &&
       (view.tab === "settings" || view.tab === "today"));
+  const showUpdateBanner = updateAvailable && !playerActive;
 
   return (
-    <div className="flex min-h-dvh flex-col bg-paper">
+    <div
+      className={`flex min-h-dvh flex-col bg-paper${showUpdateBanner ? " has-update-banner" : ""}`}
+    >
       <main
         className={`pt-safe mx-auto min-h-0 w-full max-w-xl flex-1 px-4 ${
           isOneScreenView ? "pb-0" : "pb-6"
@@ -1862,19 +1866,19 @@ export default function App() {
         {content}
       </main>
       <div className="sticky bottom-0 z-40 w-full shrink-0">
-        {updateAvailable && !playerActive && (
+        {showUpdateBanner && (
           <div
             role="status"
             aria-live="polite"
             className="border-t border-amber/30 bg-amber-soft"
           >
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="mx-auto flex min-h-12 w-full max-w-xl items-center justify-center px-4 text-sm font-semibold text-ink hover:bg-amber-soft/70"
+            <Button
+              variant="secondary"
+              block
+              onClick={installPendingUpdate}
             >
               Update to the latest version
-            </button>
+            </Button>
           </div>
         )}
         {showTabs && <BottomTabs active={activeTab} onChange={handleTabChange} />}

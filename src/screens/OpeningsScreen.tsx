@@ -14,7 +14,6 @@ import { distinguishingMovesByLine, lineButtonLabel } from "../lib/moveText";
 import { knownLineIds, lineStatus, todayISO, type LineStatus } from "../lib/progress";
 import type { Color, ProgressData } from "../lib/types";
 import { CheckIcon, CloseIcon, SearchIcon } from "../components/Icons";
-import { MasteryBar } from "../components/MasteryBar";
 import {
   Alert,
   Button,
@@ -22,6 +21,7 @@ import {
   Eyebrow,
   IconButton,
   Pill,
+  ProgressBar,
   ScreenHeader,
   SegmentedControl,
   StickyNext,
@@ -350,11 +350,15 @@ export function OpeningsScreen({
                   }
                 >
                   <div className="px-4 pb-3">
-                    <MasteryBar
-                      label={family.name}
-                      mastered={summary.mastered}
-                      total={summary.total}
-                    />
+                    {summary.total > 0 && (
+                      <ProgressBar
+                        label={`${family.name} mastery`}
+                        value={summary.mastered}
+                        max={summary.total}
+                        tone="success"
+                        size="sm"
+                      />
+                    )}
                     <p className="mt-1 text-sm text-ink-soft">
                       {summary.mastered}/{summary.total} mastered
                     </p>

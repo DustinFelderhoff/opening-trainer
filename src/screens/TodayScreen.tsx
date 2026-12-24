@@ -42,7 +42,6 @@ import type { ProgressData, Repertoire } from "../lib/types";
 import { ChevronDownIcon, ChevronRightIcon, PlayIcon } from "../components/Icons";
 import { InstallRow } from "../components/InstallRow";
 import { ChesscomGames } from "../components/ChesscomGames";
-import { MasteryBar } from "../components/MasteryBar";
 import {
   Alert,
   Button,
@@ -1106,10 +1105,12 @@ export function TodayScreen({
                     </p>
                     {groupSummary.total > 0 && (
                       <div className="mt-1">
-                        <MasteryBar
-                          label={group.title}
-                          mastered={groupSummary.mastered}
-                          total={groupSummary.total}
+                        <ProgressBar
+                          label={`${group.title} mastery`}
+                          value={groupSummary.mastered}
+                          max={groupSummary.total}
+                          tone="success"
+                          size="sm"
                         />
                       </div>
                     )}

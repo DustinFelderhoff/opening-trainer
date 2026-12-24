@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { AppVersionSection } from "../components/AppVersionSection";
+import { Card } from "../components/Card";
 import { UsernameField } from "../components/UsernameField";
 import {
   DownloadIcon,
@@ -345,7 +347,7 @@ export function SettingsScreen({
         </Alert>
       )}
 
-      <section className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm">
+      <Card padding="sm">
         <h2 className="font-display text-xl font-semibold text-ink">Progress backup</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">
           Export a JSON file from one device and import it on another. The file is only
@@ -418,9 +420,9 @@ export function SettingsScreen({
             }}
           />
         </div>
-      </section>
+      </Card>
 
-      <section className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm">
+      <Card padding="sm">
         <h2 className="font-display text-xl font-semibold text-ink">
           Chess.com profile
         </h2>
@@ -446,7 +448,7 @@ export function SettingsScreen({
             {progress.profile.chesscom.startingBand}.
           </p>
         )}
-      </section>
+      </Card>
 
       <section
         id="personal-coach"
@@ -653,7 +655,7 @@ export function SettingsScreen({
         </ul>
       </section>
 
-      <section className="rounded-3xl border border-brick/15 bg-card p-5 shadow-sm">
+      <Card padding="sm" className="border-brick/15!">
         <h2 className="font-display text-xl font-semibold text-ink">Reset progress</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">
           Deletes every card, review log entry, streak, reward, saved Chess.com
@@ -670,9 +672,11 @@ export function SettingsScreen({
         >
           Reset progress
         </Button>
-      </section>
+      </Card>
 
-      <section className="rounded-3xl border border-paper-deep bg-card p-5 shadow-sm">
+      <AppVersionSection />
+
+      <Card padding="sm">
         <h2 className="font-display text-xl font-semibold text-ink">About &amp; credits</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">
           Opening Trainer is an original, free study tool. Its interface, training flow
@@ -753,7 +757,7 @@ export function SettingsScreen({
             </p>
           </li>
         </ul>
-      </section>
+      </Card>
 
       <StickyNext label="Settings next step">
         <Button variant="primary" block onClick={onDone}>

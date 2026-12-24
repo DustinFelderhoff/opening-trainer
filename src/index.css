@@ -232,6 +232,11 @@
   box-shadow: 0 -6px 24px rgb(28 42 36 / 0.08);
 }
 
+/* Update banner occupies 48px (3rem) above the tab bar; clear it. */
+.has-update-banner .sticky-next {
+  bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px) + 3rem);
+}
+
 /* Chess.com-style board: cream light squares, green dark squares. */
 .board-wrap .cm-chessboard .board .square.white {
   fill: var(--color-board-light);

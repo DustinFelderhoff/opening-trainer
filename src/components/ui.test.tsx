@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { MasteryBar } from "./MasteryBar";
 import { Card } from "./Card";
 import {
   Alert,
@@ -244,21 +243,6 @@ describe("ProgressBar", () => {
     );
     expect(out).toContain("bg-pine");
     expect(out).toContain("h-1.5");
-  });
-});
-
-describe("MasteryBar", () => {
-  it("returns empty string for total=0", () => {
-    expect(html(<MasteryBar label="Group" mastered={0} total={0} />)).toBe("");
-  });
-
-  it("wraps ProgressBar with mastery label and success tone", () => {
-    const out = html(<MasteryBar label="Group" mastered={3} total={4} />);
-    expect(out).toContain('aria-label="Group mastery"');
-    expect(out).toContain('aria-valuemax="4"');
-    expect(out).toContain('aria-valuenow="3"');
-    expect(out).toContain("h-1.5");
-    expect(out).toContain("bg-pine");
   });
 });
 

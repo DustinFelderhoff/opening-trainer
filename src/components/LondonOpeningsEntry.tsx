@@ -1,8 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ChevronRightIcon } from "./Icons";
 import { Card } from "./Card";
-import { Alert, Button, Disclosure, Eyebrow } from "./ui";
-import { MasteryBar } from "./MasteryBar";
+import { Alert, Button, Disclosure, Eyebrow, ProgressBar } from "./ui";
 import {
   LONDON_UNAVAILABLE_MESSAGE,
   loadLondonContent,
@@ -250,11 +249,15 @@ export function LondonOpeningsEntry({
                       {family.label}
                     </span>
                     <span className="mt-1 block">
-                      <MasteryBar
-                        label={`1...${family.firstMove}`}
-                        mastered={mastered}
-                        total={family.nodeCount}
-                      />
+                      {family.nodeCount > 0 && (
+                        <ProgressBar
+                          label={`1...${family.firstMove} mastery`}
+                          value={mastered}
+                          max={family.nodeCount}
+                          tone="success"
+                          size="sm"
+                        />
+                      )}
                       <span className="mt-0.5 block text-sm text-ink-soft">
                         {mastered}/{family.nodeCount} mastered
                       </span>

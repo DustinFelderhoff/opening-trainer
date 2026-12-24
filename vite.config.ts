@@ -19,7 +19,16 @@ const SW_UPDATE_SOURCE = readFileSync(resolve(APP_ROOT, "public", "sw-update.js"
 const SW_UPDATE_ASSET = `sw-update-${createHash("sha256")
   .update(SW_UPDATE_SOURCE)
   .digest("hex")
-  .slice(0, 8)}.js`;
+  .slice(0, 8)}.mjs`;
+const APP_PACKAGE_VERSION =
+  (
+    JSON.parse(
+      readFileSync(resolve(APP_ROOT, "package.json"), "utf8"),
+    ) as { version?: string }
+  ).version ?? "0.0.0";
+const APP_BUILD = `Version ${APP_PACKAGE_VERSION} · built ${new Date()
+  .toISOString()
+  .slice(0, 10)}`;
 const LONDON_CHUNK_NAME_RE = /london/i;
 const LONDON_CHUNK_URL_RE = /\/assets\/[^/]*london[^/]*\.mjs$/i;
 const LONDON_WARMUP_MARKER = "@@LONDON_CHUNK_URLS@@";
@@ -368,6 +377,9 @@ function contentAssetsPlugin(): Plugin {
 // built dist/ folder works from any static host or sub-folder without rebuilding.
 export default defineConfig({
   base: "./",
+  define: {
+    __APP_BUILD__: JSON.stringify(APP_BUILD),
+  },
   build: {
     rollupOptions: {
       output: {
