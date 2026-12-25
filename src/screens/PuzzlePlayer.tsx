@@ -12,12 +12,10 @@ import {
   advancePuzzleReply,
   attemptPuzzleMove,
   createPuzzleState,
-  failureAttempts,
   getPuzzleExpectedHint,
   isFirstTryPuzzle,
   isPuzzleUserTurn,
   puzzleAttemptCount,
-  puzzlePanelState,
   puzzleSolverColor,
   retryPuzzleMove,
   revealPuzzleSolution,
@@ -50,23 +48,18 @@ export interface PuzzlePlayerProps {
 }
 
 interface PuzzleResultView {
-  solved: boolean;
-  firstTry: boolean;
-  revealed: boolean;
-  xpGained: number;
-  potdBonus: boolean;
-  unlockedBadgeIds: string[];
+  s: boolean;
+  f: boolean;
+  x: number;
+  p: boolean;
+  u: string[];
 }
 
-const FOCUS_LABELS: Record<string, string> = {
-  london: "London",
-  "caro-kann": "Caro-Kann",
-  "middlegame-tactics": "Middlegame tactics",
-  "own-game": "My games",
-};
-
-function focusLabel(value: string): string {
-  return FOCUS_LABELS[value] ?? value.replace(/_/g, " ");
+type ThreatBoardType = typeof import("../components/BoardThreat").ThreatBoard;
+interface ExplainUi {
+  b: ThreatBoardType;
+  c: typeof import("../components/BoardThreat").ThreatCaption;
+  i: typeof import("../components/PuzzleIdea").PuzzleIdeaLine;
 }
 
 export function PuzzlePlayer({
@@ -92,6 +85,8 @@ export function PuzzlePlayer({
   const [hintVisible, setHintVisible] = useState(false);
   const [showFailure, setShowFailure] = useState(false);
   const [result, setResult] = useState<PuzzleResultView | null>(null);
+  const [explainOn, setExplainOn] = useState(false);
+  const [explainUi, setExplainUi] = useState<ExplainUi | null>(null);
 
   useEffect(() => {
     const fresh = createPuzzleState(puzzle);
@@ -118,7 +113,7 @@ export function PuzzlePlayer({
       {
         solved: false,
         firstTrySolved: false,
-        attempts: failureAttempts(state, reveal),
+        attempts: puzzleAttemptCount(state, reveal),
         gradeCard,
       },
       isPotd,
@@ -142,19 +137,16 @@ export function PuzzlePlayer({
       fromToday,
     );
     setResult({
-      solved: true,
-      firstTry,
-      revealed: false,
-      xpGained: reward.xpGained,
-      potdBonus: Boolean(reward.potdBonus),
-      unlockedBadgeIds: reward.unlockedBadgeIds,
+      s: true,
+      f: firstTry,
+      x: reward.xpGained,
+      p: Boolean(reward.potdBonus),
+      u: reward.unlockedBadgeIds,
     });
     setFeedback(
       reward.xpGained > 0
-        ? `Solved! +${reward.xpGained} XP${reward.potdBonus ? " · +5 XP puzzle of the day" : ""}.`
-        : firstTry
-          ? "Solved — no XP for this attempt."
-          : "Solved — no XP because this puzzle was already attempted.",
+        ? `Solved! +${reward.xpGained} XP${reward.potdBonus ? " · POTD" : ""}.`
+        : "Solved — no XP.",
     );
     onSolved?.(firstTry);
   };
@@ -172,6 +164,33 @@ export function PuzzlePlayer({
     }, 350);
     return () => window.clearTimeout(timer);
   }, [player, puzzle.id, puzzle.fen]);
+
+  useEffect(() => {
+    const read = () =>
+      import("../lib/explainPrefs")
+        .then((m) => m.readExplainPref("explainPuzzlesCrush"))
+        .then(setExplainOn)
+        .catch(() => {});
+    const changed = (e: Event) => {
+      const d = (e as CustomEvent<{ key: string; value: boolean }>).detail;
+      if (d?.key === "explainPuzzlesCrush") setExplainOn(d.value);
+    };
+    void read();
+    window.addEventListener("explain-prefs-changed", changed);
+    import("../components/explainFeatures")
+      .then((m) => Promise.all([m.loadBoardThreat(), m.loadPuzzleIdea()]))
+      .then(([b, i]) => {
+        b &&
+          i &&
+          setExplainUi({
+            b: b.ThreatBoard,
+            c: b.ThreatCaption,
+            i: i.PuzzleIdeaLine,
+          });
+      })
+      .catch(() => {});
+    return () => window.removeEventListener("explain-prefs-changed", changed);
+  }, []);
 
   const attemptMove = (from: string, to: string): AttemptOutcome => {
     const current = playerRef.current;
@@ -212,14 +231,7 @@ export function PuzzlePlayer({
     if (revealed.failedNow) {
       recordFailure(revealed.state, true, true);
     }
-    setResult({
-      solved: false,
-      firstTry: false,
-      revealed: true,
-      xpGained: 0,
-      potdBonus: false,
-      unlockedBadgeIds: [],
-    });
+    setResult({ s: false, f: false, x: 0, p: false, u: [] });
     setFeedback(revealed.message);
     onSolved?.(false);
   };
@@ -242,8 +254,15 @@ export function PuzzlePlayer({
   const solverColor = puzzleSolverColor(puzzle.fen);
   const terminal = Boolean(result);
   const waitingReply = !terminal && !isPuzzleUserTurn(player);
-  const panelState = puzzlePanelState({ showFailure, terminal });
-  const activeFailed = panelState.activeFailed;
+  const lastUci = puzzle.moves[player.nextMoveIndex - 1];
+  const lm = lastUci
+    ? { from: lastUci.slice(0, 2), to: lastUci.slice(2, 4) }
+    : null;
+  const ui = explainOn ? explainUi : null;
+  const Idea = ui?.i;
+  const Caption = ui?.c;
+  const Board = (ui ? ui.b : ChessBoard) as ThreatBoardType;
+  const activeFailed = showFailure && !terminal;
   const hint = hintVisible && !waitingReply ? getPuzzleExpectedHint(puzzle, player) : null;
   const markers: BoardMarker[] = hint
     ? [
@@ -256,20 +275,24 @@ export function PuzzlePlayer({
     : [];
   const sideName = solverColor === "white" ? "White" : "Black";
   const isCrush = coachPuzzle?.type === "crush_puzzle";
-  const boardLabel = coachPuzzle
-    ? `${isCrush ? "Crush puzzle" : "Personal puzzle"} from your game, ${focusLabel(puzzle.focus)}. You play ${sideName}.`
-    : `Puzzle ${puzzle.rating ?? ""} ${puzzle.band ?? ""}, ${focusLabel(puzzle.focus)}. You play ${sideName}.`;
-  const boardDescription = `Puzzle mode. You play ${sideName}. ${feedback}`;
-  const announcement = terminal
-    ? feedback
-    : activeFailed
-      ? `${feedback} Expected move ${hint?.san ?? "shown"}.`
-      : feedback;
+  const resultTitle = result
+    ? result.s
+      ? coachPuzzle
+        ? result.f
+          ? "Correct — first try"
+          : "Correct — solved"
+        : result.f
+          ? "Solved on the first try"
+          : "Solved — no XP for this retry"
+      : "Solution shown — no XP"
+    : "";
 
   return (
     <div className="puzzle-player">
       <p role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {announcement}
+        {activeFailed
+          ? `${feedback} Expected move ${hint?.san ?? "shown"}.`
+          : feedback}
       </p>
       <PlayerHeader
         layout="stacked"
@@ -286,7 +309,7 @@ export function PuzzlePlayer({
                   {sessionInfo.index + 1}/{sessionInfo.total}
                 </span>
               )}
-              {typeof puzzle.rating === "number" && (
+              {puzzle.rating != null && (
                 <span className="rounded-lg bg-sand px-2 py-1 font-bold tracking-wide text-ink-soft">
                   {puzzle.rating}
                 </span>
@@ -301,16 +324,20 @@ export function PuzzlePlayer({
       />
 
       <div className="puzzle-board-area -mx-4">
-        <ChessBoard
+        <Board
           fen={player.fen}
           orientation={solverColor}
           interactiveColor={terminal || waitingReply ? undefined : solverColor}
           markers={markers}
           arrows={arrows}
-          animatePosition
           onAttempt={attemptMove}
-          ariaLabel={boardLabel}
-          ariaDescription={boardDescription}
+          ariaDescription={`Puzzle mode. ${feedback}`}
+          threat={{
+            fen: player.fen,
+            lastMove: lm,
+            enabled: true,
+            visible: terminal,
+          }}
         />
       </div>
 
@@ -318,28 +345,18 @@ export function PuzzlePlayer({
         {result ? (
           <section
             className={`rounded-panel border px-3 py-1 shadow-sm ${
-              result.solved && result.firstTry
+              result.s && result.f
                 ? "border-sage-deep bg-sage/70"
                 : "border-amber/25 bg-amber-soft/75"
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="min-w-0 truncate font-display text-section font-semibold leading-none text-ink">
-                {coachPuzzle
-                  ? result.solved
-                    ? result.firstTry
-                      ? "Correct — first try"
-                      : "Correct — solved"
-                    : "Solution shown — no XP"
-                  : result.solved
-                    ? result.firstTry
-                      ? "Solved on the first try"
-                      : "Solved — no XP for this retry"
-                    : "Solution shown — no XP"}
+                {resultTitle}
               </h2>
-              {result.xpGained > 0 && (
+              {result.x > 0 && (
                 <span className="shrink-0 text-sm font-bold leading-none text-pine">
-                  +{result.xpGained} XP{result.potdBonus ? " · POTD" : ""}
+                  +{result.x} XP{result.p ? " · POTD" : ""}
                 </span>
               )}
             </div>
@@ -358,17 +375,11 @@ export function PuzzlePlayer({
                   {coachPuzzle.source.moveNumber} · {coachPuzzle.source.playedSan}
                 </p>
               )}
-              {result.xpGained === 0 && (
-                <p>
-                  {result.solved
-                    ? "No XP — this retry does not pay."
-                    : "No XP — solution was shown."}
-                </p>
-              )}
-              {result.unlockedBadgeIds.length > 0 && (
+              {!result.x && <p>No XP.</p>}
+              {result.u.length > 0 && (
                 <p role="status" className="break-words">
                   Badge unlocked:{" "}
-                  {result.unlockedBadgeIds
+                  {result.u
                     .map(
                       (id) =>
                         BADGE_DEFINITIONS.find((badge) => badge.id === id)?.name ??
@@ -381,6 +392,9 @@ export function PuzzlePlayer({
                 <p className="break-words font-semibold text-ink-soft">
                   {sessionDone}
                 </p>
+              )}
+              {Caption && (
+                <Caption fen={player.fen} lastMove={lm} enabled visible />
               )}
             </div>
             <div className="mt-1 grid grid-cols-2 gap-2">
@@ -434,18 +448,17 @@ export function PuzzlePlayer({
             </div>
 
             <div className="grid grid-cols-2 gap-2">
-              {!activeFailed && (
+              {activeFailed ? (
+                <Button variant="secondary" onClick={handleRetry}>
+                  Retry
+                </Button>
+              ) : (
                 <Button
                   variant="secondary"
                   onClick={handleHint}
                   disabled={waitingReply}
                 >
                   Show hint (free)
-                </Button>
-              )}
-              {activeFailed && (
-                <Button variant="secondary" onClick={handleRetry}>
-                  Retry
                 </Button>
               )}
               <Button
@@ -458,11 +471,19 @@ export function PuzzlePlayer({
               </Button>
             </div>
 
-            {!activeFailed && (
-              <p className="text-center text-sm leading-snug text-ink-soft">
-                Tap a piece, then tap a highlighted square. The opponent replies
-                automatically.
-              </p>
+            {Idea && !terminal && !waitingReply ? (
+              <Idea
+                fen={puzzle.fen}
+                solverColor={solverColor}
+                solution={puzzle.moves}
+                enabled
+              />
+            ) : (
+              !activeFailed && (
+                <p className="text-center text-sm leading-snug text-ink-soft">
+                  Tap a piece, then a square.
+                </p>
+              )
             )}
           </div>
         )}

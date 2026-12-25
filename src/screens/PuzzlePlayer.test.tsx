@@ -2,18 +2,29 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { Chess } from "chess.js";
 import { describe, expect, it, vi } from "vitest";
 import type { PuzzleRecord } from "../lib/codec";
-import { createPuzzleState, type PuzzlePlayerState } from "../lib/puzzle";
+import {
+  attemptPuzzleMove,
+  createPuzzleState,
+  revealPuzzleSolution,
+  type PuzzlePlayerState,
+} from "../lib/puzzle";
 import { PuzzlePlayer } from "./PuzzlePlayer";
 
-const { harness } = vi.hoisted(() => ({
-  harness: {
-    values: [] as unknown[],
-    index: 0,
-    updates: [] as Array<{ slot: number; value: unknown }>,
-    effects: [] as Array<{ cb: () => void | (() => void); deps?: unknown[] }>,
-    board: null as Record<string, unknown> | null,
-  },
-}));
+const { harness, lazyStubs } = vi.hoisted(() => {
+  const ThreatBoard = () => null;
+  const ThreatCaption = () => null;
+  const PuzzleIdeaLine = () => null;
+  return {
+    harness: {
+      values: [] as unknown[],
+      index: 0,
+      updates: [] as Array<{ slot: number; value: unknown }>,
+      effects: [] as Array<{ cb: () => void | (() => void); deps?: unknown[] }>,
+      board: null as Record<string, unknown> | null,
+    },
+    lazyStubs: { ThreatBoard, ThreatCaption, PuzzleIdeaLine },
+  };
+});
 
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
@@ -42,9 +53,23 @@ vi.mock("react", async (importOriginal) => {
 
 vi.mock("../components/ChessBoard", () => ({
   ChessBoard: (props: Record<string, unknown>) => {
-    harness.board = props;
+    harness.board = { ...props, __kind: "chess" };
     return null;
   },
+}));
+
+vi.mock("../lib/explainPrefs", () => ({
+  readExplainPref: vi.fn(async () => true),
+}));
+
+vi.mock("../components/explainFeatures", () => ({
+  loadBoardThreat: vi.fn(async () => ({
+    ThreatBoard: lazyStubs.ThreatBoard,
+    ThreatCaption: lazyStubs.ThreatCaption,
+  })),
+  loadPuzzleIdea: vi.fn(async () => ({
+    PuzzleIdeaLine: lazyStubs.PuzzleIdeaLine,
+  })),
 }));
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -97,13 +122,58 @@ function renderPlayer(
       onSolved={handlers.onSolved}
     />,
   );
-  expect(harness.index).toBe(5);
+  expect(harness.index).toBe(7);
   return {
     markup,
     board: harness.board!,
     updates: harness.updates,
     effects: harness.effects,
   };
+}
+
+function playerValues(
+  player: PuzzlePlayerState,
+  extra: Partial<{
+    feedback: string;
+    hintVisible: boolean;
+    showFailure: boolean;
+    result: unknown;
+    explainOn: boolean;
+    explainUi: unknown;
+  }> = {},
+): unknown[] {
+  return [
+    player,
+    extra.feedback ?? player.message,
+    extra.hintVisible ?? false,
+    extra.showFailure ?? false,
+    extra.result ?? null,
+    extra.explainOn ?? false,
+    extra.explainUi ?? null,
+  ];
+}
+
+function explainUiStub(record: {
+  board?: Record<string, unknown>;
+  caption?: Record<string, unknown>;
+  idea?: Record<string, unknown>;
+}) {
+  const Board = (props: Record<string, unknown>) => {
+    record.board = props;
+    harness.board = { ...props, __kind: "threat" };
+    return null;
+  };
+  const Caption = (props: Record<string, unknown>) => {
+    record.caption = props;
+    return props.enabled && props.visible ? (
+      <div data-threat-caption="">caption</div>
+    ) : null;
+  };
+  const Idea = (props: Record<string, unknown>) => {
+    record.idea = props;
+    return props.enabled ? <p data-puzzle-idea="">idea</p> : null;
+  };
+  return { b: Board, c: Caption, i: Idea };
 }
 
 function apply(values: unknown[], updates: Array<{ slot: number; value: unknown }>) {
@@ -115,7 +185,7 @@ function apply(values: unknown[], updates: Array<{ slot: number; value: unknown 
 describe("PuzzlePlayer ply-by-ply replies", () => {
   it("plays user move, then one animated reply ply, then the next user move", () => {
     const player = createPuzzleState(PUZZLE);
-    let values: unknown[] = [player, player.message, false, false, null];
+    let values: unknown[] = playerValues(player);
     const onRecordAttempt = vi.fn((..._args: unknown[]) => ({
       xpGained: 10,
       unlockedBadgeIds: [] as string[],
@@ -200,7 +270,7 @@ describe("PuzzlePlayer ply-by-ply replies", () => {
 
   it("keeps the reply effect keyed to puzzle id/fen and disables hint/reveal while waiting", () => {
     const player = createPuzzleState(PUZZLE);
-    let values: unknown[] = [player, player.message, false, false, null];
+    let values: unknown[] = playerValues(player);
     const onRecordAttempt = vi.fn(() => ({
       xpGained: 10,
       unlockedBadgeIds: [] as string[],
@@ -228,7 +298,7 @@ describe("PuzzlePlayer ply-by-ply replies", () => {
       moves: ["g6g7", "h8g7"],
     };
     const player = createPuzzleState(altMate);
-    let values: unknown[] = [player, player.message, false, false, null];
+    let values: unknown[] = playerValues(player);
     const onRecordAttempt = vi.fn((..._args: unknown[]) => ({
       xpGained: 10,
       unlockedBadgeIds: [] as string[],
@@ -273,7 +343,7 @@ describe("PuzzlePlayer ply-by-ply replies", () => {
       moves: ["g6g7"],
     };
     const player = createPuzzleState(mate);
-    const values: unknown[] = [player, player.message, false, false, null];
+    const values: unknown[] = playerValues(player);
     const onRecordAttempt = vi.fn(() => ({
       xpGained: 10,
       unlockedBadgeIds: [],
@@ -305,5 +375,216 @@ describe("PuzzlePlayer ply-by-ply replies", () => {
     )?.value as PuzzlePlayerState;
     expect(solvedState.solved).toBe(true);
     expect(solvedState.nextMoveIndex).toBe(1);
+  });
+});
+
+describe("PuzzlePlayer explanation gating", () => {
+  const terminalResult = { s: false, f: false, x: 0, p: false, u: [] };
+
+  it("keeps ChessBoard with no idea line or caption when the pref is OFF", () => {
+    const player = createPuzzleState(PUZZLE);
+    const record: {
+      board?: Record<string, unknown>;
+      caption?: Record<string, unknown>;
+      idea?: Record<string, unknown>;
+    } = {};
+    const ui = explainUiStub(record);
+    const onRecordAttempt = vi.fn(() => ({
+      xpGained: 0,
+      unlockedBadgeIds: [] as string[],
+    }));
+
+    let view = renderPlayer(
+      playerValues(player, { explainOn: false, explainUi: ui }),
+      { onRecordAttempt },
+    );
+    expect(view.board.__kind).toBe("chess");
+    expect(view.markup).not.toContain("data-puzzle-idea");
+    expect(view.markup).not.toContain("data-threat-caption");
+    expect(record).toEqual({});
+
+    const terminalPlayer = revealPuzzleSolution(PUZZLE, player).state;
+    view = renderPlayer(
+      playerValues(terminalPlayer, {
+        result: terminalResult,
+        explainOn: false,
+        explainUi: ui,
+      }),
+      { onRecordAttempt },
+    );
+    expect(view.board.__kind).toBe("chess");
+    expect(view.markup).not.toContain("data-puzzle-idea");
+    expect(view.markup).not.toContain("data-threat-caption");
+    expect(record).toEqual({});
+  });
+
+  it("shows the idea line before the move and hides overlay/caption while deciding", () => {
+    const player = createPuzzleState(PUZZLE);
+    const record: {
+      board?: Record<string, unknown>;
+      caption?: Record<string, unknown>;
+      idea?: Record<string, unknown>;
+    } = {};
+    const ui = explainUiStub(record);
+    const view = renderPlayer(
+      playerValues(player, { explainOn: true, explainUi: ui }),
+      { onRecordAttempt: vi.fn() },
+    );
+
+    expect(view.board.__kind).toBe("threat");
+    expect(view.board.threat).toEqual({
+      fen: START_FEN,
+      lastMove: null,
+      enabled: true,
+      visible: false,
+    });
+    expect(record.idea).toEqual({
+      fen: START_FEN,
+      solverColor: "white",
+      solution: PUZZLE.moves,
+      enabled: true,
+    });
+    expect(record.caption).toBeUndefined();
+    expect(view.markup).toContain("data-puzzle-idea");
+    expect(view.markup).not.toContain("data-threat-caption");
+  });
+
+  it("hides the idea line while waiting for the opponent reply", () => {
+    const player = createPuzzleState(PUZZLE);
+    const waiting = attemptPuzzleMove(PUZZLE, player, "e2", "e4").state;
+    const record: {
+      board?: Record<string, unknown>;
+      caption?: Record<string, unknown>;
+      idea?: Record<string, unknown>;
+    } = {};
+    const ui = explainUiStub(record);
+    const view = renderPlayer(
+      playerValues(waiting, { explainOn: true, explainUi: ui }),
+      { onRecordAttempt: vi.fn() },
+    );
+
+    expect(view.board.__kind).toBe("threat");
+    expect(view.board.threat).toMatchObject({
+      lastMove: { from: "e2", to: "e4" },
+      visible: false,
+    });
+    expect(record.idea).toBeUndefined();
+    expect(record.caption).toBeUndefined();
+    expect(view.markup).not.toContain("data-puzzle-idea");
+    expect(view.markup).not.toContain("data-threat-caption");
+  });
+
+  it("keeps overlay/caption hidden while retrying a failed puzzle", () => {
+    const player = createPuzzleState(PUZZLE);
+    const failed = attemptPuzzleMove(PUZZLE, player, "g1", "f3").state;
+    const record: {
+      board?: Record<string, unknown>;
+      caption?: Record<string, unknown>;
+      idea?: Record<string, unknown>;
+    } = {};
+    const ui = explainUiStub(record);
+    const view = renderPlayer(
+      playerValues(failed, {
+        showFailure: true,
+        explainOn: true,
+        explainUi: ui,
+      }),
+      { onRecordAttempt: vi.fn() },
+    );
+
+    expect(view.board.__kind).toBe("threat");
+    expect(view.board.threat).toMatchObject({ visible: false });
+    expect(record.idea).toMatchObject({
+      fen: PUZZLE.fen,
+      solverColor: "white",
+      solution: PUZZLE.moves,
+      enabled: true,
+    });
+    expect(record.caption).toBeUndefined();
+    expect(view.markup).toContain("data-puzzle-idea");
+    expect(view.markup).not.toContain("data-threat-caption");
+  });
+
+  it("shows overlay/caption with the last move after the solution is revealed", () => {
+    const player = createPuzzleState(PUZZLE);
+    const terminalPlayer = revealPuzzleSolution(PUZZLE, player).state;
+    const record: {
+      board?: Record<string, unknown>;
+      caption?: Record<string, unknown>;
+      idea?: Record<string, unknown>;
+    } = {};
+    const ui = explainUiStub(record);
+    const view = renderPlayer(
+      playerValues(terminalPlayer, {
+        result: terminalResult,
+        explainOn: true,
+        explainUi: ui,
+      }),
+      { onRecordAttempt: vi.fn() },
+    );
+
+    expect(view.board.__kind).toBe("threat");
+    expect(view.board.threat).toEqual({
+      fen: terminalPlayer.fen,
+      lastMove: { from: "b8", to: "c6" },
+      enabled: true,
+      visible: true,
+    });
+    expect(record.caption).toEqual({
+      fen: terminalPlayer.fen,
+      lastMove: { from: "b8", to: "c6" },
+      enabled: true,
+      visible: true,
+    });
+    expect(record.idea).toBeUndefined();
+    expect(view.markup).toContain("data-threat-caption");
+    expect(view.markup).not.toContain("data-puzzle-idea");
+  });
+
+  it("reads the pref lazily and loads the lazy feature modules", async () => {
+    const player = createPuzzleState(PUZZLE);
+    const listeners: Record<string, (event: unknown) => void> = {};
+    const addEventListener = vi.fn((name: string, fn: (event: unknown) => void) => {
+      listeners[name] = fn;
+    });
+    const removeEventListener = vi.fn();
+    vi.stubGlobal("window", { addEventListener, removeEventListener });
+    try {
+      const view = renderPlayer(playerValues(player), {
+        onRecordAttempt: vi.fn(),
+      });
+      const cleanup = view.effects[2].cb();
+      await vi.waitFor(() => {
+        expect(
+          harness.updates.some(
+            (update) => update.slot === 5 && update.value === true,
+          ),
+        ).toBe(true);
+        expect(harness.updates.some((update) => update.slot === 6)).toBe(true);
+      });
+      const uiUpdate = harness.updates.find((update) => update.slot === 6)
+        ?.value as Record<string, unknown>;
+      expect(uiUpdate.b).toBe(lazyStubs.ThreatBoard);
+      expect(uiUpdate.c).toBe(lazyStubs.ThreatCaption);
+      expect(uiUpdate.i).toBe(lazyStubs.PuzzleIdeaLine);
+      expect(addEventListener).toHaveBeenCalledWith(
+        "explain-prefs-changed",
+        expect.any(Function),
+      );
+      const handler = listeners["explain-prefs-changed"];
+      handler({ detail: { key: "explainPuzzlesCrush", value: false } });
+      expect(
+        harness.updates.some(
+          (update) => update.slot === 5 && update.value === false,
+        ),
+      ).toBe(true);
+      if (typeof cleanup === "function") cleanup();
+      expect(removeEventListener).toHaveBeenCalledWith(
+        "explain-prefs-changed",
+        handler,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
