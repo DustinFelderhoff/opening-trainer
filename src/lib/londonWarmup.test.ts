@@ -399,6 +399,27 @@ describe("warmExplainCache", () => {
     expect(storage.open).not.toHaveBeenCalled();
   });
 
+  it("calls the stored fetch unbound instead of as an env method", async () => {
+    const cache = fakeCache();
+    stubCaches(cache, EXPLAIN_CACHE_NAME);
+    const receivers: unknown[] = [];
+    function strictFetch(this: unknown, url: string) {
+      receivers.push(this);
+      if (this !== undefined && this !== globalThis) {
+        throw new TypeError("Illegal invocation");
+      }
+      return Promise.resolve(assetResponse(url));
+    }
+    await expect(
+      warmExplainCache(EXPLAIN_URLS, {
+        ...withEnv({ onLine: true }),
+        fetch: strictFetch as unknown as typeof fetch,
+      }),
+    ).resolves.toBeUndefined();
+    expect(receivers).toEqual(EXPLAIN_URLS.map(() => undefined));
+    expect(cache.entries.size).toBe(EXPLAIN_URLS.length);
+  });
+
   it("rejects non-script, non-ok and opaque responses, prunes stale keys and retries", async () => {
     const cache = fakeCache();
     stubCaches(cache, EXPLAIN_CACHE_NAME);

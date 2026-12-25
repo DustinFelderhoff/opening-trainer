@@ -48,6 +48,7 @@ async function runWarm(
   env: ReadyWarmEnv,
   legacyNames: readonly string[] = [],
 ): Promise<boolean> {
+  const { load, base } = env;
   let cache: Cache | null = null;
   try {
     legacyNames.map((name) => caches.delete(name).catch(() => {}));
@@ -63,8 +64,8 @@ async function runWarm(
   const results = await Promise.allSettled(
     urls.map(async (url) => {
       if (url[0] === "@") return;
-      const href = new URL(url, env.base).href;
-      const response = await env.load(href);
+      const href = new URL(url, base).href;
+      const response = await load(href);
       const contentType = response.headers.get("content-type") ?? "";
       const content = !url.endsWith(".mjs");
       const body = await response.clone().text();
