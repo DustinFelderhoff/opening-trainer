@@ -126,6 +126,10 @@ describe("ThreatCaption", () => {
     expect(out).toContain("data-threat-caption");
     expect(out).toContain('data-status-line="muted"');
     expect(out.match(/<p/g)).toHaveLength(1);
+    expect(out).toMatch(
+      /<p[^>]*data-status-line="muted"[^>]*data-threat-caption/,
+    );
+    expect(out).not.toContain("<div");
     expect(out).toContain(
       "Bf4 now attacks b8. Knight on b8 is unprotected.",
     );

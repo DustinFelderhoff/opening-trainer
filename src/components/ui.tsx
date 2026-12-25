@@ -153,16 +153,19 @@ export interface StatusLineProps {
   tone?: "muted" | "warning" | "success";
   children: ReactNode;
   className?: string;
+  "data-threat-caption"?: string;
 }
 
 export function StatusLine({
   tone = "muted",
   children,
   className,
+  ...rest
 }: StatusLineProps) {
   return (
     <p
       data-status-line={tone}
+      {...rest}
       className={`min-w-0 break-words text-body leading-snug [overflow-wrap:anywhere] ${
         tone === "muted"
           ? "text-ink-soft"

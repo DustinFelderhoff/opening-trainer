@@ -431,8 +431,8 @@ export function ThreatCaption({
   const model = useThreatModel({ fen, lastMove, enabled, visible });
   if (!model) return null;
   return (
-    <div data-threat-caption="" className={className}>
-      <StatusLine>{model.caption}</StatusLine>
-    </div>
+    <StatusLine data-threat-caption="" className={className}>
+      {model.caption}
+    </StatusLine>
   );
 }
