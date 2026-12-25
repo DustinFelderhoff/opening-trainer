@@ -1,0 +1,1 @@
+import{Ht as e}from"./index-OK5LRSgh.js";var t=e();function n({padding:e=`none`,className:n,children:r}){return t.jsx(`section`,{className:`overflow-hidden rounded-3xl border border-paper-deep bg-card shadow-sm${e===`sm`?` p-4`:e===`md`?` p-6`:``}${n?` ${n}`:``}`,children:r})}export{n as t};
