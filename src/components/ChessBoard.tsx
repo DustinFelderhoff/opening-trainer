@@ -27,7 +27,7 @@ export interface BoardArrow {
   kind: HintArrowKind;
 }
 
-interface ChessBoardProps {
+export interface ChessBoardProps {
   fen: string;
   /** Side shown at the bottom of the board. */
   orientation: Color;
@@ -41,6 +41,8 @@ interface ChessBoardProps {
   ariaLabel?: string;
   /** Longer text alternative with position details and move list. */
   ariaDescription?: string;
+  /** Optional lazy overlay hook; invoked once after board creation, cleaned up before destroy. */
+  overlayExtension?: (board: Chessboard) => void | (() => void);
 }
 
 const BOARD_COLOR: Record<Color, BoardColor> = {
@@ -85,6 +87,7 @@ export function ChessBoard({
   onAttempt,
   ariaLabel,
   ariaDescription,
+  overlayExtension,
 }: ChessBoardProps) {
   const descriptionId = useId();
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -146,6 +149,7 @@ export function ChessBoard({
       ],
     });
     boardRef.current = board;
+    const cleanupOverlay = overlayExtension?.(board);
 
     const handleInput = (event: MoveInputEvent): boolean | void => {
       if (event.type === INPUT_EVENT_TYPE.moveInputStarted) {
@@ -177,6 +181,7 @@ export function ChessBoard({
     board.enableMoveInput(handleInput, BOARD_COLOR[initial.orientation]);
 
     return () => {
+      if (typeof cleanupOverlay === "function") cleanupOverlay();
       board.disableMoveInput();
       board.destroy();
       boardRef.current = null;

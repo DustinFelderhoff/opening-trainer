@@ -37,6 +37,10 @@ const APP_BUILD = `Version ${APP_PACKAGE_VERSION} · built ${new Date()
   .slice(0, 10)}`;
 const LONDON_CHUNK_NAME_RE = /london/i;
 const LONDON_CHUNK_URL_RE = /\/assets\/[^/]*london[^/]*\.mjs$/i;
+// Explanation feature chunks (threat overlay, idea line, lazy prefs/loader) are
+// lazy-only and never precached: emit .mjs so Workbox globPatterns and the size
+// check (which match .js) leave them out of the offline shell.
+const EXPLAIN_CHUNK_NAME_RE = /^(boardthreat|puzzleidea|explain)/i;
 const LONDON_WARMUP_MARKER = "@@LONDON_CHUNK_URLS@@";
 
 /** Injects the built London chunk URLs into the London warm-up list. */
@@ -64,6 +68,11 @@ function londonWarmupPlugin(): Plugin {
         ([, item]) => item.type === "chunk",
       );
       const londonChunks = chunks
+        .filter(
+          ([, item]) =>
+            item.type === "chunk" &&
+            LONDON_CHUNK_NAME_RE.test(item.name ?? ""),
+        )
         .map(([fileName]) => fileName)
         .filter((fileName) => fileName.endsWith(".mjs"));
       const list = londonChunks
@@ -296,7 +305,13 @@ function contentAssetsPlugin(): Plugin {
     },
     generateBundle(_options, bundle) {
       for (const [fileName, output] of Object.entries(bundle)) {
-        if (output.type !== "chunk" || !fileName.endsWith(".mjs")) continue;
+        if (
+          output.type !== "chunk" ||
+          !fileName.endsWith(".mjs") ||
+          !LONDON_CHUNK_NAME_RE.test(output.name ?? "")
+        ) {
+          continue;
+        }
         if (!LONDON_CHUNK_URL_RE.test(`/${fileName}`)) {
           this.error(
             `London lazy chunk ${fileName} is not matched by the runtime cache rule`,
@@ -392,7 +407,8 @@ export default defineConfig({
         // London lazy screens are runtime-cached, never precached (plan §6): the .mjs
         // extension keeps them out of the Workbox globPatterns precache list.
         chunkFileNames: (chunkInfo: { name: string }) =>
-          LONDON_CHUNK_NAME_RE.test(chunkInfo.name)
+          LONDON_CHUNK_NAME_RE.test(chunkInfo.name) ||
+          EXPLAIN_CHUNK_NAME_RE.test(chunkInfo.name)
             ? "assets/[name]-[hash].mjs"
             : "assets/[name]-[hash].js",
       },

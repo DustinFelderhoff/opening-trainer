@@ -57,8 +57,18 @@ declare module "cm-chessboard" {
     extensions?: Array<{ class: unknown; props?: Record<string, unknown> }>;
   }
 
+  export interface BoardView {
+    svg: SVGSVGElement;
+    markersTopLayer?: SVGGElement;
+    squareToPoint(square: string): { x: number; y: number };
+    squareWidth: number;
+    squareHeight: number;
+  }
+
   export class Chessboard {
     constructor(context: HTMLElement, props?: ChessboardOptions);
+    context: HTMLElement;
+    view: BoardView;
     enableMoveInput(handler: MoveInputHandler, color?: BoardColor): void;
     disableMoveInput(): void;
     cancelMoveInput(): void;
