@@ -42,4 +42,17 @@ describe("service worker build contract", () => {
     expect(warmup).toContain("EXPLAIN_CACHE_NAME");
     expect(warmup).toContain("warmExplainCache()");
   });
+
+  it("lazy-loads the checkpoint gate and runtime-caches engine/gateRunner .mjs", () => {
+    const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+    expect(app).toContain('import("./lib/gateRunner")');
+    expect(app).not.toMatch(
+      /import\s*\{[^}]*runCheckpointGate[^}]*\}\s*from\s*["']\.\/lib\/gateRunner["']/,
+    );
+    expect(viteConfig).toContain(
+      "/\\/assets\\/(?:engine|gateRunner)-[^/]*\\.mjs$/",
+    );
+    expect(viteConfig).toContain('cacheName: "opening-trainer-engine-code-v1"');
+    expect(viteConfig).toContain("GATE_CHUNK_NAME_RE");
+  });
 });

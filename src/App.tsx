@@ -47,7 +47,6 @@ import {
   gateResultReusable,
   type CheckpointGateCache,
 } from "./lib/checkpointGate";
-import { runCheckpointGate } from "./lib/gateRunner";
 import {
   buildFocusPaths,
   emptyFocusFlowState,
@@ -366,13 +365,16 @@ export default function App() {
         schedule(() => {
           if (cancelled) return;
           setGateRunning(true);
-          void runCheckpointGate(CHECKPOINTS, cached, {
-            onUpdate: (next) => {
-              if (cancelled) return;
-              setGateCache(next);
-              void saveCheckpointGateCache(next).catch(() => undefined);
-            },
-          })
+          void import("./lib/gateRunner")
+            .then(({ runCheckpointGate }) =>
+              runCheckpointGate(CHECKPOINTS, cached, {
+                onUpdate: (next) => {
+                  if (cancelled) return;
+                  setGateCache(next);
+                  void saveCheckpointGateCache(next).catch(() => undefined);
+                },
+              }),
+            )
             .then((result) => {
               if (cancelled) return;
               setGateCache(result.cache);

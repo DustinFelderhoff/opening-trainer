@@ -45,6 +45,10 @@ const LONDON_CHUNK_URL_RE = /\/assets\/[^/]*london[^/]*\.mjs$/i;
 const EXPLAIN_CHUNK_NAME_RE = /^(boardthreat|puzzleidea|explain)/i;
 const EXPLAIN_CHUNK_URL_RE =
   /\/assets\/(?:BoardThreat|PuzzleIdea|explainFeatures|explainPrefs)-[^/]*\.mjs$/i;
+// Lazy checkpoint gate and its engine client are runtime-cached .mjs chunks:
+// emit .mjs so Workbox globPatterns and the size check leave them out of precache.
+const GATE_CHUNK_NAME_RE = /^(?:gateRunner|engine)$/;
+const ENGINE_CODE_CHUNK_URL_RE = /\/assets\/(?:engine|gateRunner)-[^/]*\.mjs$/;
 const LONDON_WARMUP_MARKER = "@@LONDON_CHUNK_URLS@@";
 const EXPLAIN_WARMUP_MARKER = "@@EXPLAIN_CHUNK_URLS@@";
 
@@ -373,6 +377,23 @@ function contentAssetsPlugin(): Plugin {
           );
         }
       }
+      // The lazy engine client is statically imported by coachRun.js, which is
+      // precached but only executed on the Analyse action; the engine/gateRunner
+      // `.mjs` chunks are runtime-cached instead of precached.
+      for (const [fileName, output] of Object.entries(bundle)) {
+        if (
+          output.type !== "chunk" ||
+          !fileName.endsWith(".mjs") ||
+          !GATE_CHUNK_NAME_RE.test(output.name ?? "")
+        ) {
+          continue;
+        }
+        if (!ENGINE_CODE_CHUNK_URL_RE.test(`/${fileName}`)) {
+          this.error(
+            `Lazy engine chunk ${fileName} is not matched by the runtime cache rule`,
+          );
+        }
+      }
       for (const file of walkFiles(join(CONTENT_ROOT, "packs", "puzzles"))) {
         if (!file.endsWith(".lpk")) continue;
         const rel = relative(CONTENT_ROOT, file).replace(/\\/g, "/");
@@ -448,11 +469,13 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        // London lazy screens are runtime-cached, never precached (plan §6): the .mjs
-        // extension keeps them out of the Workbox globPatterns precache list.
+        // London lazy screens and the lazy checkpoint gate/engine client are
+        // runtime-cached, never precached (plan §6): the .mjs extension keeps them
+        // out of the Workbox globPatterns precache list.
         chunkFileNames: (chunkInfo: { name: string }) =>
           LONDON_CHUNK_NAME_RE.test(chunkInfo.name) ||
-          EXPLAIN_CHUNK_NAME_RE.test(chunkInfo.name)
+          EXPLAIN_CHUNK_NAME_RE.test(chunkInfo.name) ||
+          GATE_CHUNK_NAME_RE.test(chunkInfo.name)
             ? "assets/[name]-[hash].mjs"
             : "assets/[name]-[hash].js",
       },
@@ -549,6 +572,15 @@ export default defineConfig({
               cacheName: EXPLAIN_CACHE_NAME,
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 8 },
+            },
+          },
+          {
+            urlPattern: ENGINE_CODE_CHUNK_URL_RE,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "opening-trainer-engine-code-v1",
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 4 },
             },
           },
         ],
