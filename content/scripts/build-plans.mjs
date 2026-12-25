@@ -45,9 +45,9 @@ export const CHECKPOINTS = [
     ply: 6,
     distractors: ["Bh6", "Bc7", "Bd6"],
     prompt:
-      "White to move after ...c5. Which move does this London System line play to support d4 and the bishop on f4?",
+      "White to move after ...c5. Which move supports d4 and the bishop on f4?",
     explanation:
-      "e3 moves the e-pawn from e2 to e3. The pawn on e3 defends the d4 pawn and the bishop on f4, and vacating e2 opens the f1 bishop's diagonal toward b5.",
+      "Play e3: the pawn defends d4 and the bishop on f4, and vacating e2 opens the f1 bishop's diagonal.",
   },
   {
     id: "london-poisoned-nc3",
@@ -55,9 +55,9 @@ export const CHECKPOINTS = [
     ply: 8,
     distractors: ["Qe2", "g4", "Nh4"],
     prompt:
-      "White to move after ...Qb6. The queen on b6 attacks the b2 pawn. Which move does this London System Poisoned Pawn line play?",
+      "White to move after ...Qb6. The queen on b6 attacks b2. Which move does this London line play?",
     explanation:
-      "Nc3 develops the b1 knight to c3, where it attacks the d5 pawn. The b2 pawn stays on b2, attacked by the queen on b6 along the b-file (b5, b4 and b3 are empty).",
+      "Play Nc3: the knight attacks d5. The b2 pawn stays on b2, attacked by the queen on b6 along the b-file (b5, b4 and b3 are empty).",
   },
   {
     id: "london-nbd2",
@@ -65,9 +65,9 @@ export const CHECKPOINTS = [
     ply: 8,
     distractors: ["Ke2", "g4", "e4"],
     prompt:
-      "White to move. Which move does this London System line play to develop the b1 knight?",
+      "White to move. Which move develops the b1 knight?",
     explanation:
-      "Nbd2 develops the b1 knight to d2. From d2 the knight defends the knight on f3 and controls the c4 and e4 squares.",
+      "Play Nbd2: from d2 the knight defends the knight on f3 and controls c4 and e4.",
   },
   {
     id: "london-be2",
@@ -75,9 +75,9 @@ export const CHECKPOINTS = [
     ply: 8,
     distractors: ["g4", "Ne5", "Be5"],
     prompt:
-      "White to move after ...d6. Which move does this London System line play to develop the f1 bishop?",
+      "White to move after ...d6. Which move develops the f1 bishop?",
     explanation:
-      "Be2 develops the f1 bishop to e2; the diagonal is open because the e-pawn moved to e3. From e2 the bishop eyes the b5 square along e2-d3-c4-b5 (d3 and c4 are empty).",
+      "Play Be2: the diagonal is open because the pawn moved to e3, and from e2 the bishop eyes b5 along d3 and c4 (both empty).",
   },
   {
     id: "london-steinitz-dxc5",
@@ -85,9 +85,9 @@ export const CHECKPOINTS = [
     ply: 4,
     distractors: ["Bh6", "Bc7", "Bd6"],
     prompt:
-      "White to move after 1.d4 d5 2.Bf4 c5. Black's c5 pawn attacks your d4 pawn. Which move does this Accelerated London System line play?",
+      "White to move after 1.d4 d5 2.Bf4 c5. Black's c5 pawn attacks your d4 pawn. Which move does this Accelerated London line play?",
     explanation:
-      "dxc5 captures the c5 pawn with the d4 pawn. With the c7 square now empty (the c-pawn moved to c5), the bishop on f4 attacks the knight on b8 along f4-e5-d6-c7-b8.",
+      "Play dxc5: the d4 pawn takes the c5 pawn. With c7 empty, the bishop on f4 now attacks the knight on b8 along e5, d6 and c7.",
   },
   {
     id: "caro-exchange-cxd5",
@@ -95,9 +95,9 @@ export const CHECKPOINTS = [
     ply: 5,
     distractors: ["b6", "f5", "g5"],
     prompt:
-      "White has captured on d5. Which move does this Caro-Kann Exchange line play to recapture?",
+      "White has captured on d5. Which move recaptures?",
     explanation:
-      "cxd5 recaptures with the c6 pawn on d5, restoring material. The d-pawn left d7 when it advanced to d5, so d7 and d6 are empty and the queen on d8 defends the pawn on d5.",
+      "Play cxd5: the c6 pawn recaptures on d5, restoring material. The d7 and d6 squares are empty and the queen on d8 defends d5.",
   },
   {
     id: "caro-classical-dxe4",
@@ -107,7 +107,7 @@ export const CHECKPOINTS = [
     prompt:
       "Black to move after 1.e4 c6 2.d4 d5 3.Nd2. Which move does this Caro-Kann Classical line play?",
     explanation:
-      "dxe4 captures the e4 pawn with the d5 pawn. The line continues Nxe4, when the knight recaptures the pawn on e4 and material is level again.",
+      "Play dxe4: the d5 pawn takes the e4 pawn. After Nxe4 the knight recaptures and material is level again.",
   },
   {
     id: "caro-van-weersel-cxd5",
@@ -117,7 +117,7 @@ export const CHECKPOINTS = [
     prompt:
       "White captured on d5 with the c4 pawn. Which move does this Caro-Kann Accelerated Panov line play?",
     explanation:
-      "cxd5 recaptures with the c6 pawn on d5, restoring material. The white queen on d1 is still blocked by the d2 pawn, so the d-file is not available for a queen recapture.",
+      "Play cxd5: the c6 pawn recaptures on d5, restoring material. The white queen on d1 is blocked by the d2 pawn, so the d-file cannot recapture.",
   },
   {
     id: "caro-pseudo-scandinavian-qxd5",
@@ -127,7 +127,7 @@ export const CHECKPOINTS = [
     prompt:
       "White recaptured on d5 with the c-pawn. Which move does this line play?",
     explanation:
-      "Qxd5 recaptures the pawn on d5 with the queen on d8, restoring material. The d-file is open for the queen because the d7 and d6 squares are empty.",
+      "Play Qxd5: the queen on d8 recaptures on d5, restoring material. The d-file is open for the queen because d7 and d6 are empty.",
   },
   {
     id: "caro-karpov-nxe4",
@@ -135,9 +135,9 @@ export const CHECKPOINTS = [
     ply: 17,
     distractors: ["O-O", "Bc5", "c5"],
     prompt:
-      "Black to move. White's knight has just moved to e4, where it attacks your knight on f6. Which move does this Caro-Kann Karpov line play?",
+      "Black to move. White's knight just moved to e4 and attacks your knight on f6. Which move does this Caro-Kann Karpov line play?",
     explanation:
-      "Nxe4 captures the knight on e4 with the knight from f6. The line continues Qxe4, trading knights on e4.",
+      "Play Nxe4: the knight on f6 takes the knight on e4. After Qxe4 the knights are traded on e4.",
   },
 ];
 

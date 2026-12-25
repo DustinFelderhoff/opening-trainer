@@ -9,7 +9,9 @@
     "build:masters": "node scripts/build-masters-puzzles.mjs",
     "build:plans": "node scripts/build-plans.mjs",
     "build:packs": "node scripts/build-packs.mjs",
-    "validate": "node scripts/validate.mjs"
+    "check:readable": "node scripts/check-readable.mjs",
+    "readable": "node scripts/apply-readable-text.mjs && node scripts/promote-london-next.mjs",
+    "validate": "node scripts/validate.mjs && node scripts/check-readable.mjs"
   },
   "dependencies": {
     "chess.js": "^1.4.0",

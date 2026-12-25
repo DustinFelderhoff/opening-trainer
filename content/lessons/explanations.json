@@ -20,17 +20,17 @@
         "c3"
       ],
       "reasons": [
-        "d4 takes space in the centre and opens the c1 bishop's diagonal, so the London bishop can develop to f4 next.",
-        "d5 mirrors in the centre: the pawn controls c4 and e4 and stops White from playing the e-pawn two squares.",
-        "Nf3 develops the g1 knight and defends the d4 pawn, while controlling e5 so Black cannot jump a knight there.",
-        "Nf6 develops the g8 knight to its best square, attacks the e4 square and prepares kingside castling.",
-        "Bf4 is the London bishop: it develops outside the pawn chain and eyes the c7 pawn along e5-d6-c7 (e5 and d6 are empty).",
-        "c5 attacks d4 from the side, the standard way Black challenges the London centre before White finishes developing.",
-        "e3 defends both the d4 pawn and the bishop on f4, and opens the f1 bishop's diagonal for its development.",
-        "Nc6 develops the b8 knight and adds a second attacker to d4 (with the c5 pawn), while controlling the e5 square.",
-        "Nbd2 develops the b1 knight to d2, where it defends the f3 knight and covers c4 and e4; the c-pawn stays free to play c3.",
-        "e6 defends the d5 pawn and opens the f8 bishop's diagonal, preparing to develop the bishop and castle.",
-        "c3 puts a third defender on d4 (with Nf3 and e3), so the pressure from the c5 pawn and the c6 knight is answered and the centre stays solid."
+        "Move the pawn to d4: take the centre and open the c1 bishop's diagonal.",
+        "Black mirrors in the centre: the pawn controls c4 and e4 and stops e2-e4.",
+        "Move the knight to f3: defend d4 and cover e5 so Black cannot jump a knight there.",
+        "Black develops the knight to f6: it attacks e4 and clears the way to castle short.",
+        "Move the bishop to f4: the London bishop outside the pawn chain, aiming at c7 past empty e5 and d6.",
+        "Black plays c5: attacks d4 from the side and challenges the London centre.",
+        "Move the pawn to e3: defend d4 and the bishop on f4, and open the f1 bishop's diagonal.",
+        "Black develops the knight to c6: adds a second attacker to d4 and covers e5.",
+        "Move the b1 knight to d2: defend f3 and cover c4 and e4, keeping c2 free for c3.",
+        "Black plays e6: defends d5 and opens the f8 bishop's diagonal to develop and castle.",
+        "Move the pawn to c3: add a third defender to d4 and keep the centre solid."
       ]
     },
     "c54-italian-game-classical-variation-giuoco-pianissimo": {
@@ -46,15 +46,15 @@
         "d3"
       ],
       "reasons": [
-        "e4 claims the centre with a pawn, opens the f1 bishop's diagonal so Bc4 can come out, and frees the d1 queen toward h5.",
-        "e5 mirrors in the centre: the pawn controls d4 and f4, taking the d4 square under control before White can advance there.",
-        "Nf3 develops the g1 knight with tempo: it attacks the e5 pawn and controls d4 and e5.",
-        "Nc6 develops the b8 knight and defends the e5 pawn, while also covering the d4 square.",
-        "Bc4 develops the f1 bishop to its most active square, aiming at f7, the pawn defended only by the king.",
-        "Bc5 mirrors the bishop: develops the f8 bishop, eyes f2 the same way and prepares to castle.",
-        "c3 prepares d4: the c3 pawn will support the d4 pawn, building a big centre (the Classical Italian).",
-        "Nf6 develops the g8 knight, attacks the e4 pawn and clears the path for castling.",
-        "d3 is the slow Italian (Giuoco Pianissimo): it defends the e4 pawn with the d3 pawn and opens the c1 bishop's diagonal."
+        "Move the pawn to e4: take the centre, open the f1 bishop's diagonal and free the d1 queen.",
+        "Black mirrors in the centre: the pawn controls d4 and f4.",
+        "Move the knight to f3: develop with tempo, attack e5 and cover d4.",
+        "Black develops the knight to c6: defend e5 and cover d4.",
+        "Move the bishop to c4: aim at f7, the pawn defended only by the king.",
+        "Black mirrors with the bishop on c5, eyeing f2 and preparing to castle.",
+        "Move the pawn to c3: prepare d4 with pawn support and build a big centre.",
+        "Black develops the knight to f6: attacks e4 and clears the way to castle.",
+        "Move the pawn to d3: defend e4 and open the c1 bishop's diagonal in the slow Italian."
       ]
     },
     "d23-queen-s-gambit-accepted": {
@@ -67,12 +67,12 @@
         "Nf6"
       ],
       "reasons": [
-        "d4 claims the centre and opens the c1 bishop's diagonal.",
-        "d5 mirrors in the centre and controls e4 and c4.",
-        "c4 offers the c-pawn: it attacks d5, so Black must decide whether to support the pawn, trade on c4 or capture on c4.",
-        "dxc4 accepts the gambit pawn. Black gains a pawn for now but gives up the d5 pawn's grip on e4 and c4.",
-        "Nf3 develops the g1 knight, controls e5 so Black cannot free the position with ...e5, and prepares e3 and Bxc4 to win the pawn back.",
-        "Nf6 develops the g8 knight, controls e4 and d5, and prepares ...b5 or ...e6 to develop and hold the extra pawn on c4."
+        "Move the pawn to d4: take the centre and open the c1 bishop's diagonal.",
+        "Black mirrors in the centre and controls e4 and c4.",
+        "Move the pawn to c4: attack d5 and make Black choose: defend, trade or take on c4.",
+        "Black takes on c4: gains a pawn for now but gives up the d5 pawn's grip on e4 and c4.",
+        "Move the knight to f3: control e5 and get ready for e3 and Bxc4 to win the pawn back.",
+        "Black develops the knight to f6: covers e4 and d5 and prepares to develop and hold c4."
       ]
     },
     "b18-caro-kann-defense-classical-variation": {
@@ -87,14 +87,14 @@
         "Bf5"
       ],
       "reasons": [
-        "e4 claims the centre with a pawn and opens the f1 bishop's diagonal; Black will answer with ...c6, aiming for ...d5 without blocking the c8 bishop.",
-        "c6 prepares ...d5 with the c6 pawn backing the d-pawn, and keeps the c8 bishop's diagonal open (unlike ...e6 in the French).",
-        "d4 builds the two-pawn centre and opens the c1 bishop's diagonal.",
-        "d5 strikes at e4 with a pawn defended by the c6 pawn and the queen on d8.",
-        "Nd2 defends the e4 pawn and develops the knight without putting it on c3, so Black cannot pin it with ...Bb4; it also keeps the c-pawn free to support d4.",
-        "dxe4 removes White's e4 pawn; after the knight recaptures on e4, Black gets a free move to develop the c8 bishop with tempo.",
-        "Nxe4 recaptures the pawn with the knight, restoring material; the knight is active in the centre, but it can be attacked again.",
-        "Bf5 develops the c8 bishop outside the pawn chain and attacks the knight on e4, so White must spend another move to move the knight."
+        "Move the pawn to e4: take the centre and open the f1 bishop's diagonal.",
+        "Black plays c6: prepares d5 with pawn support and keeps the c8 bishop's diagonal open.",
+        "Move the pawn to d4: build a two-pawn centre and open the c1 bishop's diagonal.",
+        "Black plays d5: strikes at e4, defended by the c6 pawn and the queen on d8.",
+        "Move the knight to d2: defend e4 without allowing a ...Bb4 pin and keep c2 free for c3.",
+        "Black takes on e4: removes the e4 pawn, and after the knight takes back Black can develop the c8 bishop.",
+        "Move the knight to e4: recapture the pawn and put the knight actively in the centre.",
+        "Black develops the bishop to f5: attacks the knight on e4 and forces it to move again."
       ]
     },
     "c11-french-defense-classical-variation": {
@@ -107,12 +107,12 @@
         "Nf6"
       ],
       "reasons": [
-        "e4 claims the centre with a pawn and opens the f1 bishop's diagonal; Black's ...e6 sets up a direct ...d5 strike at the e4 pawn.",
-        "e6 prepares ...d5 with the e6 pawn backing the d-pawn and keeps a solid, flexible pawn structure; the f8 bishop's diagonal stays open.",
-        "d4 supports the centre next to the e4 pawn and opens the c1 bishop's diagonal; Black will hit e4 with ...d5 at once.",
-        "d5 strikes at e4 with a pawn defended by the e6 pawn, challenging White's centre at once.",
-        "Nc3 develops the b1 knight and defends the e4 pawn, which is now attacked by the d5 pawn.",
-        "Nf6 develops the g8 knight and attacks e4 a second time, so White must decide how to resolve the tension on e4; it also clears the way for castling."
+        "Move the pawn to e4: take the centre and open the f1 bishop's diagonal.",
+        "Black plays e6: prepares d5 with pawn support and keeps a solid, flexible centre.",
+        "Move the pawn to d4: support e4 and open the c1 bishop's diagonal.",
+        "Black plays d5: strikes at e4, defended by the e6 pawn.",
+        "Move the knight to c3: develop it and defend e4 against the d5 pawn.",
+        "Black develops the knight to f6: attacks e4 again and clears the way to castle."
       ]
     },
     "b90-sicilian-defense-najdorf-variation": {
@@ -129,16 +129,16 @@
         "a6"
       ],
       "reasons": [
-        "e4 claims the centre with a pawn and opens the f1 bishop's diagonal; Black answers from the flank with ...c5 instead of mirroring in the centre.",
-        "c5 strikes at d4 from the flank: the c5 pawn controls d4, so White cannot set up the d4/e4 pawn pair without a fight.",
-        "Nf3 develops the g1 knight, controls e5 and supports the d4 advance.",
-        "d6 prepares ...Nf6 and controls the e5 square with a pawn, so White's knight cannot jump there; it also opens the c8 bishop's diagonal.",
-        "d4 claims the centre with both pawns and attacks the c5 pawn, forcing Black to decide in the centre.",
-        "cxd4 exchanges the c-pawn for White's d-pawn, removing one central pawn and leaving Black with the half-open c-file.",
-        "Nxd4 recaptures with the knight, which now stands in the centre on d4 and attacks c6 and e6.",
-        "Nf6 develops the g8 knight and attacks the e4 pawn; it also covers d5 so the white knight cannot hop there freely.",
-        "Nc3 develops the b1 knight and defends the e4 pawn with a piece, so the attack on e4 is answered.",
-        "a6 is the Najdorf move: it covers b5 so the ...e5 advance cannot be met by Nb5, and prepares ...b5 to gain space on the queenside."
+        "Move the pawn to e4: take the centre and open the f1 bishop's diagonal.",
+        "Black plays c5: strikes at d4 from the side and stops White building d4 and e4 freely.",
+        "Move the knight to f3: develop it, control e5 and support d4.",
+        "Black plays d6: controls e5 and opens the c8 bishop's diagonal.",
+        "Move the pawn to d4: take the centre with both pawns and attack c5.",
+        "Black takes on d4: trades the c-pawn for White's d-pawn and opens the c-file.",
+        "Move the knight to d4: recapture in the centre and attack c6 and e6.",
+        "Black develops the knight to f6: attacks e4 and covers d5.",
+        "Move the knight to c3: develop it and defend e4 with a piece.",
+        "Black plays a6: covers b5 and prepares b5 to gain space on the queenside."
       ]
     },
     "b01-scandinavian-defense-main-line": {
@@ -151,12 +151,12 @@
         "Qa5"
       ],
       "reasons": [
-        "e4 claims the centre with a pawn and opens the f1 bishop's diagonal; Black challenges it immediately with ...d5.",
-        "d5 challenges the e4 pawn immediately; if White captures, the d-file is open for the queen to recapture on d5.",
-        "exd5 captures the pawn; White wins a pawn for now, but Black's queen will take it back at once.",
-        "Qxd5 recaptures with the queen, restoring material and bringing the queen to an active central square.",
-        "Nc3 develops the b1 knight with tempo: the knight on c3 attacks the queen on d5, so Black must move it again.",
-        "Qa5 steps out of the knight's reach to an active square: from a5 the queen eyes the c3 knight along b4 and controls e5 along the fifth rank, and it prepares ...Nf6 and ...e6."
+        "Move the pawn to e4: take the centre and open the f1 bishop's diagonal.",
+        "Black plays d5 at once: if White takes, the d-file opens for the queen to recapture.",
+        "Move the pawn to d5: take the pawn for now; Black's queen will take it back.",
+        "Black recaptures with the queen on d5: material is level and the queen is active in the centre.",
+        "Move the knight to c3: develop with tempo and attack the queen on d5.",
+        "Black moves the queen to a5: steps out of reach, eyes c3 along b4 and prepares ...Nf6 and ...e6."
       ]
     }
   }

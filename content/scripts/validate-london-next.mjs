@@ -398,17 +398,20 @@ async function main() {
             }
           }
           if (e.londonChoice !== false) err(`node ${id}: exception londonChoice must be false`);
-          const want = `[CONFIRM] London exception (engine prefers ${e.bestMove} over London move ${e.londonMove}, +${e.londonMoveLossCp} cp for the London move)`;
+          const want = "Careful: unusual move";
           if (e.label !== want) err(`node ${id}: exception label must be "${want}"`);
-          if (!/^\[CONFIRM\] London exception/.test(n.why) || !n.why.includes(String(e.londonMove))) err(`node ${id}: exception why must start [CONFIRM] London exception and name the London move`);
+          if (typeof e.internalLabel !== "string" || !/^\[CONFIRM\] London exception/.test(e.internalLabel)) err(`node ${id}: internalLabel must keep the [CONFIRM] London exception note`);
+          if (!n.why.includes(String(e.londonMove))) err(`node ${id}: why must name the usual London move ${e.londonMove} in plain words`);
+          if (/\[CONFIRM|Stockfish|engine|centipawn|\bcp\b|depth/i.test(n.why)) err(`node ${id}: why must be plain text without internal/engine wording`);
         } else {
           const isLC = e.lossCp > TOL;
           if (e.lossCp > HARD) err(`node ${id}: non-exception node loss ${e.lossCp} exceeds ${HARD}`);
           if (e.londonChoice !== isLC) err(`node ${id}: londonChoice flag mismatch`);
           if (isLC) {
             londonChoices += 1;
-            const want = `London choice (engine prefers ${e.bestMove}, +${e.lossCp} cp)`;
+            const want = "Playable London move";
             if (e.label !== want) err(`node ${id}: London choice label must be "${want}"`);
+            if (typeof e.internalLabel !== "string" || !/^London choice/.test(e.internalLabel)) err(`node ${id}: internalLabel must keep the engine preference note`);
           } else {
             exceptions += 0;
             if (e.label !== null) err(`node ${id}: label must be null inside 15 cp`);
@@ -628,7 +631,8 @@ async function main() {
     } else if (c.status === "side-lesson") {
       if (!c.sideLesson && !c.sideFamily) err(`coverage ${c.id}: side-lesson needs sideLesson or sideFamily`);
     } else {
-      if (typeof c.confirm !== "string" || !/^\[CONFIRM/.test(c.confirm)) err(`coverage ${c.id}: missing needs [CONFIRM] reason`);
+      if (typeof c.confirmInternal !== "string" || !/^\[CONFIRM/.test(c.confirmInternal)) err(`coverage ${c.id}: missing needs internal confirmInternal note`);
+      if (typeof c.confirm === "string") err(`coverage ${c.id}: confirm must live in internal-only confirmInternal (not a user-visible field)`);
       if (typeof c.reason !== "string" || !c.reason.trim()) err(`coverage ${c.id}: missing needs reason`);
     }
   }
@@ -661,7 +665,7 @@ async function main() {
     if (s.prefixPlies !== attach.path.length) err(`sideLesson ${s.id}: prefixPlies != attach path length`);
     if (cov && s.moves && JSON.stringify(cov.moves) !== JSON.stringify(s.moves)) err(`sideLesson ${s.id}: moves != coverage moves`);
     if (typeof s.tailAfterAlternative !== "object") err(`sideLesson ${s.id}: tailAfterAlternative`);
-    if (typeof s.why !== "string" || s.why.length < 20 || !s.why.includes("Accepted only")) err(`sideLesson ${s.id}: why must state it is accepted only in the side lesson`);
+    if (typeof s.why !== "string" || s.why.length < 20 || /\[CONFIRM|Stockfish|engine|centipawn|\bcp\b|depth/i.test(s.why)) err(`sideLesson ${s.id}: why must be plain text (>= 20 chars, no internal/engine wording)`);
     const se = s.engine;
     if (!se || se.engine !== ENGINE_LABEL) err(`sideLesson ${s.id}: engine label`);
     if (se.depth !== attach.engine?.depth) err(`sideLesson ${s.id}: depth != attach depth`);
@@ -671,8 +675,9 @@ async function main() {
     else {
       if (se.altCp > se.bestCp) err(`sideLesson ${s.id}: altCp > bestCp`);
       if (Math.abs(Math.max(0, se.bestCp - se.altCp) - se.lossCp) > 1e-6) err(`sideLesson ${s.id}: loss formula`);
-      const wantLabel = se.lossCp <= TOL ? "within 15 cp" : se.lossCp <= HARD ? `London choice (engine prefers ${se.bestMove}, +${se.lossCp} cp)` : `[CONFIRM] beyond ${HARD} cp (+${se.lossCp})`;
+      const wantLabel = se.lossCp <= TOL ? "Good alternative" : se.lossCp <= HARD ? "Playable alternative" : "Different try";
       if (se.label !== wantLabel) err(`sideLesson ${s.id}: label must be "${wantLabel}"`);
+      if (typeof se.internalLabel !== "string" || se.internalLabel.trim().length === 0) err(`sideLesson ${s.id}: internalLabel must keep the internal engine note`);
     }
   }
   for (const c of covList) if (c.sideLesson && !c.sideFamily && !sideLessonIds.has(c.sideLesson)) err(`coverage ${c.id}: unknown sideLesson ${c.sideLesson}`);
