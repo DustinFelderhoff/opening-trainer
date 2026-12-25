@@ -233,8 +233,21 @@ export function advancePuzzleReply(
 ): PuzzlePlayerState {
   if (state.solved || state.revealed || isPuzzleUserTurn(state)) return state;
   const fen = playUci(state.fen, puzzle.moves[state.nextMoveIndex] ?? "");
-  if (!fen) return state;
   const nextMoveIndex = state.nextMoveIndex + 1;
+  if (!fen) {
+    // An unplayable stored reply must never strand the turn: if no user move
+    // remains, complete the line; otherwise skip the bad ply so the board
+    // returns to the next user move in place.
+    const solved = nextMoveIndex >= puzzle.moves.length;
+    return {
+      ...state,
+      fen: state.fen,
+      nextMoveIndex: solved ? puzzle.moves.length : nextMoveIndex,
+      solved,
+      hint: null,
+      message: solved ? "Solved!" : "Correct — keep going.",
+    };
+  }
   const solved = nextMoveIndex >= puzzle.moves.length;
   return {
     ...state,
@@ -258,7 +271,7 @@ export function revealPuzzleSolution(
   let fen = state.fen;
   for (let i = state.nextMoveIndex; i < puzzle.moves.length; i += 1) {
     const nextFen = playUci(fen, puzzle.moves[i]);
-    if (!nextFen) break;
+    if (!nextFen) continue;
     fen = nextFen;
   }
   const failedNow = !state.failed;

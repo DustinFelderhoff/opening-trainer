@@ -24,17 +24,17 @@ Content data and tooling for the Opening Trainer app. Nothing here is app source
 | `scripts/build-packs.mjs` | Deterministic LPK1 pack builder (imports the reference codec `tools/size/lib/codec.mjs`) | project script |
 | `scripts/build-plans.mjs` | Rebuilds `plans/checkpoints.json` | project script |
 | `scripts/validate.mjs` | Offline validation: repertoire, checkpoint Stockfish gate, schema 3, masters + LLM provenance sidecars, LPK1 pack decode + reassembly to `puzzles.json`, >= 150 per weakness chunk (>= 80 for `hanging_pawn/800-999`), then `check-readable` | project script |
-| `scripts/lib/readable-text.mjs` | Plain-language London user-facing text (pattern cards, plan cards, side lessons, family notes; caps 160/220 chars; no engine/Stockfish/depth/cp/book/[CONFIRM] wording). Original text, CC0 | authored data |
+| `scripts/lib/readable-text.mjs` | Plain-language London user-facing text (pattern cards, plan cards, side lessons, family notes; caps 110 chars per text slot, plan/family names ≤ 22 chars; no engine/Stockfish/depth/cp/book/[CONFIRM] wording). Original text, CC0 | authored data |
 | `scripts/apply-readable-text.mjs` | Deterministic (idempotent, `--check`) rewrite of the London next + compact payloads from `readable-text.mjs`; keeps ids/moves/replies, moves internal notes to internal fields (`engine.internalLabel`, compact `e.il`, `coverage[].confirmInternal`). Run `npm run readable` (apply then promote) | project script |
-| `scripts/check-readable.mjs` | Token-free content check: every user-visible explanation field has no internal/engine wording and fits its cap (160 node why/prompt/idea/lesson reason; 220 pattern/plan/side-lesson/checkpoint text). Exit 1 on any violation; part of `npm run validate` and `npm run check:readable` | project script |
+| `scripts/check-readable.mjs` | Token-free content check: every user-visible explanation field has no internal/engine wording and fits its cap (110 chars for node why/prompt/idea/lesson reason/plan card body/side-lesson/checkpoint text; ≤ 22 chars for plan and family names). Exit 1 on any violation; part of `npm run validate` and `npm run check:readable` | project script |
 | `scripts/build-lessons.mjs` | Builds main-lines.json, explanations.json (plain 56 per-ply reasons), MAIN-LINES.md (`--check` for staleness) | project script |
 
 Plain-language rules for user-visible content (Release 1, Track D): short, plain, memorable
 sentences; never mention an engine, Stockfish, depth, centipawns, cp, book, [CONFIRM] or
 evaluations in text the user sees. Internal notes live only in internal fields
-(`source`, `licence`, `engine.*`, `coverage[].confirmInternal`). Caps: 160 chars per London
-node `why`/prompt/pattern `idea`/lesson reason; 220 chars per pattern field, plan card
-field, side-lesson text and checkpoint text (`scripts/lib/readable-text.mjs` `LIMITS`).
+(`source`, `licence`, `engine.*`, `coverage[].confirmInternal`). Caps: 110 chars per London
+node `why`/prompt/pattern `idea`/lesson reason/plan card body/side-lesson text/checkpoint
+text; plan and family names ≤ 22 chars (`scripts/lib/readable-text.mjs` `LIMITS`).
 
 No puzzle attribution is shown in the app (CC0 sources + the user's own games + original
 LLM-composed puzzles); software and piece-art credits stay in Settings.

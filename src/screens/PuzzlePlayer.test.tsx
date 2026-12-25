@@ -77,6 +77,7 @@ function renderPlayer(
     onNext?: () => void;
     onSolved?: (firstTry: boolean) => void;
   },
+  puzzle: PuzzleRecord = PUZZLE,
 ) {
   harness.values = values;
   harness.index = 0;
@@ -85,7 +86,7 @@ function renderPlayer(
   harness.board = null;
   const markup = renderToStaticMarkup(
     <PuzzlePlayer
-      puzzle={PUZZLE}
+      puzzle={puzzle}
       onRecordAttempt={
         handlers.onRecordAttempt as unknown as Parameters<
           typeof PuzzlePlayer
@@ -186,6 +187,73 @@ describe("PuzzlePlayer ply-by-ply replies", () => {
       fenAfter(["e2e4", "e7e5", "g1f3", "b8c6"]),
     );
     expect(view.board.interactiveColor).toBeUndefined();
+    expect(onRecordAttempt).toHaveBeenCalledTimes(1);
+    expect(onRecordAttempt.mock.calls[0][1]).toEqual({
+      solved: true,
+      firstTrySolved: true,
+      attempts: 1,
+      gradeCard: true,
+    });
+    expect(onSolved).toHaveBeenCalledWith(true);
+    expect(view.markup).toContain("Solved on the first try");
+  });
+
+  it("keeps the reply effect keyed to puzzle id/fen and disables hint/reveal while waiting", () => {
+    const player = createPuzzleState(PUZZLE);
+    let values: unknown[] = [player, player.message, false, false, null];
+    const onRecordAttempt = vi.fn(() => ({
+      xpGained: 10,
+      unlockedBadgeIds: [] as string[],
+    }));
+    let view = renderPlayer(values, { onRecordAttempt });
+    expect(view.effects[1].deps).toEqual([values[0], PUZZLE.id, PUZZLE.fen]);
+    const attempt = view.board.onAttempt as (from: string, to: string) => string;
+    expect(attempt("e2", "e4")).toBe("correct");
+    values = apply(values, view.updates);
+    view = renderPlayer(values, { onRecordAttempt });
+    expect(view.board.interactiveColor).toBeUndefined();
+    expect(view.markup).toMatch(
+      /<button[^>]*disabled=""[^>]*>Show hint \(free\)<\/button>/,
+    );
+    expect(view.markup).toMatch(
+      /<button[^>]*disabled=""[^>]*>Show solution<\/button>/,
+    );
+  });
+
+  it("solves the line instead of freezing when a divergent mating move makes the stored reply illegal", () => {
+    const altMate: PuzzleRecord = {
+      ...PUZZLE,
+      id: "p-alt-mate",
+      fen: "7k/8/5KQ1/8/8/8/8/R7 w - - 0 1",
+      moves: ["g6g7", "h8g7"],
+    };
+    const player = createPuzzleState(altMate);
+    let values: unknown[] = [player, player.message, false, false, null];
+    const onRecordAttempt = vi.fn((..._args: unknown[]) => ({
+      xpGained: 10,
+      unlockedBadgeIds: [] as string[],
+    }));
+    const onSolved = vi.fn();
+    let view = renderPlayer(values, { onRecordAttempt, onSolved }, altMate);
+    const attempt = view.board.onAttempt as (from: string, to: string) => string;
+    expect(attempt("a1", "a8")).toBe("correct");
+    values = apply(values, view.updates);
+    view = renderPlayer(values, { onRecordAttempt, onSolved }, altMate);
+    expect(view.board.interactiveColor).toBeUndefined();
+
+    const setTimeoutSpy = vi.fn((_cb: () => void, _ms: number) => 9);
+    vi.stubGlobal("window", {
+      setTimeout: setTimeoutSpy,
+      clearTimeout: vi.fn((_id: number) => {}),
+    });
+    try {
+      view.effects[1].cb();
+      setTimeoutSpy.mock.calls[0][0]();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    values = apply(values, view.updates);
+    view = renderPlayer(values, { onRecordAttempt, onSolved }, altMate);
     expect(onRecordAttempt).toHaveBeenCalledTimes(1);
     expect(onRecordAttempt.mock.calls[0][1]).toEqual({
       solved: true,

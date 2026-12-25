@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { parseLondonContent } from "../lib/londonContent";
-import { emptyProgress } from "../lib/progress";
+import { commitGrade, emptyProgress } from "../lib/progress";
 import { LondonTrainerScreen, initialTrainerState } from "./LondonTrainerScreen";
 
 const { stateQueue, boardProps } = vi.hoisted(() => ({
@@ -96,5 +96,42 @@ describe("LondonTrainerScreen scheduling default", () => {
     const { attempt, onGrade } = renderScreen(true);
     expect(attempt("d2", "d4")).toBe("correct");
     expect(onGrade).toHaveBeenCalledWith("london:root", true, "session", true);
+  });
+
+  it("seeds the London card on a first-attempt walkthrough miss via onGrade", () => {
+    const progress = emptyProgress();
+    stateQueue.values = [
+      { status: "ready", content },
+      0,
+      initialTrainerState(content.tree, "root", progress),
+    ];
+    stateQueue.index = 0;
+    boardProps.current = null;
+    const onGrade = vi.fn();
+    const onIntroduce = vi.fn();
+    renderToStaticMarkup(
+      <LondonTrainerScreen
+        nodeId="root"
+        progress={progress}
+        onIntroduce={onIntroduce}
+        onGrade={onGrade}
+        onExit={() => {}}
+      />,
+    );
+    expect(stateQueue.index).toBe(3);
+    const attempt = (boardProps.current as Record<string, unknown> | null)
+      ?.onAttempt as (from: string, to: string) => string;
+    expect(attempt("e2", "e4")).toBe("wrong");
+    expect(onGrade).toHaveBeenCalledTimes(1);
+    expect(onGrade).toHaveBeenCalledWith("london:root", false, "practice", true);
+    const graded = commitGrade(
+      progress,
+      "london:root",
+      false,
+      "2026-12-25",
+      "practice",
+    );
+    expect(graded.progress.cards["london:root"]).toBeDefined();
+    expect(graded.progress.introduced["london:root"]).toBe("2026-12-25");
   });
 });

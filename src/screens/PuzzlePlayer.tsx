@@ -171,7 +171,7 @@ export function PuzzlePlayer({
       if (next.solved) finishSolved(next);
     }, 350);
     return () => window.clearTimeout(timer);
-  }, [player, puzzle]);
+  }, [player, puzzle.id, puzzle.fen]);
 
   const attemptMove = (from: string, to: string): AttemptOutcome => {
     const current = playerRef.current;
@@ -435,7 +435,11 @@ export function PuzzlePlayer({
 
             <div className="grid grid-cols-2 gap-2">
               {!activeFailed && (
-                <Button variant="secondary" onClick={handleHint}>
+                <Button
+                  variant="secondary"
+                  onClick={handleHint}
+                  disabled={waitingReply}
+                >
                   Show hint (free)
                 </Button>
               )}
@@ -448,6 +452,7 @@ export function PuzzlePlayer({
                 variant="secondary"
                 className={activeFailed ? undefined : "col-start-2"}
                 onClick={handleReveal}
+                disabled={waitingReply}
               >
                 Show solution
               </Button>

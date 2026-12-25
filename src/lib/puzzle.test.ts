@@ -154,6 +154,73 @@ describe("puzzle solver", () => {
     expect(afterWrong.failedNow).toBe(false);
     expect(afterWrong.state.revealed).toBe(true);
   });
+
+  it("reveal skips malformed solution moves instead of stopping the loop", () => {
+    const puzzle = synthetic("bad-solution", ["e2e4", "not-a-move", "e7e5"]);
+    const reveal = revealPuzzleSolution(puzzle, createPuzzleState(puzzle));
+    expect(reveal.state.nextMoveIndex).toBe(3);
+    expect(reveal.state.fen).toBe(fenAfter(["e2e4", "e7e5"]));
+    expect(reveal.state.revealed).toBe(true);
+  });
+
+  it("skips an unplayable stored reply mid-line so the next user move stays playable", () => {
+    const puzzle = synthetic("bad-reply", ["e2e4", "a1a8", "g1f3"]);
+    const afterMove = attemptPuzzleMove(
+      puzzle,
+      createPuzzleState(puzzle),
+      "e2",
+      "e4",
+    ).state;
+    expect(afterMove.nextMoveIndex).toBe(1);
+    const afterReply = advancePuzzleReply(puzzle, afterMove);
+    expect(afterReply).not.toBe(afterMove);
+    expect(afterReply.nextMoveIndex).toBe(2);
+    expect(afterReply.fen).toBe(fenAfter(["e2e4"]));
+    expect(afterReply.solved).toBe(false);
+    expect(isPuzzleUserTurn(afterReply)).toBe(true);
+    expect(afterReply.message).toBe("Correct — keep going.");
+    // The turn is not stranded: reveal still completes the attempted puzzle.
+    const revealed = revealPuzzleSolution(puzzle, afterReply);
+    expect(revealed.state.revealed).toBe(true);
+    expect(revealed.state.nextMoveIndex).toBe(3);
+  });
+
+  it("finishes the line when the last stored reply is unplayable instead of stranding the turn", () => {
+    const puzzle = synthetic("bad-final-reply", ["e2e4", "not-a-move"]);
+    const afterMove = attemptPuzzleMove(
+      puzzle,
+      createPuzzleState(puzzle),
+      "e2",
+      "e4",
+    ).state;
+    const afterReply = advancePuzzleReply(puzzle, afterMove);
+    expect(afterReply).not.toBe(afterMove);
+    expect(afterReply.solved).toBe(true);
+    expect(afterReply.nextMoveIndex).toBe(2);
+    expect(afterReply.fen).toBe(fenAfter(["e2e4"]));
+    expect(afterReply.message).toBe("Solved!");
+  });
+
+  it("completes the line when a divergent mating move makes the stored reply illegal", () => {
+    const puzzle: PuzzleRecord = {
+      ...MATE_IN_ONE,
+      id: "li-mate-alt-reply",
+      moves: ["g6g7", "h8g7"],
+    };
+    const alt = attemptPuzzleMove(
+      puzzle,
+      createPuzzleState(puzzle),
+      "a1",
+      "a8",
+    );
+    expect(alt.outcome).toBe("correct");
+    expect(alt.state.nextMoveIndex).toBe(1);
+    const afterReply = advancePuzzleReply(puzzle, alt.state);
+    expect(afterReply).not.toBe(alt.state);
+    expect(afterReply.solved).toBe(true);
+    expect(afterReply.nextMoveIndex).toBe(2);
+    expect(afterReply.fen).toBe(alt.state.fen);
+  });
 });
 
 describe("multi-move puzzle ply sequence", () => {
