@@ -11,9 +11,15 @@ import {
 import { PuzzlePlayer } from "./PuzzlePlayer";
 
 const { harness, lazyStubs } = vi.hoisted(() => {
-  const ThreatBoard = () => null;
   const ThreatCaption = () => null;
   const PuzzleIdeaLine = () => null;
+  const attachThreatOverlayFor = (
+    _board: unknown,
+    getThreat: () => unknown,
+  ) => {
+    harness.attached = getThreat;
+    return { redraw() {}, destroy() {} };
+  };
   return {
     harness: {
       values: [] as unknown[],
@@ -21,8 +27,9 @@ const { harness, lazyStubs } = vi.hoisted(() => {
       updates: [] as Array<{ slot: number; value: unknown }>,
       effects: [] as Array<{ cb: () => void | (() => void); deps?: unknown[] }>,
       board: null as Record<string, unknown> | null,
+      attached: null as (() => unknown) | null,
     },
-    lazyStubs: { ThreatBoard, ThreatCaption, PuzzleIdeaLine },
+    lazyStubs: { ThreatCaption, PuzzleIdeaLine, attachThreatOverlayFor },
   };
 });
 
@@ -64,8 +71,8 @@ vi.mock("../lib/explainPrefs", () => ({
 
 vi.mock("../components/explainFeatures", () => ({
   loadBoardThreat: vi.fn(async () => ({
-    ThreatBoard: lazyStubs.ThreatBoard,
     ThreatCaption: lazyStubs.ThreatCaption,
+    attachThreatOverlayFor: lazyStubs.attachThreatOverlayFor,
   })),
   loadPuzzleIdea: vi.fn(async () => ({
     PuzzleIdeaLine: lazyStubs.PuzzleIdeaLine,
@@ -109,6 +116,7 @@ function renderPlayer(
   harness.updates = [];
   harness.effects = [];
   harness.board = null;
+  harness.attached = null;
   const markup = renderToStaticMarkup(
     <PuzzlePlayer
       puzzle={puzzle}
@@ -154,14 +162,13 @@ function playerValues(
 }
 
 function explainUiStub(record: {
-  board?: Record<string, unknown>;
   caption?: Record<string, unknown>;
   idea?: Record<string, unknown>;
+  getThreat?: () => unknown;
 }) {
-  const Board = (props: Record<string, unknown>) => {
-    record.board = props;
-    harness.board = { ...props, __kind: "threat" };
-    return null;
+  const attach = (_board: unknown, getThreat: () => unknown) => {
+    record.getThreat = getThreat;
+    return { redraw() {}, destroy() {} };
   };
   const Caption = (props: Record<string, unknown>) => {
     record.caption = props;
@@ -173,7 +180,25 @@ function explainUiStub(record: {
     record.idea = props;
     return props.enabled ? <p data-puzzle-idea="">idea</p> : null;
   };
-  return { b: Board, c: Caption, i: Idea };
+  return { a: attach, c: Caption, i: Idea };
+}
+
+function attachedThreat(
+  view: ReturnType<typeof renderPlayer>,
+  record: { getThreat?: () => unknown },
+) {
+  const extension = view.board.overlayExtension as
+    | ((board: unknown) => void)
+    | undefined;
+  expect(extension).toBeTypeOf("function");
+  extension!({});
+  expect(record.getThreat).toBeTypeOf("function");
+  return record.getThreat!() as {
+    fen: string;
+    lastMove: { from: string; to: string } | null;
+    enabled: boolean;
+    visible: boolean;
+  };
 }
 
 function apply(values: unknown[], updates: Array<{ slot: number; value: unknown }>) {
@@ -381,12 +406,58 @@ describe("PuzzlePlayer ply-by-ply replies", () => {
 describe("PuzzlePlayer explanation gating", () => {
   const terminalResult = { s: false, f: false, x: 0, p: false, u: [] };
 
+  it("keeps the same ChessBoard element when the pref flips or the lazy chunk arrives", () => {
+    const player = createPuzzleState(PUZZLE);
+    const record: {
+      board?: Record<string, unknown>;
+      caption?: Record<string, unknown>;
+      idea?: Record<string, unknown>;
+      getThreat?: () => unknown;
+    } = {};
+    const ui = explainUiStub(record);
+    const onRecordAttempt = vi.fn(() => ({
+      xpGained: 0,
+      unlockedBadgeIds: [] as string[],
+    }));
+
+    let view = renderPlayer(
+      playerValues(player, { explainOn: true, explainUi: null }),
+      { onRecordAttempt },
+    );
+    expect(view.board.__kind).toBe("chess");
+    expect(view.board.overlayExtension).toBeUndefined();
+
+    view = renderPlayer(
+      playerValues(player, { explainOn: false, explainUi: ui }),
+      { onRecordAttempt },
+    );
+    expect(view.board.__kind).toBe("chess");
+    expect(view.board.overlayExtension).toBeUndefined();
+
+    view = renderPlayer(
+      playerValues(player, { explainOn: true, explainUi: ui }),
+      { onRecordAttempt },
+    );
+    expect(view.board.__kind).toBe("chess");
+    expect(view.board.overlayExtension).toBeTypeOf("function");
+    attachedThreat(view, record);
+
+    view = renderPlayer(
+      playerValues(player, { explainOn: false, explainUi: ui }),
+      { onRecordAttempt },
+    );
+    expect(view.board.__kind).toBe("chess");
+    expect(view.board.overlayExtension).toBeUndefined();
+    expect(view.markup).not.toContain("data-puzzle-idea");
+  });
+
   it("keeps ChessBoard with no idea line or caption when the pref is OFF", () => {
     const player = createPuzzleState(PUZZLE);
     const record: {
       board?: Record<string, unknown>;
       caption?: Record<string, unknown>;
       idea?: Record<string, unknown>;
+      getThreat?: () => unknown;
     } = {};
     const ui = explainUiStub(record);
     const onRecordAttempt = vi.fn(() => ({
@@ -424,6 +495,7 @@ describe("PuzzlePlayer explanation gating", () => {
       board?: Record<string, unknown>;
       caption?: Record<string, unknown>;
       idea?: Record<string, unknown>;
+      getThreat?: () => unknown;
     } = {};
     const ui = explainUiStub(record);
     const view = renderPlayer(
@@ -431,8 +503,8 @@ describe("PuzzlePlayer explanation gating", () => {
       { onRecordAttempt: vi.fn() },
     );
 
-    expect(view.board.__kind).toBe("threat");
-    expect(view.board.threat).toEqual({
+    expect(view.board.__kind).toBe("chess");
+    expect(attachedThreat(view, record)).toEqual({
       fen: START_FEN,
       lastMove: null,
       enabled: true,
@@ -456,6 +528,7 @@ describe("PuzzlePlayer explanation gating", () => {
       board?: Record<string, unknown>;
       caption?: Record<string, unknown>;
       idea?: Record<string, unknown>;
+      getThreat?: () => unknown;
     } = {};
     const ui = explainUiStub(record);
     const view = renderPlayer(
@@ -463,8 +536,8 @@ describe("PuzzlePlayer explanation gating", () => {
       { onRecordAttempt: vi.fn() },
     );
 
-    expect(view.board.__kind).toBe("threat");
-    expect(view.board.threat).toMatchObject({
+    expect(view.board.__kind).toBe("chess");
+    expect(attachedThreat(view, record)).toMatchObject({
       lastMove: { from: "e2", to: "e4" },
       visible: false,
     });
@@ -481,6 +554,7 @@ describe("PuzzlePlayer explanation gating", () => {
       board?: Record<string, unknown>;
       caption?: Record<string, unknown>;
       idea?: Record<string, unknown>;
+      getThreat?: () => unknown;
     } = {};
     const ui = explainUiStub(record);
     const view = renderPlayer(
@@ -492,8 +566,8 @@ describe("PuzzlePlayer explanation gating", () => {
       { onRecordAttempt: vi.fn() },
     );
 
-    expect(view.board.__kind).toBe("threat");
-    expect(view.board.threat).toMatchObject({ visible: false });
+    expect(view.board.__kind).toBe("chess");
+    expect(attachedThreat(view, record)).toMatchObject({ visible: false });
     expect(record.idea).toMatchObject({
       fen: PUZZLE.fen,
       solverColor: "white",
@@ -512,6 +586,7 @@ describe("PuzzlePlayer explanation gating", () => {
       board?: Record<string, unknown>;
       caption?: Record<string, unknown>;
       idea?: Record<string, unknown>;
+      getThreat?: () => unknown;
     } = {};
     const ui = explainUiStub(record);
     const view = renderPlayer(
@@ -523,8 +598,8 @@ describe("PuzzlePlayer explanation gating", () => {
       { onRecordAttempt: vi.fn() },
     );
 
-    expect(view.board.__kind).toBe("threat");
-    expect(view.board.threat).toEqual({
+    expect(view.board.__kind).toBe("chess");
+    expect(attachedThreat(view, record)).toEqual({
       fen: terminalPlayer.fen,
       lastMove: { from: "b8", to: "c6" },
       enabled: true,
@@ -564,7 +639,7 @@ describe("PuzzlePlayer explanation gating", () => {
       });
       const uiUpdate = harness.updates.find((update) => update.slot === 6)
         ?.value as Record<string, unknown>;
-      expect(uiUpdate.b).toBe(lazyStubs.ThreatBoard);
+      expect(uiUpdate.a).toBe(lazyStubs.attachThreatOverlayFor);
       expect(uiUpdate.c).toBe(lazyStubs.ThreatCaption);
       expect(uiUpdate.i).toBe(lazyStubs.PuzzleIdeaLine);
       expect(addEventListener).toHaveBeenCalledWith(

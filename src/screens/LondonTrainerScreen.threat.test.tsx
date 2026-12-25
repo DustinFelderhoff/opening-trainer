@@ -15,9 +15,12 @@ const h = vi.hoisted(() => ({
 vi.mock("../components/explainFeatures", async () => {
   const { createElement } = await import("react");
   const module = {
-    ThreatBoard: (props: Record<string, unknown>) => {
-      h.threatBoard.current = props;
-      return createElement("div", { "data-fake-threat-board": "" });
+    attachThreatOverlayFor: (
+      _board: unknown,
+      getThreat: () => unknown,
+    ) => {
+      h.threatBoard.current = { getThreat };
+      return { redraw() {}, destroy() {} };
     },
     ThreatCaption: (props: Record<string, unknown>) => {
       h.threatCaption.current = props;
@@ -76,7 +79,16 @@ function renderView(state: TrainerState) {
 }
 
 function threatOf() {
-  return h.threatBoard.current?.threat as {
+  const extension = h.boardProps.current?.overlayExtension as
+    | ((board: unknown) => void)
+    | undefined;
+  expect(extension).toBeTypeOf("function");
+  extension!({});
+  const getThreat = h.threatBoard.current?.getThreat as
+    | (() => unknown)
+    | undefined;
+  expect(getThreat).toBeTypeOf("function");
+  return getThreat!() as {
     fen: string;
     lastMove: { from: string; to: string; san?: string } | null;
     enabled: boolean;
@@ -136,13 +148,15 @@ describe("London trainer threat overlay wiring", () => {
 
     h.pref = false;
     const off = renderView(initialTrainerState(tree, "d5~Bf4"));
-    expect(threatOf().enabled).toBe(false);
+    expect(h.boardProps.current?.overlayExtension).toBeUndefined();
     expect(h.threatCaption.current).toBeNull();
     expect(off).not.toContain("data-threat-caption");
 
+    h.pref = true;
     h.withModule = false;
     renderView(initialTrainerState(tree, "d5~Bf4"));
     expect(h.boardProps.current?.fen).toBe(tree.nodes["d5~Bf4"].fen);
+    expect(h.boardProps.current?.overlayExtension).toBeUndefined();
   });
 
   it("shows the overlay on the leaf position after the answer with the played move", () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ChessBoard,
   type AttemptOutcome,
@@ -55,9 +55,8 @@ interface PuzzleResultView {
   u: string[];
 }
 
-type ThreatBoardType = typeof import("../components/BoardThreat").ThreatBoard;
 interface ExplainUi {
-  b: ThreatBoardType;
+  a: typeof import("../components/BoardThreat").attachThreatOverlayFor;
   c: typeof import("../components/BoardThreat").ThreatCaption;
   i: typeof import("../components/PuzzleIdea").PuzzleIdeaLine;
 }
@@ -183,7 +182,7 @@ export function PuzzlePlayer({
         b &&
           i &&
           setExplainUi({
-            b: b.ThreatBoard,
+            a: b.attachThreatOverlayFor,
             c: b.ThreatCaption,
             i: i.PuzzleIdeaLine,
           });
@@ -261,7 +260,33 @@ export function PuzzlePlayer({
   const ui = explainOn ? explainUi : null;
   const Idea = ui?.i;
   const Caption = ui?.c;
-  const Board = (ui ? ui.b : ChessBoard) as ThreatBoardType;
+  const attachOverlay = ui?.a;
+  const threat = {
+    fen: player.fen,
+    lastMove: lm,
+    enabled: true,
+    visible: terminal,
+  };
+  const threatRef = useRef(threat);
+  threatRef.current = threat;
+  const overlayRef = useRef<{ redraw(): void } | null>(null);
+  const overlayExtension = useMemo(
+    () =>
+      attachOverlay
+        ? (board: Parameters<typeof attachOverlay>[0]) => {
+            const controller = attachOverlay(board, () => threatRef.current);
+            overlayRef.current = controller;
+            return () => {
+              if (overlayRef.current === controller) overlayRef.current = null;
+              controller.destroy();
+            };
+          }
+        : undefined,
+    [attachOverlay],
+  );
+  useEffect(() => {
+    overlayRef.current?.redraw();
+  }, [threat.fen, threat.visible, lm?.from, lm?.to]);
   const activeFailed = showFailure && !terminal;
   const hint = hintVisible && !waitingReply ? getPuzzleExpectedHint(puzzle, player) : null;
   const markers: BoardMarker[] = hint
@@ -324,7 +349,7 @@ export function PuzzlePlayer({
       />
 
       <div className="puzzle-board-area -mx-4">
-        <Board
+        <ChessBoard
           fen={player.fen}
           orientation={solverColor}
           interactiveColor={terminal || waitingReply ? undefined : solverColor}
@@ -332,12 +357,7 @@ export function PuzzlePlayer({
           arrows={arrows}
           onAttempt={attemptMove}
           ariaDescription={`Puzzle mode. ${feedback}`}
-          threat={{
-            fen: player.fen,
-            lastMove: lm,
-            enabled: true,
-            visible: terminal,
-          }}
+          overlayExtension={overlayExtension}
         />
       </div>
 

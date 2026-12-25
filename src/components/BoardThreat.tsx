@@ -392,6 +392,13 @@ export function attachThreatOverlay(
   };
 }
 
+export function attachThreatOverlayFor(
+  board: Chessboard,
+  getThreat: () => ThreatOverlayInput,
+): ThreatOverlayController {
+  return attachThreatOverlay(board, () => threatModelFor(getThreat()));
+}
+
 export function ThreatBoard({ threat, ...boardProps }: ThreatBoardProps) {
   const model = useThreatModel(threat);
   const modelRef = useRef<ThreatModel | null>(model);

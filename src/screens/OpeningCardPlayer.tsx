@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Chess } from "chess.js";
 import {
   ChessBoard,
@@ -98,13 +98,41 @@ export function OpeningCardPlayer({
       }
     : null;
   const threatEnabled = openingThreat?.enabled ?? true;
-  const BoardThreat = openingThreat?.module ?? null;
+  const ThreatModule = openingThreat?.module ?? null;
+  const attachOverlay = ThreatModule?.attachThreatOverlayFor;
   const threat = {
     fen: resultFen,
     lastMove,
     enabled: threatEnabled,
     visible: Boolean(result),
   };
+  const threatRef = useRef(threat);
+  threatRef.current = threat;
+  const overlayRef = useRef<{ redraw(): void } | null>(null);
+  const overlayExtension = useMemo(
+    () =>
+      threatEnabled && attachOverlay
+        ? (board: Parameters<typeof attachOverlay>[0]) => {
+            const controller = attachOverlay(board, () => threatRef.current);
+            overlayRef.current = controller;
+            return () => {
+              if (overlayRef.current === controller) overlayRef.current = null;
+              controller.destroy();
+            };
+          }
+        : undefined,
+    [threatEnabled, attachOverlay],
+  );
+  useEffect(() => {
+    overlayRef.current?.redraw();
+  }, [
+    threat.fen,
+    threat.enabled,
+    threat.visible,
+    lastMove?.from,
+    lastMove?.to,
+    lastMove?.san,
+  ]);
 
   const handleAttempt = (from: string, to: string): AttemptOutcome => {
     if (result) return "ignored";
@@ -194,11 +222,7 @@ export function OpeningCardPlayer({
       />
 
       <div className="puzzle-board-area -mx-4">
-        {BoardThreat ? (
-          <BoardThreat.ThreatBoard {...boardProps} threat={threat} />
-        ) : (
-          <ChessBoard {...boardProps} />
-        )}
+        <ChessBoard {...boardProps} overlayExtension={overlayExtension} />
       </div>
 
       <div className="player-slot player-slot--cards">
@@ -242,12 +266,12 @@ export function OpeningCardPlayer({
                 </>
               )}
             </div>
-            {BoardThreat?.ThreatCaption &&
+            {ThreatModule?.ThreatCaption &&
             result.passed &&
             result.playedSan &&
             lastMove &&
             threatEnabled ? (
-              <BoardThreat.ThreatCaption
+              <ThreatModule.ThreatCaption
                 fen={resultFen}
                 lastMove={lastMove}
                 enabled={threatEnabled}

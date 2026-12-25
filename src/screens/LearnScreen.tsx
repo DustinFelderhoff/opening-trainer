@@ -142,7 +142,7 @@ export function LearnScreen({
     line.color === "white" ? "White" : "Black"
   }. Side to move: ${sideToMove}. Step ${step} of ${total}. Moves played: ${playedMoves}.`;
 
-  const BoardThreat = boardThreat?.ThreatBoard;
+  const attachOverlay = boardThreat?.attachThreatOverlayFor;
   const ThreatCaption = boardThreat?.ThreatCaption;
   const lastMove = lastMoveOf(guide, step);
   const showThreat = explain;
@@ -152,6 +152,33 @@ export function LearnScreen({
     enabled: explainOpening,
     visible: showThreat,
   };
+  const threatRef = useRef(threat);
+  threatRef.current = threat;
+  const overlayRef = useRef<{ redraw(): void } | null>(null);
+  const overlayExtension = useMemo(
+    () =>
+      explainOpening && attachOverlay
+        ? (board: Parameters<typeof attachOverlay>[0]) => {
+            const controller = attachOverlay(board, () => threatRef.current);
+            overlayRef.current = controller;
+            return () => {
+              if (overlayRef.current === controller) overlayRef.current = null;
+              controller.destroy();
+            };
+          }
+        : undefined,
+    [explainOpening, attachOverlay],
+  );
+  useEffect(() => {
+    overlayRef.current?.redraw();
+  }, [
+    threat.fen,
+    threat.enabled,
+    threat.visible,
+    lastMove?.from,
+    lastMove?.to,
+    lastMove?.san,
+  ]);
   const threatCaption =
     ThreatCaption && explainOpening && showThreat && lastMove ? (
       <ThreatCaption
@@ -234,11 +261,7 @@ export function LearnScreen({
           </>
         }
       >
-        {BoardThreat ? (
-          <BoardThreat {...boardProps} threat={threat} />
-        ) : (
-          <ChessBoard {...boardProps} />
-        )}
+        <ChessBoard {...boardProps} overlayExtension={overlayExtension} />
       </PracticeShell>
     </div>
   );

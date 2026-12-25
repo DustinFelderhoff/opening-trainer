@@ -82,15 +82,36 @@ vi.mock("../components/ui", async (importOriginal) => {
 const noop = () => {};
 
 const fakeThreatModule = {
-  ThreatBoard: (props: Record<string, unknown>) => {
-    threatProps.board = props;
-    return null;
+  attachThreatOverlayFor: (
+    _board: unknown,
+    getThreat: () => Record<string, unknown>,
+  ) => {
+    threatProps.board = { getThreat };
+    return { redraw() {}, destroy() {} };
   },
   ThreatCaption: (props: Record<string, unknown>) => {
     threatProps.caption = props;
     return <div data-threat-caption="" />;
   },
 };
+
+function attachedThreat() {
+  const extension = boardProps.current?.overlayExtension as
+    | ((board: unknown) => void)
+    | undefined;
+  expect(extension).toBeTypeOf("function");
+  extension!({});
+  const getThreat = threatProps.board?.getThreat as
+    | (() => Record<string, unknown>)
+    | undefined;
+  expect(getThreat).toBeTypeOf("function");
+  return getThreat!() as {
+    fen: string;
+    lastMove: { from: string; to: string; san?: string } | null;
+    enabled: boolean;
+    visible: boolean;
+  };
+}
 
 const line: OpeningLine = {
   id: "white-line",
@@ -254,12 +275,7 @@ describe("LearnScreen practice shell", () => {
 
   it("wires the lazy threat overlay and caption into the coach bubble when explanation shows", () => {
     const out = renderLearn({ step: 1, withThreat: true });
-    const threat = threatProps.board?.threat as {
-      fen: string;
-      lastMove: { from: string; to: string; san?: string } | null;
-      enabled: boolean;
-      visible: boolean;
-    };
+    const threat = attachedThreat();
     expect(threat.enabled).toBe(true);
     expect(threat.visible).toBe(true);
     expect(threat.lastMove).toEqual({ from: "d2", to: "d4", san: "d4" });
@@ -271,25 +287,35 @@ describe("LearnScreen practice shell", () => {
     expect(threatProps.caption?.enabled).toBe(true);
 
     const hidden = renderLearn({ step: 1, explain: false, withThreat: true });
-    expect(
-      (threatProps.board?.threat as { visible: boolean }).visible,
-    ).toBe(false);
+    expect(attachedThreat().visible).toBe(false);
     expect(hidden).not.toContain("data-threat-caption");
     expect(threatProps.caption).toBeNull();
 
     const off = renderLearn({ step: 1, pref: false, withThreat: true });
-    expect(
-      (threatProps.board?.threat as { enabled: boolean }).enabled,
-    ).toBe(false);
+    expect(boardProps.current?.overlayExtension).toBeUndefined();
     expect(off).not.toContain("data-threat-caption");
     expect(threatProps.caption).toBeNull();
 
     renderLearn({ step: 0, withThreat: true });
-    const first = threatProps.board?.threat as {
-      lastMove: unknown;
-    };
-    expect(first.lastMove).toBeNull();
+    expect(attachedThreat().lastMove).toBeNull();
     expect(threatProps.caption).toBeNull();
+  });
+
+  it("keeps the ChessBoard component when the lazy threat module arrives or the pref flips", () => {
+    const before = renderLearn({ step: 1, withThreat: false });
+    expect(boardProps.current).not.toBeNull();
+    expect(boardProps.current?.overlayExtension).toBeUndefined();
+    expect(before).not.toContain("data-threat-caption");
+
+    renderLearn({ step: 1, withThreat: true });
+    expect(boardProps.current).not.toBeNull();
+    expect(boardProps.current?.overlayExtension).toBeTypeOf("function");
+    expect(attachedThreat().visible).toBe(true);
+    threatProps.caption = null;
+
+    renderLearn({ step: 1, pref: false, withThreat: true });
+    expect(boardProps.current).not.toBeNull();
+    expect(boardProps.current?.overlayExtension).toBeUndefined();
   });
 
   it("can turn Explain off and back on with the Toggle value", () => {

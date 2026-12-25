@@ -96,10 +96,14 @@ export function ChessBoard({
   const interactiveRef = useRef<Color | undefined>(interactiveColor);
   const onAttemptRef = useRef(onAttempt);
   const fenRef = useRef(fen);
+  const overlayExtensionRef = useRef(overlayExtension);
+  const appliedOverlayRef = useRef<typeof overlayExtension>(undefined);
+  const overlayCleanupRef = useRef<(() => void) | null>(null);
 
   interactiveRef.current = interactiveColor;
   onAttemptRef.current = onAttempt;
   fenRef.current = fen;
+  overlayExtensionRef.current = overlayExtension;
 
   const clearLegalMoves = (board: Chessboard) => {
     board.removeLegalMovesMarkers?.();
@@ -149,7 +153,11 @@ export function ChessBoard({
       ],
     });
     boardRef.current = board;
-    const cleanupOverlay = overlayExtension?.(board);
+    const activeOverlay = overlayExtensionRef.current;
+    const cleanupOverlay = activeOverlay?.(board);
+    overlayCleanupRef.current =
+      typeof cleanupOverlay === "function" ? cleanupOverlay : null;
+    appliedOverlayRef.current = activeOverlay;
 
     const handleInput = (event: MoveInputEvent): boolean | void => {
       if (event.type === INPUT_EVENT_TYPE.moveInputStarted) {
@@ -181,12 +189,24 @@ export function ChessBoard({
     board.enableMoveInput(handleInput, BOARD_COLOR[initial.orientation]);
 
     return () => {
-      if (typeof cleanupOverlay === "function") cleanupOverlay();
+      overlayCleanupRef.current?.();
+      overlayCleanupRef.current = null;
+      appliedOverlayRef.current = undefined;
       board.disableMoveInput();
       board.destroy();
       boardRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const board = boardRef.current;
+    if (!board || appliedOverlayRef.current === overlayExtension) return;
+    overlayCleanupRef.current?.();
+    overlayCleanupRef.current = null;
+    const cleanup = overlayExtension?.(board);
+    overlayCleanupRef.current = typeof cleanup === "function" ? cleanup : null;
+    appliedOverlayRef.current = overlayExtension;
+  }, [overlayExtension]);
 
   useEffect(() => {
     const board = boardRef.current;

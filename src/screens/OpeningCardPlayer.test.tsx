@@ -46,15 +46,36 @@ vi.mock("../components/ChessBoard", () => ({
 import { OpeningCardPlayer } from "./OpeningCardPlayer";
 
 const fakeThreatModule = {
-  ThreatBoard: (props: Record<string, unknown>) => {
-    threatBoard.current = props;
-    return createElement("div", { "data-fake-threat-board": "" });
+  attachThreatOverlayFor: (
+    _board: unknown,
+    getThreat: () => unknown,
+  ) => {
+    threatBoard.current = { getThreat };
+    return { redraw() {}, destroy() {} };
   },
   ThreatCaption: (props: Record<string, unknown>) => {
     threatCaption.current = props;
     return createElement("div", { "data-threat-caption": "" });
   },
 };
+
+function attachedThreat() {
+  const extension = boardProps.current?.overlayExtension as
+    | ((board: unknown) => void)
+    | undefined;
+  expect(extension).toBeTypeOf("function");
+  extension!({});
+  const getThreat = threatBoard.current?.getThreat as
+    | (() => unknown)
+    | undefined;
+  expect(getThreat).toBeTypeOf("function");
+  return getThreat!() as {
+    fen: string;
+    lastMove: { from: string; to: string; san?: string } | null;
+    enabled: boolean;
+    visible: boolean;
+  };
+}
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const AFTER_D4 = new Chess(START_FEN);
@@ -122,14 +143,9 @@ function renderPlayer(options: {
 }
 
 describe("OpeningCardPlayer threat overlay wiring", () => {
-  it("wires the lazy threat board and caption into the fixed card slot after a correct answer", () => {
+  it("wires the lazy threat overlay and caption into the fixed card slot after a correct answer", () => {
     const out = renderPlayer({ passed: true });
-    const threat = threatBoard.current?.threat as {
-      fen: string;
-      lastMove: { from: string; to: string; san?: string } | null;
-      enabled: boolean;
-      visible: boolean;
-    };
+    const threat = attachedThreat();
     expect(threat.enabled).toBe(true);
     expect(threat.visible).toBe(true);
     expect(threat.fen).toBe(AFTER_D4_FEN);
@@ -142,33 +158,42 @@ describe("OpeningCardPlayer threat overlay wiring", () => {
     expect(out.match(/role="status"/g)).toBeNull();
 
     renderPlayer({ passed: false });
-    const wrongThreat = threatBoard.current?.threat as {
-      lastMove: unknown;
-      visible: boolean;
-    };
+    const wrongThreat = attachedThreat();
     expect(wrongThreat.visible).toBe(true);
     expect(wrongThreat.lastMove).toBeNull();
     expect(threatCaption.current).toBeNull();
 
     renderPlayer({ passed: true, threatEnabled: false });
-    expect(
-      (threatBoard.current?.threat as { enabled: boolean }).enabled,
-    ).toBe(false);
+    expect(boardProps.current?.overlayExtension).toBeUndefined();
     expect(threatCaption.current).toBeNull();
 
     renderPlayer({ passed: true, withModule: false });
     expect(boardProps.current?.fen).toBe(AFTER_D4_FEN);
+    expect(boardProps.current?.overlayExtension).toBeUndefined();
   });
 
   it("keeps the overlay hidden while the user is deciding and renders ChessBoard before lazy load", () => {
     const withModule = renderPlayer({});
-    expect(
-      (threatBoard.current?.threat as { visible: boolean }).visible,
-    ).toBe(false);
+    expect(attachedThreat().visible).toBe(false);
     expect(withModule).not.toContain("data-threat-caption");
 
     renderPlayer({ withModule: false });
     expect(boardProps.current?.fen).toBe(START_FEN);
     expect(boardProps.current?.interactiveColor).toBe("white");
+    expect(boardProps.current?.overlayExtension).toBeUndefined();
+  });
+
+  it("never swaps away from ChessBoard when the lazy module or preference changes", () => {
+    for (const options of [
+      {},
+      { passed: true },
+      { passed: true, threatEnabled: false },
+      { passed: true, withModule: false },
+    ]) {
+      renderPlayer(options);
+      expect(boardProps.current?.fen).toBeDefined();
+      expect(boardProps.current?.role).toBeUndefined();
+      expect(boardProps.current?.["data-fake-threat-board"]).toBeUndefined();
+    }
   });
 });
