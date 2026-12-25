@@ -13,6 +13,7 @@ import {
   EXPLAIN_FEATURE_DEFAULTS,
   loadBoardThreat,
   loadPuzzleIdea,
+  subscribeOpeningThreat,
   useExplainPref,
   type ExplainPrefKey,
 } from "./explainFeatures";
@@ -42,5 +43,21 @@ describe("explainFeatures", () => {
     expect(typeof threat?.ThreatBoard).toBe("function");
     expect(typeof threat?.ThreatCaption).toBe("function");
     expect(typeof idea?.PuzzleIdeaLine).toBe("function");
+  });
+
+  it("subscription bridge emits the default enabled state and lazy module, then stops", async () => {
+    const states: Array<{
+      module: { ThreatBoard?: unknown } | null;
+      enabled: boolean;
+    }> = [];
+    const unsubscribe = subscribeOpeningThreat((state) => states.push(state));
+    expect(states[0]?.enabled).toBe(true);
+    await vi.waitFor(() =>
+      expect(typeof states.at(-1)?.module?.ThreatBoard).toBe("function"),
+    );
+    const seen = states.length;
+    unsubscribe();
+    await Promise.resolve();
+    expect(states.length).toBe(seen);
   });
 });

@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Chess } from "chess.js";
 import {
   ChessBoard,
   type AttemptOutcome,
   type BoardArrow,
 } from "../components/ChessBoard";
+import type { BoardThreatModule } from "../components/explainFeatures";
 import { Button, PlayerHeader } from "../components/ui";
 import { openingCardActions, type OpeningCardAction } from "../components/todayModel";
 import type { CoachOpeningCard } from "../lib/coachPack";
@@ -52,6 +53,31 @@ export function OpeningCardPlayer({
   const [result, setResult] = useState<CardResult | null>(null);
   const [feedback, setFeedback] = useState("Find the repertoire move.");
   const [resultFen, setResultFen] = useState(card.fen);
+  const [openingThreat, setOpeningThreat] = useState<{
+    module: BoardThreatModule;
+    enabled: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    let unsubscribe: (() => void) | undefined;
+    void import("../components/explainFeatures")
+      .then((module) => {
+        if (!live) return;
+        unsubscribe = module.subscribeOpeningThreat((state) => {
+          if (!live || !state.module) return;
+          setOpeningThreat({
+            module: state.module,
+            enabled: state.enabled,
+          });
+        });
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      unsubscribe?.();
+    };
+  }, []);
 
   const side = card.sideToMove;
   const sideName = side === "white" ? "White" : "Black";
@@ -60,6 +86,25 @@ export function OpeningCardPlayer({
     result && !result.passed && bookGeometry
       ? [{ from: bookGeometry.from, to: bookGeometry.to, kind: "warning" }]
       : [];
+  const playedMove =
+    result?.passed && result.playedSan
+      ? moveGeometry(card.fen, result.playedSan)
+      : null;
+  const lastMove = playedMove
+    ? {
+        from: playedMove.from,
+        to: playedMove.to,
+        san: result?.playedSan ?? undefined,
+      }
+    : null;
+  const threatEnabled = openingThreat?.enabled ?? true;
+  const BoardThreat = openingThreat?.module ?? null;
+  const threat = {
+    fen: resultFen,
+    lastMove,
+    enabled: threatEnabled,
+    visible: Boolean(result),
+  };
 
   const handleAttempt = (from: string, to: string): AttemptOutcome => {
     if (result) return "ignored";
@@ -97,6 +142,17 @@ export function OpeningCardPlayer({
     });
     onAttempt(card, true, fromToday);
     return "correct";
+  };
+
+  const boardProps = {
+    fen: resultFen,
+    orientation: side,
+    interactiveColor: result ? undefined : side,
+    arrows,
+    animatePosition: true,
+    onAttempt: handleAttempt,
+    ariaLabel: `Opening card: ${card.title}. You play ${sideName}.`,
+    ariaDescription: `Opening card drill. You play ${sideName}. ${feedback}`,
   };
 
   const lineId = firstExistingLineId(card);
@@ -138,16 +194,11 @@ export function OpeningCardPlayer({
       />
 
       <div className="puzzle-board-area -mx-4">
-        <ChessBoard
-          fen={resultFen}
-          orientation={side}
-          interactiveColor={result ? undefined : side}
-          arrows={arrows}
-          animatePosition
-          onAttempt={handleAttempt}
-          ariaLabel={`Opening card: ${card.title}. You play ${sideName}.`}
-          ariaDescription={`Opening card drill. You play ${sideName}. ${feedback}`}
-        />
+        {BoardThreat ? (
+          <BoardThreat.ThreatBoard {...boardProps} threat={threat} />
+        ) : (
+          <ChessBoard {...boardProps} />
+        )}
       </div>
 
       <div className="player-slot player-slot--cards">
@@ -191,6 +242,19 @@ export function OpeningCardPlayer({
                 </>
               )}
             </div>
+            {BoardThreat?.ThreatCaption &&
+            result.passed &&
+            result.playedSan &&
+            lastMove &&
+            threatEnabled ? (
+              <BoardThreat.ThreatCaption
+                fen={resultFen}
+                lastMove={lastMove}
+                enabled={threatEnabled}
+                visible
+                className="mt-1 min-w-0 max-w-full"
+              />
+            ) : null}
             {sessionDone && (
               <p className="mt-2 text-sm font-semibold leading-snug text-ink-soft">
                 {sessionDone}

@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Chess } from "chess.js";
 import { ChessBoard } from "../components/ChessBoard";
+import {
+  loadBoardThreat,
+  useExplainPref,
+  useLazyFeature,
+} from "../components/explainFeatures";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -20,6 +26,22 @@ import { getMetaValue, setMetaValue } from "../lib/storage";
 import type { OpeningLine } from "../lib/types";
 
 const LEARN_EXPLAIN_KEY = "learnExplain";
+
+type BoardLastMove = { from: string; to: string; san?: string };
+
+function lastMoveOf(moves: string[], plies: number): BoardLastMove | null {
+  if (plies <= 0 || plies > moves.length) return null;
+  try {
+    const chess = new Chess();
+    for (let index = 0; index < plies - 1; index += 1) {
+      chess.move(moves[index]);
+    }
+    const move = chess.move(moves[plies - 1]);
+    return { from: move.from, to: move.to, san: move.san };
+  } catch {
+    return null;
+  }
+}
 
 interface LearnScreenProps {
   line: OpeningLine;
@@ -48,6 +70,8 @@ export function LearnScreen({
   const [explanations, setExplanations] = useState<ExplanationsContent>(() => ({
     lines: {},
   }));
+  const explainOpening = useExplainPref("explainOpeningLessons");
+  const boardThreat = useLazyFeature(loadBoardThreat, explainOpening);
   const total = guide.length;
   const final = step >= total;
   const identity = exactLessonIdentity(line);
@@ -118,6 +142,34 @@ export function LearnScreen({
     line.color === "white" ? "White" : "Black"
   }. Side to move: ${sideToMove}. Step ${step} of ${total}. Moves played: ${playedMoves}.`;
 
+  const BoardThreat = boardThreat?.ThreatBoard;
+  const ThreatCaption = boardThreat?.ThreatCaption;
+  const lastMove = lastMoveOf(guide, step);
+  const showThreat = explain;
+  const threat = {
+    fen,
+    lastMove,
+    enabled: explainOpening,
+    visible: showThreat,
+  };
+  const threatCaption =
+    ThreatCaption && explainOpening && showThreat && lastMove ? (
+      <ThreatCaption
+        fen={fen}
+        lastMove={lastMove}
+        enabled={explainOpening}
+        visible={showThreat}
+        className="min-w-0 max-w-full"
+      />
+    ) : null;
+  const boardProps = {
+    fen,
+    orientation: line.color,
+    animatePosition: true,
+    ariaLabel: boardLabel,
+    ariaDescription: boardDescription,
+  };
+
   return (
     <div className="player-screen">
       <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -131,6 +183,7 @@ export function LearnScreen({
           side: sideToMove === "White" ? "white" : "black",
           tone: "muted",
           children: explain && reason ? reason : compactStatus,
+          action: threatCaption ?? undefined,
         }}
         meter={{
           value: step,
@@ -181,13 +234,11 @@ export function LearnScreen({
           </>
         }
       >
-        <ChessBoard
-          fen={fen}
-          orientation={line.color}
-          animatePosition
-          ariaLabel={boardLabel}
-          ariaDescription={boardDescription}
-        />
+        {BoardThreat ? (
+          <BoardThreat {...boardProps} threat={threat} />
+        ) : (
+          <ChessBoard {...boardProps} />
+        )}
       </PracticeShell>
     </div>
   );

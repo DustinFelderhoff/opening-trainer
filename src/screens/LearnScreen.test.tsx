@@ -5,18 +5,28 @@ import type { ExplanationsContent } from "../lib/lessonContent";
 import type { OpeningLine } from "../lib/types";
 import { LearnScreen } from "./LearnScreen";
 
-const { stateQueue, boardProps, buttons, toggles, setMetaValueMock } =
-  vi.hoisted(() => ({
-    stateQueue: {
-      values: [] as unknown[],
-      index: 0,
-      updates: [] as [number, unknown][],
-    },
-    boardProps: { current: null as Record<string, unknown> | null },
-    buttons: [] as Record<string, unknown>[],
-    toggles: [] as Record<string, unknown>[],
-    setMetaValueMock: vi.fn(() => Promise.resolve()),
-  }));
+const {
+  stateQueue,
+  boardProps,
+  buttons,
+  toggles,
+  setMetaValueMock,
+  threatProps,
+} = vi.hoisted(() => ({
+  stateQueue: {
+    values: [] as unknown[],
+    index: 0,
+    updates: [] as [number, unknown][],
+  },
+  boardProps: { current: null as Record<string, unknown> | null },
+  buttons: [] as Record<string, unknown>[],
+  toggles: [] as Record<string, unknown>[],
+  setMetaValueMock: vi.fn(() => Promise.resolve()),
+  threatProps: {
+    board: null as Record<string, unknown> | null,
+    caption: null as Record<string, unknown> | null,
+  },
+}));
 
 vi.mock("../lib/storage", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/storage")>();
@@ -71,6 +81,17 @@ vi.mock("../components/ui", async (importOriginal) => {
 
 const noop = () => {};
 
+const fakeThreatModule = {
+  ThreatBoard: (props: Record<string, unknown>) => {
+    threatProps.board = props;
+    return null;
+  },
+  ThreatCaption: (props: Record<string, unknown>) => {
+    threatProps.caption = props;
+    return <div data-threat-caption="" />;
+  },
+};
+
 const line: OpeningLine = {
   id: "white-line",
   name: "London System",
@@ -86,17 +107,23 @@ function renderLearn(options: {
   backLabel?: string;
   onDrill?: (lineId?: string) => void;
   explanations?: ExplanationsContent;
+  pref?: boolean;
+  withThreat?: boolean;
 } = {}) {
   // Slot order mirrors LearnScreen.tsx useState calls:
-  // 1 step, 2 explain, 3 explanations.
+  // 1 step, 2 explain, 3 explanations, 4 opening pref, 5 lazy threat module.
   stateQueue.values = [
     options.step ?? 0,
     options.explain ?? true,
     options.explanations ?? { lines: {} },
+    options.pref ?? true,
+    options.withThreat ? fakeThreatModule : null,
   ];
   stateQueue.index = 0;
   stateQueue.updates = [];
   boardProps.current = null;
+  threatProps.board = null;
+  threatProps.caption = null;
   buttons.length = 0;
   toggles.length = 0;
   const markup = renderToStaticMarkup(
@@ -109,7 +136,7 @@ function renderLearn(options: {
       onLearned={noop}
     />,
   );
-  expect(stateQueue.index).toBe(3);
+  expect(stateQueue.index).toBe(5);
   return markup;
 }
 
@@ -223,6 +250,46 @@ describe("LearnScreen practice shell", () => {
     expect(step1).toContain(">Next: 1... Nf6</button>");
     (buttons[0].onClick as () => void)();
     expect(stateQueue.updates).toEqual([[0, 0]]);
+  });
+
+  it("wires the lazy threat overlay and caption into the coach bubble when explanation shows", () => {
+    const out = renderLearn({ step: 1, withThreat: true });
+    const threat = threatProps.board?.threat as {
+      fen: string;
+      lastMove: { from: string; to: string; san?: string } | null;
+      enabled: boolean;
+      visible: boolean;
+    };
+    expect(threat.enabled).toBe(true);
+    expect(threat.visible).toBe(true);
+    expect(threat.lastMove).toEqual({ from: "d2", to: "d4", san: "d4" });
+    expect(threat.fen).toContain("3P4");
+    expect(out).toMatch(/data-coach-bubble[\s\S]*data-threat-caption/);
+    expect(out).not.toMatch(/data-threat-caption[^>]*role="status"|aria-live[^>]*data-threat-caption/);
+    expect(threatProps.caption?.fen).toBe(threat.fen);
+    expect(threatProps.caption?.visible).toBe(true);
+    expect(threatProps.caption?.enabled).toBe(true);
+
+    const hidden = renderLearn({ step: 1, explain: false, withThreat: true });
+    expect(
+      (threatProps.board?.threat as { visible: boolean }).visible,
+    ).toBe(false);
+    expect(hidden).not.toContain("data-threat-caption");
+    expect(threatProps.caption).toBeNull();
+
+    const off = renderLearn({ step: 1, pref: false, withThreat: true });
+    expect(
+      (threatProps.board?.threat as { enabled: boolean }).enabled,
+    ).toBe(false);
+    expect(off).not.toContain("data-threat-caption");
+    expect(threatProps.caption).toBeNull();
+
+    renderLearn({ step: 0, withThreat: true });
+    const first = threatProps.board?.threat as {
+      lastMove: unknown;
+    };
+    expect(first.lastMove).toBeNull();
+    expect(threatProps.caption).toBeNull();
   });
 
   it("can turn Explain off and back on with the Toggle value", () => {

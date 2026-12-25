@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { Chess } from "chess.js";
 import { ChessBoard, type AttemptOutcome } from "../components/ChessBoard";
+import {
+  loadBoardThreat,
+  useExplainPref,
+  useLazyFeature,
+} from "../components/explainFeatures";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -44,6 +50,27 @@ import { formatMoveLabel } from "../lib/moveText";
 import type { ProgressData, ReviewMode } from "../lib/types";
 
 export type TrainerMode = "walkthrough" | "recall" | "miss" | "leaf";
+
+type BoardLastMove = { from: string; to: string; san?: string };
+
+/** Geometry of the last move when replaying `moves` reaches `fen`. */
+function lastMoveReaching(fen: string, moves: string[]): BoardLastMove | null {
+  const count = moves.length;
+  if (count === 0) return null;
+  try {
+    const target = fen.split(" ").slice(0, 4).join(" ");
+    const chess = new Chess();
+    for (let index = 0; index < count; index += 1) {
+      const move = chess.move(moves[index]);
+      if (chess.fen().split(" ").slice(0, 4).join(" ") === target) {
+        return { from: move.from, to: move.to, san: move.san };
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export function londonGradeTarget(
   id: string,
@@ -322,6 +349,8 @@ export function LondonTrainerView({
   const [state, setState] = useState<TrainerState>(() =>
     initialState ?? initialTrainerState(tree, nodeId, progress),
   );
+  const explainOpening = useExplainPref("explainOpeningLessons");
+  const boardThreat = useLazyFeature(loadBoardThreat, explainOpening);
   const gradedRef = useRef(state.graded);
   const gradedNodeRef = useRef(state.nodeId);
   const introducedNodeRef = useRef<string | null>(null);
@@ -375,6 +404,38 @@ export function LondonTrainerView({
         : node.fen;
 
   const browseText = browsing ? browseTextFor(node, state.browsePly ?? 0) : null;
+
+  let threatLastMove: BoardLastMove | null = null;
+  if (sideActive) {
+    threatLastMove = lastMoveReaching(
+      displayFen,
+      sideLesson?.moves ?? sideNode?.path ?? [],
+    );
+  } else if (state.mode === "leaf") {
+    const leafMove = correctMove(node);
+    threatLastMove = {
+      from: leafMove.from,
+      to: leafMove.to,
+      san: leafMove.san,
+    };
+  } else if (browsing) {
+    threatLastMove = lastMoveReaching(
+      displayFen,
+      node.path.slice(0, state.browsePly ?? 0),
+    );
+  } else {
+    threatLastMove = lastMoveReaching(displayFen, node.path);
+  }
+  const sideAnswered = sideActive && Boolean(side?.done);
+  const showThreat = sideActive
+    ? sideAnswered
+    : state.mode === "recall" || state.mode === "miss"
+      ? false
+      : state.mode === "leaf"
+        ? true
+        : browsing
+          ? true
+          : state.explain || Boolean(node.engine.exception);
 
   const showCorrect =
     !sideActive &&
@@ -573,7 +634,29 @@ export function LondonTrainerView({
       children: bodyText,
     };
   }
-  coach = { ...coach, tall: true };
+  const BoardThreat = boardThreat?.ThreatBoard;
+  const ThreatCaption = boardThreat?.ThreatCaption;
+  const threatCaption =
+    ThreatCaption && explainOpening && showThreat && threatLastMove ? (
+      <ThreatCaption
+        fen={displayFen}
+        lastMove={threatLastMove}
+        enabled={explainOpening}
+        visible={showThreat}
+        className="min-w-0 max-w-full"
+      />
+    ) : null;
+  const coachAction = threatCaption
+    ? coach.action
+      ? (
+          <>
+            {threatCaption}
+            {coach.action}
+          </>
+        )
+      : threatCaption
+    : coach.action;
+  coach = { ...coach, tall: true, action: coachAction };
 
   let announcement: string;
   if (sideActive) {
@@ -698,6 +781,24 @@ export function LondonTrainerView({
         : current;
     });
 
+  const threat = {
+    fen: displayFen,
+    lastMove: threatLastMove,
+    enabled: explainOpening,
+    visible: showThreat,
+  };
+  const boardProps = {
+    fen: displayFen,
+    orientation: "white" as const,
+    interactiveColor,
+    markers: guide.markers,
+    arrows: guide.arrows,
+    animatePosition: true,
+    onAttempt: handleAttempt,
+    ariaLabel: boardLabel,
+    ariaDescription: boardDescription,
+  };
+
   const activeButton = (
     label: string,
     Icon: typeof HintIcon | null,
@@ -802,17 +903,11 @@ export function LondonTrainerView({
         actionColumns={sideActive ? 2 : state.mode === "recall" ? 3 : 2}
         actions={actions}
       >
-        <ChessBoard
-          fen={displayFen}
-          orientation="white"
-          interactiveColor={interactiveColor}
-          markers={guide.markers}
-          arrows={guide.arrows}
-          animatePosition
-          onAttempt={handleAttempt}
-          ariaLabel={boardLabel}
-          ariaDescription={boardDescription}
-        />
+        {BoardThreat ? (
+          <BoardThreat {...boardProps} threat={threat} />
+        ) : (
+          <ChessBoard {...boardProps} />
+        )}
       </PracticeShell>
     </div>
   );

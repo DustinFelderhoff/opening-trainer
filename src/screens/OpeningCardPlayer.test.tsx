@@ -1,0 +1,174 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { Chess } from "chess.js";
+import type { CoachOpeningCard } from "../lib/coachPack";
+
+const { stateQueue, boardProps, threatBoard, threatCaption } = vi.hoisted(
+  () => ({
+    stateQueue: {
+      values: [] as unknown[],
+      index: 0,
+    },
+    boardProps: { current: null as Record<string, unknown> | null },
+    threatBoard: { current: null as Record<string, unknown> | null },
+    threatCaption: { current: null as Record<string, unknown> | null },
+  }),
+);
+
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return {
+    ...actual,
+    useState: (initial: unknown) => {
+      void initial;
+      if (stateQueue.index >= stateQueue.values.length) {
+        throw new Error("useState queue exhausted");
+      }
+      const slot = stateQueue.index++;
+      return [
+        stateQueue.values[slot],
+        (next: unknown) => {
+          void next;
+        },
+      ];
+    },
+  } as unknown as typeof actual;
+});
+
+vi.mock("../components/ChessBoard", () => ({
+  ChessBoard: (props: Record<string, unknown>) => {
+    boardProps.current = props;
+    return null;
+  },
+}));
+
+import { OpeningCardPlayer } from "./OpeningCardPlayer";
+
+const fakeThreatModule = {
+  ThreatBoard: (props: Record<string, unknown>) => {
+    threatBoard.current = props;
+    return createElement("div", { "data-fake-threat-board": "" });
+  },
+  ThreatCaption: (props: Record<string, unknown>) => {
+    threatCaption.current = props;
+    return createElement("div", { "data-threat-caption": "" });
+  },
+};
+
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+const AFTER_D4 = new Chess(START_FEN);
+AFTER_D4.move("d4");
+const AFTER_D4_FEN = AFTER_D4.fen();
+
+const card: CoachOpeningCard = {
+  id: "card-1",
+  type: "opening_deviation",
+  title: "London System",
+  opening: { family: "London System", color: "white" },
+  fen: START_FEN,
+  sideToMove: "white",
+  moveNumber: 1,
+  prefixSan: [],
+  acceptableMoves: ["d4"],
+  bookMove: "d4",
+  candidateLines: [],
+  sources: [],
+  sourceCount: 0,
+};
+
+const noop = () => {};
+
+function renderPlayer(options: {
+  passed?: boolean | null;
+  threatEnabled?: boolean;
+  withModule?: boolean;
+  resultFen?: string;
+  playedSan?: string;
+} = {}) {
+  const passed = options.passed ?? null;
+  const result =
+    passed === null
+      ? null
+      : {
+          passed,
+          playedSan: options.playedSan ?? "d4",
+          bookMoveSan: "d4",
+          alternative: false,
+        };
+  stateQueue.values = [
+    result,
+    "Find the repertoire move.",
+    options.resultFen ?? (passed ? AFTER_D4_FEN : START_FEN),
+    options.withModule === false
+      ? null
+      : { module: fakeThreatModule, enabled: options.threatEnabled ?? true },
+  ];
+  stateQueue.index = 0;
+  boardProps.current = null;
+  threatBoard.current = null;
+  threatCaption.current = null;
+  const markup = renderToStaticMarkup(
+    <OpeningCardPlayer
+      card={card}
+      onAttempt={noop}
+      onShowLine={noop}
+      onExit={noop}
+      onNext={noop}
+    />,
+  );
+  expect(stateQueue.index).toBe(4);
+  return markup;
+}
+
+describe("OpeningCardPlayer threat overlay wiring", () => {
+  it("wires the lazy threat board and caption into the fixed card slot after a correct answer", () => {
+    const out = renderPlayer({ passed: true });
+    const threat = threatBoard.current?.threat as {
+      fen: string;
+      lastMove: { from: string; to: string; san?: string } | null;
+      enabled: boolean;
+      visible: boolean;
+    };
+    expect(threat.enabled).toBe(true);
+    expect(threat.visible).toBe(true);
+    expect(threat.fen).toBe(AFTER_D4_FEN);
+    expect(threat.lastMove).toEqual({ from: "d2", to: "d4", san: "d4" });
+    expect(out).toMatch(
+      /player-slot--cards[\s\S]*data-threat-caption/,
+    );
+    expect(threatCaption.current?.fen).toBe(AFTER_D4_FEN);
+    expect(threatCaption.current?.visible).toBe(true);
+    expect(out.match(/role="status"/g)).toBeNull();
+
+    renderPlayer({ passed: false });
+    const wrongThreat = threatBoard.current?.threat as {
+      lastMove: unknown;
+      visible: boolean;
+    };
+    expect(wrongThreat.visible).toBe(true);
+    expect(wrongThreat.lastMove).toBeNull();
+    expect(threatCaption.current).toBeNull();
+
+    renderPlayer({ passed: true, threatEnabled: false });
+    expect(
+      (threatBoard.current?.threat as { enabled: boolean }).enabled,
+    ).toBe(false);
+    expect(threatCaption.current).toBeNull();
+
+    renderPlayer({ passed: true, withModule: false });
+    expect(boardProps.current?.fen).toBe(AFTER_D4_FEN);
+  });
+
+  it("keeps the overlay hidden while the user is deciding and renders ChessBoard before lazy load", () => {
+    const withModule = renderPlayer({});
+    expect(
+      (threatBoard.current?.threat as { visible: boolean }).visible,
+    ).toBe(false);
+    expect(withModule).not.toContain("data-threat-caption");
+
+    renderPlayer({ withModule: false });
+    expect(boardProps.current?.fen).toBe(START_FEN);
+    expect(boardProps.current?.interactiveColor).toBe("white");
+  });
+});

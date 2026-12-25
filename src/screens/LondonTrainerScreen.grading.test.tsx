@@ -50,6 +50,8 @@ function renderScreen(scheduled?: boolean) {
     { status: "ready", content },
     0,
     { ...initialTrainerState(content.tree, "root", progress), mode: "recall" },
+    true,
+    null,
   ];
   stateQueue.index = 0;
   boardProps.current = null;
@@ -64,7 +66,7 @@ function renderScreen(scheduled?: boolean) {
       onExit={onExit}
     />,
   );
-  expect(stateQueue.index).toBe(3);
+  expect(stateQueue.index).toBe(5);
   return {
     onGrade,
     onExit,
@@ -104,6 +106,8 @@ describe("LondonTrainerScreen scheduling default", () => {
       { status: "ready", content },
       0,
       initialTrainerState(content.tree, "root", progress),
+      true,
+      null,
     ];
     stateQueue.index = 0;
     boardProps.current = null;
@@ -118,7 +122,7 @@ describe("LondonTrainerScreen scheduling default", () => {
         onExit={() => {}}
       />,
     );
-    expect(stateQueue.index).toBe(3);
+    expect(stateQueue.index).toBe(5);
     const attempt = (boardProps.current as Record<string, unknown> | null)
       ?.onAttempt as (from: string, to: string) => string;
     expect(attempt("e2", "e4")).toBe("wrong");
