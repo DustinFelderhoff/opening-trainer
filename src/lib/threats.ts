@@ -45,6 +45,8 @@ const PIECE_VALUES: Record<PieceSymbol, number> = {
 };
 
 const MAX_LABEL_LENGTH = 12;
+const SAN_RE =
+  /^(?:O-O(?:-O)?|[KQRBN]?[a-h]?[1-8]?x?[a-h][1-8](?:=[QRBN])?)$/;
 
 function isValidMove(move: ThreatMove | null | undefined): move is ThreatMove {
   if (!move || typeof move !== "object") return false;
@@ -64,8 +66,8 @@ function squareCompare(a: string, b: string): number {
 
 /**
  * Caption label for the moved piece: the move's SAN without a trailing `+`/`#`
- * when it is usable, otherwise the uppercase piece letter plus destination
- * square. Never derived from user content.
+ * when it matches SAN shape, otherwise piece letter plus destination square
+ * (a pawn uses just the square). Never derived from user content.
  */
 function attackerLabel(
   move: ThreatMove,
@@ -74,11 +76,11 @@ function attackerLabel(
 ): string {
   if (typeof move.san === "string") {
     const san = move.san.trim().replace(/[+#]+$/, "");
-    if (san.length > 0 && !/engine/i.test(san)) {
+    if (SAN_RE.test(san)) {
       return san.slice(0, MAX_LABEL_LENGTH);
     }
   }
-  return `${pieceType.toUpperCase()}${to}`;
+  return pieceType === "p" ? to : `${pieceType.toUpperCase()}${to}`;
 }
 
 /**

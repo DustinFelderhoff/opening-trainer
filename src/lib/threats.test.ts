@@ -169,6 +169,55 @@ describe("computeThreatModel example fixture", () => {
     });
     expect(engineSan.attacker.label).toBe("Bf4");
     expect(engineSan.caption).not.toMatch(/engine/i);
+
+    for (const badSan of [
+      "Bf4 now attacks b8",
+      "Bf4!",
+      "<b>Bf4</b>",
+      "Pe4",
+      "   ",
+      "Bf4x",
+      "Qb8-e5",
+    ]) {
+      const model = requireModel(EXAMPLE_FEN, {
+        from: "c1",
+        to: "f4",
+        san: badSan,
+      });
+      expect(model.attacker.label, badSan).toBe("Bf4");
+      expect(model.caption, badSan).not.toMatch(/engine/i);
+    }
+  });
+
+  it("accepts SAN-shaped pawn moves, captures and castling labels", () => {
+    const pawnFen = fen("b", ["Ke1", "Pd5", "ke8"]);
+    expect(
+      requireModel(pawnFen, { from: "e4", to: "d5", san: "exd5" }).attacker
+        .label,
+    ).toBe("exd5");
+    expect(
+      requireModel(pawnFen, { from: "e4", to: "d5", san: "d5=Q" }).attacker
+        .label,
+    ).toBe("d5=Q");
+    const castleFen = fen("b", ["Kg1", "Rf1", "ke8"]);
+    expect(
+      requireModel(castleFen, { from: "e1", to: "g1", san: "O-O" }).attacker
+        .label,
+    ).toBe("O-O");
+  });
+
+  it("falls back to the square for a pawn and piece letter plus square otherwise", () => {
+    const pawnFen = fen("b", ["Ke1", "Pd5", "ke8"]);
+    const pawn = requireModel(pawnFen, { from: "e4", to: "d5" });
+    expect(pawn.attacker.label).toBe("d5");
+    expect(pawn.caption).toBe("d5 attacks no piece.");
+
+    const invalidPawnSan = requireModel(pawnFen, {
+      from: "e4",
+      to: "d5",
+      san: "Pe4",
+    });
+    expect(invalidPawnSan.attacker.label).toBe("d5");
   });
 });
 
