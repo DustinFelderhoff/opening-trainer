@@ -349,7 +349,7 @@ describe("LondonTrainerView", () => {
     expect(description).toContain(
       `Best move ${d5.correct} from ${from} to ${to}.`,
     );
-    expect(out).not.toContain("Engine says");
+    expect(out).not.toContain("Computer says");
   });
 
   it("uses the root heading and switches between why and prompt with Explain", () => {
@@ -467,7 +467,9 @@ describe("LondonTrainerView", () => {
     expect(out).toContain(`Miss — ${alt.san}`);
     expect(out).toContain('data-coach-bubble="warning"');
     expect(text).toContain(missMessage(node, alt.san));
+    expect(text.length).toBeGreaterThan(0);
     expect(text).not.toContain("Stockfish");
+    expect(text).not.toMatch(/centipawn|\bengine\b|\[CONFIRM\]|[+−]\d+\.\d+/i);
     if (node.engine.label) {
       expect(String(boardProps.current?.ariaDescription)).toContain(
         node.engine.label,
@@ -571,11 +573,12 @@ describe("LondonTrainerView", () => {
     expect(actionButtons(walkBrowse)[1].disabled).toBe(false);
   });
 
-  it("shows Engine says only when chosenBy and textSource are both engine", () => {
+  it("shows Computer says only when chosenBy and textSource are both engine", () => {
     const engineId = engineNode.id;
     const node = engineNode;
     const out = renderView(initialTrainerState(tree, engineId));
-    expect(headingOf(out)).toContain("Engine says");
+    expect(headingOf(out)).toContain("Computer says");
+    expect(headingOf(out)).not.toContain("Engine says");
     expect(headingOf(out)).toContain("ml-auto min-w-0 max-w-[45%] shrink");
     expect(out).toContain("bg-amber text-white");
     expect(boardProps.current?.interactiveColor).toBe("white");
@@ -586,7 +589,7 @@ describe("LondonTrainerView", () => {
       initialTrainerState(authored.tree, engineId),
       authored,
     );
-    expect(headingOf(authoredOut)).not.toContain("Engine says");
+    expect(headingOf(authoredOut)).not.toContain("Computer says");
     expect(headingOf(authoredOut)).not.toContain("ml-auto");
 
     const book = structuredClone(content);
@@ -596,7 +599,7 @@ describe("LondonTrainerView", () => {
       chosenBy: "london-book",
     };
     const bookOut = renderView(initialTrainerState(book.tree, engineId), book);
-    expect(headingOf(bookOut)).not.toContain("Engine says");
+    expect(headingOf(bookOut)).not.toContain("Computer says");
     expect(headingOf(bookOut)).not.toContain("ml-auto");
   });
 
@@ -605,7 +608,7 @@ describe("LondonTrainerView", () => {
     const choiceHeading = headingOf(choiceOut);
     expect(choiceHeading).toContain("London choice");
     expect(choiceHeading).toContain("bg-amber-soft text-amber-text");
-    expect(choiceHeading).not.toContain("Engine says");
+    expect(choiceHeading).not.toContain("Computer says");
     expect(decoded(choiceOut)).toContain(choiceNode.why);
     expect(decoded(choiceOut)).not.toContain(choiceNode.engine.label!);
     expect(String(boardProps.current?.ariaDescription)).toContain(

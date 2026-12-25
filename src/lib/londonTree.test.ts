@@ -180,24 +180,45 @@ describe("London tree primitives", () => {
     expect(judgeMove(node, "d2", "d5")).toMatchObject({ outcome: "illegal" });
   });
 
-  it("builds miss text only from stored engine and alternatives", () => {
+  it("builds short plain miss text without engine names, depths or evals", () => {
     const d5 = tree.nodes["d5~Bf4"];
     const alt = d5.alternatives[0];
+    const jargon = /Stockfish|depth|engine|centipawn|\bcp\b|[+−]\d+\.\d+|\[CONFIRM\]/i;
     expect(missMessage(d5, alt.san)).toBe(
-      `That move (${alt.san}) is worth ${formatCp(alt.evalCp)}; the best is ${d5.engine.bestMove} (${formatCp(d5.engine.bestCp)}).`,
+      `That move (${alt.san}) doesn't work — try ${d5.correct}.`,
     );
     expect(missMessage(d5, alt.uci)).toBe(
-      `That move (${alt.san}) is worth ${formatCp(alt.evalCp)}; the best is ${d5.engine.bestMove} (${formatCp(d5.engine.bestCp)}).`,
+      `That move (${alt.san}) doesn't work — try ${d5.correct}.`,
     );
     expect(missMessage(d5, "e4")).toBe(
-      `The best is ${d5.engine.bestMove} (${formatCp(d5.engine.bestCp)}).`,
+      `That move (e4) doesn't work — try ${d5.correct}.`,
     );
     expect(missMessage({ ...d5, alternatives: [] }, alt.san)).toBe(
-      `The best is ${d5.engine.bestMove} (${formatCp(d5.engine.bestCp)}).`,
+      `That move (${alt.san}) doesn't work — try ${d5.correct}.`,
     );
-    expect(missNote(d5)).toBe(
-      `${engineLabel(d5)}. Best: ${d5.correct}. ${d5.why}`,
+    expect(missMessage(d5, null)).toBe(
+      `Not this move — try ${d5.correct}.`,
     );
+    const note = missNote(d5);
+    expect(note.startsWith(`Best move: ${d5.correct}.`)).toBe(true);
+    expect(note).not.toMatch(jargon);
+    expect(note.length).toBeLessThanOrEqual(110);
+
+    const long = { ...d5, why: "x".repeat(200) };
+    expect(missNote(long).length).toBeLessThanOrEqual(110);
+    expect(missNote(long).endsWith("…")).toBe(true);
+    for (const node of nodes) {
+      const texts = [missMessage(node, null), missNote(node)];
+      const nodeAlt = node.alternatives[0];
+      if (nodeAlt) texts.push(missMessage(node, nodeAlt.san));
+      for (const text of texts) {
+        expect(text, `miss text for ${node.id}`).not.toMatch(jargon);
+        expect(text.length, `miss length for ${node.id}`).toBeLessThanOrEqual(110);
+        expect(text, `miss names correct move for ${node.id}`).toContain(
+          node.correct,
+        );
+      }
+    }
   });
 
   it("resolves pattern membership and names for every node", () => {

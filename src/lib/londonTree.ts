@@ -39,9 +39,18 @@ export function engineLabel(node: LondonNode): string {
   return `${name}, depth ${node.engine.depth}`;
 }
 
+const MISS_TEXT_MAX = 110;
+
+/** Plain learner-facing miss text, kept short for the coach bubble. */
+function shortMissText(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= MISS_TEXT_MAX) return clean;
+  return `${clean.slice(0, MISS_TEXT_MAX - 1).trimEnd()}…`;
+}
+
 /**
- * Miss feedback from stored node.engine / node.alternatives[] only.
- * Legal wrong moves listed in alternatives get their own eval; others get only the best move.
+ * Plain miss feedback from the node only: name the tried move when it is known
+ * and point to the taught move. No engine names, depths or numeric evals.
  */
 export function missMessage(
   node: LondonNode,
@@ -53,16 +62,17 @@ export function missMessage(
         (item) => item.san === key || item.uci === key,
       )
     : undefined;
-  const best = `${node.engine.bestMove} (${formatCp(node.engine.bestCp)})`;
-  if (alt) {
-    return `That move (${alt.san}) is worth ${formatCp(alt.evalCp)}; the best is ${best}.`;
-  }
-  return `The best is ${best}.`;
+  const tried = alt?.san ?? key;
+  const base =
+    tried && tried !== node.correct
+      ? `That move (${tried}) doesn't work — try ${node.correct}.`
+      : `Not this move — try ${node.correct}.`;
+  return shortMissText(base);
 }
 
-/** Engine/depth label plus the taught move and its why, shown under a miss. */
+/** Plain note naming the taught move and its explanation, capped for the coach bubble. */
 export function missNote(node: LondonNode): string {
-  return `${engineLabel(node)}. Best: ${node.correct}. ${node.why}`;
+  return shortMissText(`Best move: ${node.correct}. ${node.why}`);
 }
 
 /** FEN after playing one SAN move in `fen` (returns the input on failure). */

@@ -63,7 +63,9 @@ describe("LondonOpeningsEntry", () => {
     expect(out).toContain("3 transposition");
     expect(out).toContain("11 side-lesson");
     expect(out).toContain("19 missing");
-    expect(out).toContain("[CONFIRM]");
+    expect(out).toContain("19 missing lines are not in the trainer yet.");
+    expect(out).not.toContain("[CONFIRM]");
+    expect(out).not.toMatch(/engine|Stockfish|centipawn/i);
   });
 
   it("lists the 22 legacy London lines read-only inside Reference variations", () => {

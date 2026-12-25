@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { repertoire } from "../data";
 import { parseLondonContent } from "../lib/londonContent";
 import { syncLondon } from "../lib/londonSync";
+import type { DailyPlan } from "../lib/plan";
 import { emptyProgress } from "../lib/progress";
 import { newCard } from "../lib/srs";
 import type { ProgressData } from "../lib/types";
@@ -135,6 +136,28 @@ function primaryLabels(markup: string) {
   const sticky = buttonLabels(markup.slice(stickyStart));
   return { hero, sticky };
 }
+
+describe("TodayScreen checkpoint wording", () => {
+  it("describes checkpoint checking without engine wording", () => {
+    const plan = {
+      puzzles: { band: "800-999", focus: "all" },
+      puzzleOfTheDay: null,
+      lineReview: { due: [], newLines: [], queue: [] },
+      checkpoints: { visibleIds: [], suggestedIds: [] },
+      personal: { duePuzzleIds: [], dueOpeningCardIds: [], packId: null },
+      reasons: [],
+    } as unknown as DailyPlan;
+    const running = renderScreen({ plan, gateRunning: true });
+    expect(running).toContain("Checking your checkpoints…");
+    expect(running).not.toMatch(/\bengine\b/i);
+
+    const idle = renderScreen({ plan, gateRunning: false });
+    expect(idle).toContain(
+      "Checked checkpoints will appear here once the check finishes.",
+    );
+    expect(idle).not.toMatch(/\bengine\b/i);
+  });
+});
 
 describe("TodayScreen review primary", () => {
   it("mirrors Review due lines in the hero and sticky with focus flow available, suppresses the secondary, and calls onStartReview", () => {

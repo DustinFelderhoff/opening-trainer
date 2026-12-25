@@ -1048,8 +1048,8 @@ export function TodayScreen({
               ) : (
                 <p className="mt-2 text-sm leading-relaxed text-ink-soft">
                   {gateRunning
-                    ? "Verifying checkpoints with the on-device engine…"
-                    : "Verified checkpoints will appear here once the on-device engine has checked them."}
+                    ? "Checking your checkpoints…"
+                    : "Checked checkpoints will appear here once the check finishes."}
                 </p>
               )}
             </div>

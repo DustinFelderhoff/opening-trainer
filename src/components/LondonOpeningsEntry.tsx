@@ -213,8 +213,7 @@ export function LondonOpeningsEntry({
           </p>
           {missingReasons.length > 0 && (
             <p className="mt-1 text-ink-soft">
-              {missingReasons.length} missing lines carry [CONFIRM] move-order
-              reasons in the build.
+              {missingReasons.length} missing lines are not in the trainer yet.
             </p>
           )}
         </div>

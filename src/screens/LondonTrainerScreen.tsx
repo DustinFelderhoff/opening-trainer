@@ -358,7 +358,7 @@ export function LondonTrainerView({
     <Pill tone="warning">London choice</Pill>
   ) : isEngineSays(node) ? (
     <Pill tone="accent" uppercase>
-      Engine says
+      Computer says
     </Pill>
   ) : undefined;
 
