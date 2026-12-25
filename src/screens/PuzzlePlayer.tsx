@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ChessBoard,
   type AttemptOutcome,
@@ -267,26 +267,6 @@ export function PuzzlePlayer({
     enabled: true,
     visible: terminal,
   };
-  const threatRef = useRef(threat);
-  threatRef.current = threat;
-  const overlayRef = useRef<{ redraw(): void } | null>(null);
-  const overlayExtension = useMemo(
-    () =>
-      attachOverlay
-        ? (board: Parameters<typeof attachOverlay>[0]) => {
-            const controller = attachOverlay(board, () => threatRef.current);
-            overlayRef.current = controller;
-            return () => {
-              if (overlayRef.current === controller) overlayRef.current = null;
-              controller.destroy();
-            };
-          }
-        : undefined,
-    [attachOverlay],
-  );
-  useEffect(() => {
-    overlayRef.current?.redraw();
-  }, [threat.fen, threat.visible, lm?.from, lm?.to]);
   const activeFailed = showFailure && !terminal;
   const hint = hintVisible && !waitingReply ? getPuzzleExpectedHint(puzzle, player) : null;
   const markers: BoardMarker[] = hint
@@ -357,7 +337,14 @@ export function PuzzlePlayer({
           arrows={arrows}
           onAttempt={attemptMove}
           ariaDescription={`Puzzle mode. ${feedback}`}
-          overlayExtension={overlayExtension}
+          overlayExtension={
+            attachOverlay
+              ? (board) => {
+                  const controller = attachOverlay(board, () => threat);
+                  return () => controller.destroy();
+                }
+              : undefined
+          }
         />
       </div>
 
