@@ -51,6 +51,7 @@ const GATE_CHUNK_NAME_RE = /^(?:gateRunner|engine)$/;
 const ENGINE_CODE_CHUNK_URL_RE = /\/assets\/(?:engine|gateRunner)-[^/]*\.mjs$/;
 const LONDON_WARMUP_MARKER = "@@LONDON_CHUNK_URLS@@";
 const EXPLAIN_WARMUP_MARKER = "@@EXPLAIN_CHUNK_URLS@@";
+const ENGINE_WARMUP_MARKER = "@@ENGINE_CHUNK_URLS@@";
 
 /** Injects the built London and explanation chunk URLs into the warm-up lists. */
 function londonWarmupPlugin(): Plugin {
@@ -68,7 +69,8 @@ function londonWarmupPlugin(): Plugin {
         return {
           code: code
             .replace(`["${LONDON_WARMUP_MARKER}"]`, "[]")
-            .replace(`["${EXPLAIN_WARMUP_MARKER}"]`, "[]"),
+            .replace(`["${EXPLAIN_WARMUP_MARKER}"]`, "[]")
+            .replace(`["${ENGINE_WARMUP_MARKER}"]`, "[]"),
           map: null,
         };
       }
@@ -105,6 +107,15 @@ function londonWarmupPlugin(): Plugin {
           "Not every emitted explanation .mjs chunk matched the runtime cache and warm-up URL pattern",
         );
       }
+      const engineChunks = mjsChunksNamed(GATE_CHUNK_NAME_RE);
+      const engineList = engineChunks
+        .filter((fileName) => ENGINE_CODE_CHUNK_URL_RE.test(`/${fileName}`))
+        .sort();
+      if (engineChunks.length > 0 && engineList.length !== engineChunks.length) {
+        this.error(
+          "Not every emitted engine/gate .mjs chunk matched the runtime cache and warm-up URL pattern",
+        );
+      }
       const injectList = (marker: string, urls: readonly string[]): boolean => {
         const encoded = JSON.stringify(urls).slice(1, -1);
         let injected = false;
@@ -139,6 +150,15 @@ function londonWarmupPlugin(): Plugin {
       ) {
         this.error(
           "The explanation warm-up URL list is empty or was not injected into the bundle",
+        );
+      }
+      const engineInjected = injectList(ENGINE_WARMUP_MARKER, engineList);
+      if (
+        engineChunks.length > 0 &&
+        (engineList.length === 0 || !engineInjected)
+      ) {
+        this.error(
+          "The engine warm-up URL list is empty or was not injected into the bundle",
         );
       }
     },

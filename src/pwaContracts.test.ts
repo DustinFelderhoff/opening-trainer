@@ -45,6 +45,10 @@ describe("service worker build contract", () => {
 
   it("lazy-loads the checkpoint gate and runtime-caches engine/gateRunner .mjs", () => {
     const app = readFileSync(new URL("./App.tsx", import.meta.url), "utf8");
+    const warmup = readFileSync(
+      new URL("./lib/londonWarmup.ts", import.meta.url),
+      "utf8",
+    );
     expect(app).toContain('import("./lib/gateRunner")');
     expect(app).not.toMatch(
       /import\s*\{[^}]*runCheckpointGate[^}]*\}\s*from\s*["']\.\/lib\/gateRunner["']/,
@@ -54,5 +58,9 @@ describe("service worker build contract", () => {
     );
     expect(viteConfig).toContain('cacheName: "opening-trainer-engine-code-v1"');
     expect(viteConfig).toContain("GATE_CHUNK_NAME_RE");
+    expect(viteConfig).toContain("@@ENGINE_CHUNK_URLS@@");
+    expect(warmup).toContain("@@ENGINE_CHUNK_URLS@@");
+    expect(warmup).toContain('"opening-trainer-engine-code-v1"');
+    expect(warmup).toContain("warmEngineCodeCache()");
   });
 });

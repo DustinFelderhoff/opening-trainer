@@ -11,6 +11,8 @@ import { LEGACY_LONDON_CACHE_NAMES, LONDON_CACHE_NAME } from "./londonCache";
 const LONDON_CHUNK_URLS: string[] = ["@@LONDON_CHUNK_URLS@@"];
 /** Replaced at build time with hashed lazy explanation chunk URLs. */
 const EXPLAIN_CHUNK_URLS: string[] = ["@@EXPLAIN_CHUNK_URLS@@"];
+/** Replaced at build time with hashed lazy engine/gate chunk URLs. */
+const ENGINE_CHUNK_URLS: string[] = ["@@ENGINE_CHUNK_URLS@@"];
 
 interface WarmupNavigator {
   onLine?: boolean;
@@ -30,6 +32,7 @@ interface ReadyWarmEnv {
 
 let warmPromise: Promise<void> | null = null;
 let explainWarmPromise: Promise<void> | null = null;
+let engineWarmPromise: Promise<void> | null = null;
 
 function readyEnv(env: LondonWarmupEnv): ReadyWarmEnv | null {
   const g = globalThis;
@@ -131,11 +134,31 @@ export function warmExplainCache(
   return explainWarmPromise;
 }
 
+/** Warms the lazy engine/gate `.mjs` chunks into the engine runtime cache. */
+export function warmEngineCodeCache(
+  urls: readonly string[] = ENGINE_CHUNK_URLS,
+  env: LondonWarmupEnv = {},
+): Promise<void> {
+  if (engineWarmPromise) return engineWarmPromise;
+  if (!urls.some((url) => url[0] !== "@")) return Promise.resolve();
+  const ready = readyEnv(env);
+  if (!ready) return Promise.resolve();
+  engineWarmPromise = runWarm(
+    "opening-trainer-engine-code-v1",
+    urls,
+    ready,
+  ).then((ok) => {
+    if (!ok) engineWarmPromise = null;
+  });
+  return engineWarmPromise;
+}
+
 /** Warms after the window load event, or immediately if already complete. */
 export function scheduleLondonWarmup(): void {
   const run = () => {
     void warmLondonCache();
     void warmExplainCache();
+    void warmEngineCodeCache();
   };
   const once = { once: true };
   window.addEventListener("online", run, once);
@@ -153,4 +176,5 @@ export function scheduleLondonWarmup(): void {
 export function clearLondonWarmupForTests(): void {
   warmPromise = null;
   explainWarmPromise = null;
+  engineWarmPromise = null;
 }

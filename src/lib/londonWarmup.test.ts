@@ -4,9 +4,15 @@ import { LONDON_CACHE_NAME } from "./londonCache";
 import {
   clearLondonWarmupForTests,
   scheduleLondonWarmup,
+  warmEngineCodeCache,
   warmExplainCache,
   warmLondonCache,
 } from "./londonWarmup";
+
+const ENGINE_URLS = [
+  "assets/engine-x1.mjs",
+  "assets/gateRunner-x2.mjs",
+];
 
 const EXPLAIN_URLS = [
   "assets/BoardThreat-x1.mjs",
@@ -457,6 +463,56 @@ describe("warmExplainCache", () => {
     failOnce = false;
     await warmExplainCache(EXPLAIN_URLS, env);
     expect([...cache.entries.keys()].sort()).toEqual([...hrefs].sort());
+  });
+});
+
+describe("warmEngineCodeCache", () => {
+  it("warms engine and gateRunner .mjs chunks into the engine runtime cache", async () => {
+    const cache = fakeCache();
+    const storage = stubCaches(cache, "opening-trainer-engine-code-v1");
+    const fetchMock = vi.fn(async (url: string) => assetResponse(url));
+    await expect(
+      warmEngineCodeCache([...ENGINE_URLS, "@@ENGINE_CHUNK_URLS@@"], {
+        ...withEnv({ onLine: true }),
+        fetch: fetchMock as unknown as typeof fetch,
+      }),
+    ).resolves.toBeUndefined();
+    expect(storage.open).toHaveBeenCalledWith(
+      "opening-trainer-engine-code-v1",
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(ENGINE_URLS.length);
+    expect([...cache.entries.keys()].sort()).toEqual(
+      ENGINE_URLS.map((url) => new URL(url, BASE).href).sort(),
+    );
+  });
+
+  it("skips offline, on data-saver, for placeholders and rejects non-script responses", async () => {
+    const cache = fakeCache();
+    const storage = stubCaches(cache, "opening-trainer-engine-code-v1");
+    const fetchMock = vi.fn(async (url: string) => assetResponse(url));
+    await warmEngineCodeCache(ENGINE_URLS, {
+      ...withEnv({ onLine: false }),
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    await warmEngineCodeCache(ENGINE_URLS, {
+      ...withEnv({ onLine: true, connection: { saveData: true } }),
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    await warmEngineCodeCache(["@@ENGINE_CHUNK_URLS@@"], {
+      ...withEnv({ onLine: true }),
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(storage.open).not.toHaveBeenCalled();
+
+    const badFetch = vi.fn(async (url: string) =>
+      assetResponse(url, { contentType: "text/html", body: "<html>" }),
+    );
+    await warmEngineCodeCache(ENGINE_URLS, {
+      ...withEnv({ onLine: true }),
+      fetch: badFetch as unknown as typeof fetch,
+    });
+    expect(cache.entries.size).toBe(0);
   });
 });
 
