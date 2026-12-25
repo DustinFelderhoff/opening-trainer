@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { ChessBoard, type AttemptOutcome } from "../components/ChessBoard";
-import { Card } from "../components/Card";
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -32,11 +31,8 @@ import {
   judgeMoveAt,
   middlegamePlanForNode,
   missMessage,
-  missNote,
   nextFamily,
   nextPosition,
-  patternById,
-  patternNameForNode,
   sideFamiliesForBranch,
   sideFamilyById,
   sideLessonById,
@@ -221,15 +217,55 @@ export function applyTrainerRetry(state: TrainerState): TrainerState {
   };
 }
 
-export function applyTrainerTryIt(state: TrainerState): TrainerState {
-  return {
-    ...state,
-    mode: "recall",
-    hintShown: false,
-    hintUsed: false,
-    browsePly: null,
-    missPlayed: null,
-  };
+export interface TrainerAttemptResult {
+  outcome: AttemptOutcome;
+  next: TrainerState;
+  /** A correct move out of walkthrough records the node as introduced. */
+  introduce: boolean;
+  /** Passed flag for the first graded attempt on this node; null when ungraded. */
+  grade: boolean | null;
+}
+
+/**
+ * Main-line board attempt in walkthrough or recall. Both modes accept moves;
+ * browsing and other modes ignore them. A wrong legal move is a miss; an
+ * illegal move leaves the state untouched.
+ */
+export function applyTrainerAttempt(
+  tree: LondonTree,
+  state: TrainerState,
+  from: string,
+  to: string,
+  progress?: ProgressData,
+): TrainerAttemptResult {
+  if (
+    (state.mode !== "recall" && state.mode !== "walkthrough") ||
+    state.browsePly !== null
+  ) {
+    return { outcome: "ignored", next: state, introduce: false, grade: null };
+  }
+  const node = tree.nodes[state.nodeId];
+  if (!node) {
+    return { outcome: "ignored", next: state, introduce: false, grade: null };
+  }
+  const result = judgeMove(node, from, to);
+  if (result.outcome === "correct") {
+    return {
+      outcome: "correct",
+      next: applyTrainerCorrect(tree, { ...state, graded: true }, progress),
+      introduce: state.mode === "walkthrough",
+      grade: !state.failed,
+    };
+  }
+  if (result.outcome === "wrong") {
+    return {
+      outcome: "wrong",
+      next: applyTrainerMiss(state, result.san ?? "not the best"),
+      introduce: false,
+      grade: false,
+    };
+  }
+  return { outcome: "ignored", next: state, introduce: false, grade: null };
 }
 
 export function applyTrainerBack(
@@ -288,6 +324,7 @@ export function LondonTrainerView({
   );
   const gradedRef = useRef(state.graded);
   const gradedNodeRef = useRef(state.nodeId);
+  const introducedNodeRef = useRef<string | null>(null);
   if (gradedNodeRef.current !== state.nodeId) {
     gradedNodeRef.current = state.nodeId;
     gradedRef.current = state.graded;
@@ -313,15 +350,13 @@ export function LondonTrainerView({
   const branchFamilies =
     state.mode === "leaf" ? sideFamiliesForBranch(tree, node) : [];
   const browsing = state.browsePly !== null && !sideActive;
-  const patternName = patternNameForNode(content, node);
   const move = correctMove(node);
-  const engineSays = isEngineSays(node);
   const engineLabel = node.engine.label ?? null;
-  const badge = engineLabel ? (
-    <Pill tone={node.engine.exception ? "danger" : "warning"}>
-      {engineLabel}
-    </Pill>
-  ) : engineSays ? (
+  const badge = node.engine.exception ? (
+    <Pill tone="danger">Exception</Pill>
+  ) : node.engine.londonChoice ? (
+    <Pill tone="warning">London choice</Pill>
+  ) : isEngineSays(node) ? (
     <Pill tone="accent" uppercase>
       Engine says
     </Pill>
@@ -349,7 +384,8 @@ export function LondonTrainerView({
       (state.mode === "recall" && state.hintShown));
   const guide = showCorrect ? correctMarkers(node) : { markers: [], arrows: [] };
   const interactiveColor =
-    !browsing && (sideActive || state.mode === "recall")
+    !browsing &&
+    (sideActive || state.mode === "recall" || state.mode === "walkthrough")
       ? ("white" as const)
       : undefined;
 
@@ -368,44 +404,105 @@ export function LondonTrainerView({
   const canHint =
     state.mode === "recall" && !browsing && !state.hintUsed;
 
+  const sideEngineLabel =
+    (sideLesson && typeof sideLesson.engine?.label === "string"
+      ? sideLesson.engine.label
+      : null) ??
+    (sideNode && typeof sideNode.engine?.label === "string"
+      ? sideNode.engine.label
+      : null);
+
+  const sideOptions =
+    state.mode === "leaf" &&
+    !sideActive &&
+    (branchLessons.length > 0 || branchFamilies.length > 0) ? (
+      <div data-side-options className="space-y-2">
+        {branchLessons.map((lesson) => (
+          <Button
+            key={lesson.id}
+            variant="secondary"
+            size="sm"
+            block
+            onClick={() =>
+              setState((current) => ({
+                ...current,
+                side: {
+                  kind: "lesson",
+                  id: lesson.id,
+                  done: false,
+                  missed: null,
+                },
+              }))
+            }
+          >
+            {`${lesson.title ?? "Another way players handle this"}: ${lesson.alternativeMove}`}
+          </Button>
+        ))}
+        {branchFamilies.map((family) => (
+          <Button
+            key={family.id}
+            variant="secondary"
+            size="sm"
+            block
+            onClick={() =>
+              setState((current) => ({
+                ...current,
+                side: {
+                  kind: "family",
+                  familyId: family.id,
+                  nodeId: family.rootSideNode,
+                  done: false,
+                  missed: null,
+                },
+              }))
+            }
+          >
+            {family.name ?? "Jobava London side family"}
+          </Button>
+        ))}
+      </div>
+    ) : undefined;
+
   let coach: CoachBubbleProps;
+  let bodyText: string;
   if (sideActive) {
     const sideDone = Boolean(side?.done);
-    const sideEngineLabel =
-      typeof sideLesson?.engine?.label === "string"
-        ? sideLesson.engine.label
-        : null;
-    const sideEngineBadge = sideEngineLabel ? (
-      <Pill tone={sideEngineLabel.includes("[CONFIRM]") ? "danger" : "warning"}>
-        {sideEngineLabel}
-      </Pill>
+    const sideBadge = sideEngineLabel?.includes("[CONFIRM]") ? (
+      <Pill tone="danger">Exception</Pill>
     ) : undefined;
     const sideHeading = sideLesson
       ? "Another way players handle this"
       : (sideFamily?.name ?? "Jobava London side family");
     if (sideDone) {
-      const tail = (sideLesson?.tailAfterAlternative ?? []).join(" ");
+      const why = (sideLesson ? sideLesson.why : sideNode?.why) ?? "";
+      const tail = sideLesson
+        ? (sideLesson.tailAfterAlternative ?? []).join(" ")
+        : "";
+      const tailText =
+        sideLesson && tail
+          ? `After ${sideLesson.alternativeMove}: ${tail}`
+          : "";
+      const combined = [why.trim(), tailText].filter(Boolean).join(" ");
+      bodyText = tailText && combined.length <= 110 ? combined : why;
       coach = {
         heading: sideHeading,
         tone: "success",
-        badge: sideEngineBadge,
-        children: sideLesson ? sideLesson.why : (sideNode?.why ?? ""),
-        note:
-          sideLesson && tail
-            ? { text: `After ${sideLesson.alternativeMove}: ${tail}` }
-            : undefined,
+        badge: sideBadge,
+        children: bodyText,
       };
     } else {
+      bodyText = sideLesson
+        ? `Play the alternative move ${sideLesson.alternativeMove} from the shared position.`
+        : (sideNode?.prompt ?? "Play the side-family move.");
       coach = {
         heading: sideHeading,
         tone: "muted",
-        badge: sideEngineBadge,
-        children: sideLesson
-          ? `Play the alternative move ${sideLesson.alternativeMove} from the shared position.`
-          : (sideNode?.prompt ?? "Play the side-family move."),
+        badge: sideBadge,
+        children: bodyText,
       };
     }
   } else if (browsing && state.mode !== "leaf") {
+    bodyText = browseText ?? "";
     coach = {
       heading: liveHeading,
       side: "white",
@@ -413,87 +510,108 @@ export function LondonTrainerView({
       children: browseText,
     };
   } else if (state.mode === "walkthrough") {
+    bodyText = state.explain || node.engine.exception ? node.why : node.prompt;
     coach = {
       heading: liveHeading,
       side: "white",
       tone: engineLabel ? "warning" : "muted",
       badge,
-      children: node.prompt,
-      note: {
-        text: `${state.explain || node.engine.exception ? `${node.why} ` : ""}Pattern: ${patternName}. Play ${move.san} (${move.from} → ${move.to}).`,
-      },
+      children: bodyText,
     };
   } else if (state.mode === "miss") {
+    bodyText = missMessage(node, state.missPlayed);
     coach = {
       heading: `Miss — ${state.missPlayed ?? "not the best"}`,
       side: "white",
       tone: "warning",
       badge,
-      children: missMessage(node, state.missPlayed),
-      note: { text: missNote(node) },
+      children: bodyText,
     };
   } else if (state.mode === "leaf") {
+    const planFields = plan
+      ? [
+          plan.structure,
+          plan.pieceTargets,
+          plan.pawnBreaks,
+          plan.plans,
+          plan.blackCounterplay,
+        ]
+          .map((field) => field.trim())
+          .filter(Boolean)
+          .join(" ")
+      : "";
+    bodyText = plan
+      ? `Middlegame plan: ${plan.name}.${planFields ? ` ${planFields}` : ""}`
+      : "Line complete. Next position is ready.";
     coach = {
       heading: "Branch complete",
       tone: "success",
       badge,
-      children: "Line complete. Next position is ready.",
-      note: { text: `${node.why} Pattern: ${patternName}.` },
+      children: plan ? (
+        <span data-middlegame-plan={plan.id}>{bodyText}</span>
+      ) : (
+        bodyText
+      ),
+      action: sideOptions,
     };
   } else if (state.hintShown) {
+    bodyText = `Play ${move.san} (${move.from} → ${move.to})`;
     coach = {
       heading: liveHeading,
       side: "white",
       tone: "warning",
       badge,
-      children: `Play ${move.san} (${move.from} → ${move.to})`,
+      children: bodyText,
     };
   } else {
+    bodyText = node.prompt;
     coach = {
       heading: liveHeading,
       side: "white",
       tone: "muted",
       badge,
-      children: node.prompt,
+      children: bodyText,
     };
   }
+  coach = { ...coach, tall: true };
 
-  let announcement =
-    coach.heading === undefined ? "" : String(coach.heading);
+  let announcement: string;
   if (sideActive) {
-    announcement = sideActive
-      ? `Side drill. ${coach.children ?? ""} ${coach.note?.text ?? ""}`
-      : "";
+    announcement = `Side drill. ${bodyText}`;
   } else if (browsing && browseText) {
     announcement = browseText;
   } else if (state.mode === "leaf") {
-    announcement = "Branch complete. Line complete. Next position is ready.";
+    announcement = `Branch complete. ${bodyText}`;
   } else if (state.mode === "miss") {
-    announcement = `Miss. ${missMessage(node, state.missPlayed)} ${missNote(node)}`;
+    announcement = `Miss. ${bodyText}`;
   } else if (state.mode === "walkthrough") {
-    announcement = `${liveHeading}. ${node.prompt} ${state.explain ? `${node.why} ` : ""}Pattern: ${patternName}. Play ${move.san} from ${move.from} to ${move.to}.`;
+    announcement = `${liveHeading}. ${bodyText}`;
   } else if (state.hintShown) {
-    announcement = `${liveHeading}. Hint. Play ${move.san} from ${move.from} to ${move.to}.`;
+    announcement = `${liveHeading}. Hint. ${bodyText}`;
   } else {
-    announcement = `${liveHeading}. ${node.prompt}`;
+    announcement = `${liveHeading}. ${bodyText}`;
   }
 
   const boardLabel = `${sideActive ? "Side lesson board" : `Chessboard for ${node.id}`}. ${displayFen.split(" ")[1] === "b" ? "Black" : "White"} to move.`;
+  const activeEngineLabel = sideActive ? sideEngineLabel : engineLabel;
+  const enginePart = activeEngineLabel
+    ? ` Engine: ${activeEngineLabel}.`
+    : "";
   const boardDescription = sideActive
-    ? "London side lesson. Play White. Accepted only inside this side drill."
-    : `London trainer. You play White. ${
-    browsing && browseText
-      ? browseText
-      : state.mode === "walkthrough"
-        ? `Walkthrough. Best move ${move.san} from ${move.from} to ${move.to}.`
-        : state.mode === "miss"
-          ? `Miss. Best move ${move.san} from ${move.from} to ${move.to}.`
-          : state.mode === "leaf"
-            ? "Branch complete."
-            : state.hintShown
-              ? `Hint. Play ${move.san} from ${move.from} to ${move.to}.`
-              : "Find the best move for White."
-  }`;
+    ? `London side lesson. Play White. Accepted only inside this side drill.${enginePart}`
+    : `London trainer.${interactiveColor ? " Interactive." : ""} You play White. ${
+        browsing && browseText
+          ? browseText
+          : state.mode === "walkthrough"
+            ? `Best move ${move.san} from ${move.from} to ${move.to}.`
+            : state.mode === "miss"
+              ? `Miss. Best move ${move.san} from ${move.from} to ${move.to}.`
+              : state.mode === "leaf"
+                ? "Branch complete."
+                : state.hintShown
+                  ? `Hint. Play ${move.san} from ${move.from} to ${move.to}.`
+                  : "Find the best move for White."
+      }${enginePart}`;
 
   const handleAttempt = (from: string, to: string): AttemptOutcome => {
     if (sideActive) {
@@ -541,23 +659,15 @@ export function LondonTrainerView({
       }
       return "ignored";
     }
-    if (state.mode !== "recall" || state.browsePly !== null) return "ignored";
-    const result = judgeMove(node, from, to);
-    if (result.outcome === "correct") {
-      gradeOnce(!state.failed);
-      setState((current) =>
-        applyTrainerCorrect(tree, { ...current, graded: true }, progress),
-      );
-      return "correct";
+    const attempt = applyTrainerAttempt(tree, state, from, to, progress);
+    if (attempt.outcome === "ignored") return "ignored";
+    if (attempt.introduce && introducedNodeRef.current !== state.nodeId) {
+      introducedNodeRef.current = state.nodeId;
+      onIntroduce?.(state.nodeId);
     }
-    if (result.outcome === "wrong") {
-      gradeOnce(false);
-      setState((current) =>
-        applyTrainerMiss(current, result.san ?? "not the best"),
-      );
-      return "wrong";
-    }
-    return "ignored";
+    if (attempt.grade !== null) gradeOnce(attempt.grade);
+    setState(() => attempt.next);
+    return attempt.outcome;
   };
 
   const handleBack = () =>
@@ -568,10 +678,6 @@ export function LondonTrainerView({
     if (!canHint) return;
     gradeOnce(false);
     setState((current) => applyTrainerHint(current));
-  };
-  const handleTryIt = () => {
-    if (state.mode === "walkthrough") onIntroduce?.(state.nodeId);
-    setState((current) => applyTrainerTryIt(current));
   };
   const handleTryAgain = () =>
     setState((current) => applyTrainerRetry(current));
@@ -625,9 +731,7 @@ export function LondonTrainerView({
   ) : state.mode === "walkthrough" ? (
       <>
         {activeButton("Back", ChevronLeftIcon, !canBack, handleBack)}
-        <Button variant="primary" size="sm" stacked block onClick={handleTryIt}>
-          Try it
-        </Button>
+        {activeButton("Forward", ChevronRightIcon, !canForward, handleForward)}
       </>
     ) : state.mode === "recall" ? (
       <>
@@ -709,102 +813,6 @@ export function LondonTrainerView({
           ariaLabel={boardLabel}
           ariaDescription={boardDescription}
         />
-        {!sideActive &&
-          state.mode === "leaf" &&
-          (plan || branchLessons.length > 0 || branchFamilies.length > 0) && (
-            <div className="mt-2 space-y-2 px-4 text-left">
-              {plan && (
-                <div data-middlegame-plan={plan.id}>
-                  <Card padding="sm">
-                    <div className="text-sm leading-snug text-ink-soft">
-                      <p className="text-base font-semibold text-ink">
-                        Middlegame plan: {plan.name}
-                      </p>
-                      <p className="mt-1">
-                        <strong className="text-ink">Structure:</strong>{" "}
-                        {plan.structure}
-                      </p>
-                      <p>
-                        <strong className="text-ink">Piece targets:</strong>{" "}
-                        {plan.pieceTargets}
-                      </p>
-                      <p>
-                        <strong className="text-ink">Pawn breaks:</strong>{" "}
-                        {plan.pawnBreaks}
-                      </p>
-                      <p>
-                        <strong className="text-ink">Plans:</strong> {plan.plans}
-                      </p>
-                      <p>
-                        <strong className="text-ink">Black counterplay:</strong>{" "}
-                        {plan.blackCounterplay}
-                      </p>
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {plan.patternIds.map((patternId) => (
-                          <Pill key={patternId} tone="neutral">
-                            {patternById(content.patterns, patternId)?.name ??
-                              patternId}
-                          </Pill>
-                        ))}
-                      </div>
-                    </div>
-                  </Card>
-                </div>
-              )}
-              {(branchLessons.length > 0 || branchFamilies.length > 0) && (
-                <div data-side-options>
-                  <Card padding="sm">
-                    <p className="text-base font-semibold text-ink">
-                      Another way players handle this
-                    </p>
-                    <div className="mt-1 flex flex-wrap gap-2">
-                      {branchLessons.map((lesson) => (
-                        <Button
-                          key={lesson.id}
-                          variant="secondary"
-                          size="sm"
-                          onClick={() =>
-                            setState((current) => ({
-                              ...current,
-                              side: {
-                                kind: "lesson",
-                                id: lesson.id,
-                                done: false,
-                                missed: null,
-                              },
-                            }))
-                          }
-                        >
-                          {`${lesson.title ?? "Another way players handle this"}: ${lesson.alternativeMove}`}
-                        </Button>
-                      ))}
-                      {branchFamilies.map((family) => (
-                        <Button
-                          key={family.id}
-                          variant="secondary"
-                          size="sm"
-                          onClick={() =>
-                            setState((current) => ({
-                              ...current,
-                              side: {
-                                kind: "family",
-                                familyId: family.id,
-                                nodeId: family.rootSideNode,
-                                done: false,
-                                missed: null,
-                              },
-                            }))
-                          }
-                        >
-                          {family.name ?? "Jobava London side family"}
-                        </Button>
-                      ))}
-                    </div>
-                  </Card>
-                </div>
-              )}
-            </div>
-          )}
       </PracticeShell>
     </div>
   );

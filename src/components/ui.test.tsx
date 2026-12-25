@@ -108,6 +108,12 @@ describe("Pill", () => {
       expect(out).toContain("Tag");
     }
     expect(html(<Pill tone="neutral">N</Pill>)).toContain("bg-sand");
+    const long = html(<Pill tone="danger">A very long badge label that must wrap</Pill>);
+    expect(long).toContain("max-w-full");
+    expect(long).toContain("min-w-0");
+    expect(long).toContain("text-center");
+    expect(long).toContain("break-words");
+    expect(long).toContain("[overflow-wrap:anywhere]");
     expect(html(<Pill tone="success">S</Pill>)).toContain("bg-sage");
     expect(html(<Pill tone="accent">A</Pill>)).toContain("bg-amber");
     expect(html(<Pill tone="danger">D</Pill>)).toContain("bg-brick-soft");
@@ -464,6 +470,9 @@ describe("StatusLine", () => {
     expect(muted).toContain("text-ink-soft");
     expect(muted).not.toContain('role="status"');
     expect(muted).not.toContain("aria-live");
+    expect(muted).toContain("min-w-0");
+    expect(muted).toContain("break-words");
+    expect(muted).toContain("[overflow-wrap:anywhere]");
 
     const warning = html(<StatusLine tone="warning">Illegal</StatusLine>);
     expect(warning).toContain('data-status-line="warning"');
@@ -513,6 +522,10 @@ describe("CoachBubble", () => {
     expect(out).toContain('aria-label="Coach"');
     expect(out).toContain("tabindex=\"0\"");
     expect(out).toContain("overflow-y-auto");
+    expect(out).toContain("overflow-x-hidden");
+    expect(out).toContain("[overflow-wrap:anywhere]");
+    expect(out).toContain("min-w-0 max-w-full shrink-0");
+    expect(out).toContain("max-w-full flex-1 flex-col overflow-x-clip");
     expect(out).toContain('data-status-line="muted"');
     expect(out).toContain("Play d4.");
     expect(out).not.toContain('role="status"');
@@ -572,7 +585,8 @@ describe("CoachBubble", () => {
         Prompt.
       </CoachBubble>,
     );
-    expect(out).toContain("ml-auto shrink-0");
+    expect(out).toContain("ml-auto min-w-0 max-w-[45%] shrink");
+    expect(out).not.toContain("ml-auto shrink-0");
     expect(out).toContain("Engine says");
     expect(out).toContain('data-coach-heading');
     expect(out).toContain("h-20");
@@ -609,6 +623,34 @@ describe("CoachBubble", () => {
     expect(out).toContain("mt-1 shrink-0");
     expect(out).not.toContain('role="status"');
     expect(out).not.toContain("aria-live");
+  });
+
+  it("hardens the heading row and body against horizontal overflow", () => {
+    const out = html(
+      <CoachBubble
+        heading="Black played d5"
+        side="white"
+        badge={<Pill tone="danger">Exception</Pill>}
+      >
+        A long unbroken token like (Be2/Qb3/Qc2/Bb5/Rc1/Bh2) wraps.
+      </CoachBubble>,
+    );
+    expect(out).toContain("h-20 min-w-0 max-w-full shrink-0");
+    expect(out).toContain(
+      "h-20 min-h-0 min-w-0 max-w-full flex-1 flex-col overflow-x-clip rounded-panel",
+    );
+    const heading = out.slice(
+      out.indexOf("data-coach-heading"),
+      out.indexOf("</p>", out.indexOf("data-coach-heading")),
+    );
+    expect(heading).toContain("flex min-w-0");
+    expect(heading).toContain("ml-auto min-w-0 max-w-[45%] shrink");
+    const body = out.slice(out.indexOf('role="region"'));
+    expect(body).toContain("min-h-0 flex-1");
+    expect(body).toContain("overflow-y-auto");
+    expect(body).toContain("overflow-x-hidden");
+    expect(body).toContain("break-words");
+    expect(body).toContain("[overflow-wrap:anywhere]");
   });
 });
 

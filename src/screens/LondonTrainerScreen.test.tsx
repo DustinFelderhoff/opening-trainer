@@ -5,7 +5,7 @@ import {
   parseLondonContent,
   type LondonContent,
 } from "../lib/londonContent";
-import { missMessage, missNote } from "../lib/londonTree";
+import { missMessage } from "../lib/londonTree";
 import { commitLondonNodeGrade, introduceLondonNode, isLondonNodeMastered, londonFamilyMastery, londonNodeStatus, londonPatternMastery, londonTreeMastery } from "../lib/londonSrs";
 import { emptyProgress } from "../lib/progress";
 import type { ProgressData } from "../lib/types";
@@ -13,13 +13,13 @@ import { newCard } from "../lib/srs";
 import {
   LondonTrainerScreen,
   LondonTrainerView,
+  applyTrainerAttempt,
   applyTrainerBack,
   applyTrainerCorrect,
   applyTrainerForward,
   applyTrainerHint,
   applyTrainerMiss,
   applyTrainerRetry,
-  applyTrainerTryIt,
   initialTrainerState,
   londonGradeTarget,
   openTrainerNode,
@@ -93,6 +93,12 @@ function decoded(markup: string) {
     .replace(/\s+/g, " ");
 }
 
+function headingOf(markup: string) {
+  const start = markup.indexOf("data-coach-heading");
+  const end = markup.indexOf("</p>", start);
+  return markup.slice(start, end);
+}
+
 function renderView(
   state: TrainerState,
   contentOverride: LondonContent = content,
@@ -162,7 +168,7 @@ describe("London trainer state transitions", () => {
     expect(leaf.finalFen).not.toBe(tree.nodes[leafId].fen);
   });
 
-  it("handles miss, hint, retry, try-it and browse bounds", () => {
+  it("handles miss, hint, retry and browse bounds", () => {
     const base = { ...initialTrainerState(tree, "d5~Bf4"), mode: "recall" as const };
     const missed = applyTrainerMiss(base, "Bf4");
     expect(missed.mode).toBe("miss");
@@ -174,12 +180,6 @@ describe("London trainer state transitions", () => {
     expect(retried.mode).toBe("recall");
     expect(retried.hintUsed).toBe(false);
     expect(retried.missPlayed).toBeNull();
-    const tried = applyTrainerTryIt({
-      ...initialTrainerState(tree, "d5~Bf4"),
-      explain: false,
-    });
-    expect(tried.mode).toBe("recall");
-    expect(tried.hintUsed).toBe(false);
 
     const back1 = applyTrainerBack(base, tree);
     expect(back1.browsePly).toBe(1);
@@ -208,6 +208,85 @@ describe("London trainer state transitions", () => {
     expect(child.failed).toBe(false);
   });
 
+  it("accepts walkthrough and recall moves while browsing and other modes ignore them", () => {
+    const node = tree.nodes["d5~Bf4"];
+    const from = node.correctUci.slice(0, 2);
+    const to = node.correctUci.slice(2, 4);
+    const walkthrough = initialTrainerState(tree, "d5~Bf4");
+
+    const walked = applyTrainerAttempt(tree, walkthrough, from, to);
+    expect(walked.outcome).toBe("correct");
+    expect(walked.introduce).toBe(true);
+    expect(walked.grade).toBe(true);
+    expect(walked.next.nodeId).toBe(d5Child);
+    expect(walked.next.mode).toBe("walkthrough");
+    expect(walked.next.visited).toEqual(["d5~Bf4", d5Child]);
+
+    const visitedChild = { ...walkthrough, visited: [walkthrough.nodeId, d5Child] };
+    const revisit = applyTrainerAttempt(tree, visitedChild, from, to);
+    expect(revisit.next.nodeId).toBe(d5Child);
+    expect(revisit.next.mode).toBe("recall");
+    expect(revisit.introduce).toBe(true);
+
+    const recall = { ...walkthrough, mode: "recall" as const };
+    const recalled = applyTrainerAttempt(tree, recall, from, to);
+    expect(recalled.outcome).toBe("correct");
+    expect(recalled.introduce).toBe(false);
+    expect(recalled.grade).toBe(true);
+
+    const alt = node.alternatives[0];
+    const wrong = applyTrainerAttempt(
+      tree,
+      walkthrough,
+      alt.uci.slice(0, 2),
+      alt.uci.slice(2, 4),
+    );
+    expect(wrong.outcome).toBe("wrong");
+    expect(wrong.introduce).toBe(false);
+    expect(wrong.grade).toBe(false);
+    expect(wrong.next.mode).toBe("miss");
+    expect(wrong.next.missPlayed).toBe(alt.san);
+    expect(wrong.next.failed).toBe(true);
+
+    const browsing = { ...walkthrough, browsePly: 1 };
+    const browsingAttempt = applyTrainerAttempt(tree, browsing, from, to);
+    expect(browsingAttempt.outcome).toBe("ignored");
+    expect(browsingAttempt.next).toBe(browsing);
+    expect(browsingAttempt.introduce).toBe(false);
+    expect(browsingAttempt.grade).toBeNull();
+
+    const missState = applyTrainerMiss(recall, alt.san);
+    const missAttempt = applyTrainerAttempt(tree, missState, from, to);
+    expect(missAttempt.outcome).toBe("ignored");
+    expect(missAttempt.next).toBe(missState);
+
+    const illegal = applyTrainerAttempt(tree, walkthrough, "e7", "e5");
+    expect(illegal.outcome).toBe("ignored");
+    expect(illegal.next).toBe(walkthrough);
+    expect(illegal.grade).toBeNull();
+
+    const leafAttempt = applyTrainerAttempt(
+      tree,
+      initialTrainerState(tree, leafId),
+      tree.nodes[leafId].correctUci.slice(0, 2),
+      tree.nodes[leafId].correctUci.slice(2, 4),
+    );
+    expect(leafAttempt.outcome).toBe("correct");
+    expect(leafAttempt.introduce).toBe(true);
+    expect(leafAttempt.grade).toBe(true);
+    expect(leafAttempt.next.mode).toBe("leaf");
+    expect(leafAttempt.next.nodeId).toBe(leafId);
+
+    const afterHint = applyTrainerAttempt(
+      tree,
+      applyTrainerHint(recall),
+      from,
+      to,
+    );
+    expect(afterHint.outcome).toBe("correct");
+    expect(afterHint.grade).toBe(false);
+  });
+
   it("opens known nodes from progress as recall and new nodes as walkthrough", () => {
     const progress: ProgressData = {
       cards: {
@@ -230,7 +309,7 @@ describe("London trainer state transitions", () => {
 });
 
 describe("LondonTrainerView", () => {
-  it("renders the walkthrough shell with prompt, why, pattern, best move and Explain toggle", () => {
+  it("renders the walkthrough shell with why, Explain toggle, interactive board and Back/Forward", () => {
     const d5 = tree.nodes["d5~Bf4"];
     const from = d5.correctUci.slice(0, 2);
     const to = d5.correctUci.slice(2, 4);
@@ -241,15 +320,22 @@ describe("LondonTrainerView", () => {
     expect(out.match(/role="status"/g)).toHaveLength(1);
     expect(out.match(/<h1/g)).toHaveLength(1);
     expect(out.match(/data-status-line=/g)).toHaveLength(1);
+    expect(out.match(/h-28/g)).toHaveLength(2);
+    expect(out).not.toContain("h-20");
     expect(out).toContain("Black played d5");
-    expect(text).toContain(d5.prompt);
     expect(text).toContain(d5.why);
-    expect(text).toContain(`Play ${d5.correct} (${from} → ${to}).`);
+    expect(text).not.toContain("Pattern:");
+    expect(text).not.toContain(`Play ${d5.correct} (${from} → ${to}).`);
     expect(out).toContain('role="switch"');
     expect(out).toContain('aria-checked="true"');
-    expect(actionButtons(out).map((button) => button.text)).toEqual(["Back", "Try it"]);
+    expect(out).not.toContain("Try it");
+    expect(actionButtons(out).map((button) => button.text)).toEqual([
+      "Back",
+      "Forward",
+    ]);
     expect(actionButtons(out)[0].disabled).toBe(false);
-    expect(boardProps.current?.interactiveColor).toBeUndefined();
+    expect(actionButtons(out)[1].disabled).toBe(true);
+    expect(boardProps.current?.interactiveColor).toBe("white");
     expect(boardProps.current?.fen).toBe(d5.fen);
     expect(boardProps.current?.markers).toEqual([
       { square: from, kind: "danger" },
@@ -258,25 +344,70 @@ describe("LondonTrainerView", () => {
     expect(boardProps.current?.arrows).toEqual([
       { from, to, kind: "warning" },
     ]);
+    const description = String(boardProps.current?.ariaDescription);
+    expect(description).toContain("Interactive.");
+    expect(description).toContain(
+      `Best move ${d5.correct} from ${from} to ${to}.`,
+    );
     expect(out).not.toContain("Engine says");
   });
 
-  it("uses the root heading and hides why when Explain is off", () => {
+  it("uses the root heading and switches between why and prompt with Explain", () => {
     const root = initialTrainerState(tree, "root");
     const rootNode = tree.nodes.root;
-    const patternName = content.patterns.patterns.find(
-      (pattern) => pattern.id === rootNode.pattern,
-    )!.name;
     const out = renderView(root);
     expect(out).toContain("White to move");
     expect(decoded(out)).toContain(rootNode.why);
-    expect(decoded(out)).toContain("Play d4 (d2 → d4).");
+    expect(decoded(out)).not.toContain(rootNode.prompt);
+    expect(actionButtons(out).map((button) => button.text)).toEqual([
+      "Back",
+      "Forward",
+    ]);
     expect(actionButtons(out)[0].disabled).toBe(true);
+    expect(actionButtons(out)[1].disabled).toBe(true);
+    expect(boardProps.current?.markers).toEqual([
+      { square: "d2", kind: "danger" },
+      { square: "d4", kind: "target" },
+    ]);
 
     const off = renderView({ ...root, explain: false });
     expect(off).toContain('aria-checked="false"');
     expect(decoded(off)).not.toContain(rootNode.why);
-    expect(decoded(off)).toContain(`Pattern: ${patternName}.`);
+    expect(decoded(off)).toContain(rootNode.prompt);
+    expect(boardProps.current?.interactiveColor).toBe("white");
+  });
+
+  it("keeps the tall bubble and the board row single-child in every London state", () => {
+    const d5 = tree.nodes["d5~Bf4"];
+    const states: TrainerState[] = [
+      initialTrainerState(tree, "d5~Bf4"),
+      { ...initialTrainerState(tree, "d5~Bf4"), mode: "recall" },
+      { ...initialTrainerState(tree, "d5~Bf4"), mode: "recall", hintShown: true, hintUsed: true },
+      applyTrainerMiss(initialTrainerState(tree, "d5~Bf4"), d5.alternatives[0].san),
+      { ...initialTrainerState(tree, "d5~Bf4"), mode: "recall", browsePly: 1 },
+      applyTrainerCorrect(tree, {
+        ...initialTrainerState(tree, nf6Leaf.id),
+        mode: "recall",
+      }),
+      {
+        ...initialTrainerState(tree, "nf6~Bf4"),
+        mode: "recall",
+        side: {
+          kind: "lesson",
+          id: tree.sideLessons![0].id,
+          done: false,
+          missed: null,
+        },
+      },
+    ];
+    for (const state of states) {
+      const out = renderView(state);
+      expect(out.match(/h-28/g), state.mode).toHaveLength(2);
+      expect(out, state.mode).not.toContain("h-20");
+      expect(out, state.mode).toContain(
+        '<div class="puzzle-board-area -mx-4"></div>',
+      );
+    }
   });
 
   it("renders recall with interactive board, prompt only and Hint/Back/Forward", () => {
@@ -336,7 +467,13 @@ describe("LondonTrainerView", () => {
     expect(out).toContain(`Miss — ${alt.san}`);
     expect(out).toContain('data-coach-bubble="warning"');
     expect(text).toContain(missMessage(node, alt.san));
-    expect(text).toContain(missNote(node));
+    expect(text).not.toContain("Stockfish");
+    if (node.engine.label) {
+      expect(String(boardProps.current?.ariaDescription)).toContain(
+        node.engine.label,
+      );
+      expect(text).not.toContain(node.engine.label);
+    }
     expect(actionButtons(out).map((button) => button.text)).toEqual([
       "Back",
       "Try again",
@@ -349,27 +486,40 @@ describe("LondonTrainerView", () => {
     });
   });
 
-  it("renders leaf Branch complete with plan card, side offers and Next position/family", () => {
+  it("renders leaf Branch complete with plan text and side offers inside the bubble", () => {
     const state = applyTrainerCorrect(tree, {
       ...initialTrainerState(tree, nf6Leaf.id),
       mode: "recall",
     });
     const out = renderView(state);
+    const text = decoded(out);
     expect(out).toContain("Branch complete");
     expect(out).toContain('data-coach-bubble="success"');
     expect(out).toContain('data-status-line="success"');
-    expect(decoded(out)).toContain("Line complete. Next position is ready.");
     expect(out).toContain(`data-middlegame-plan="${nf6Leaf.middlegamePlan}"`);
     const plan = tree.middlegameEntry!.plans!.find(
       (item) => item.id === nf6Leaf.middlegamePlan,
     )!;
-    expect(decoded(out)).toContain(plan.structure);
-    expect(decoded(out)).toContain(plan.pieceTargets);
-    expect(decoded(out)).toContain(plan.pawnBreaks);
-    expect(decoded(out)).toContain(plan.blackCounterplay);
+    expect(text).toContain(`Middlegame plan: ${plan.name}.`);
+    expect(text).not.toContain("Line complete. Next position is ready.");
+    expect(text).toContain(plan.structure);
+    expect(text).toContain(plan.pieceTargets);
+    expect(text).toContain(plan.pawnBreaks);
+    expect(text).toContain(plan.blackCounterplay);
+    const coachStart = out.indexOf('aria-label="Coach"');
+    const coachEnd = out.indexOf("data-practice-meter");
+    const planIndex = out.indexOf("data-middlegame-plan");
+    const sideIndex = out.indexOf("data-side-options");
+    expect(planIndex).toBeGreaterThan(coachStart);
+    expect(planIndex).toBeLessThan(coachEnd);
+    expect(sideIndex).toBeGreaterThan(coachStart);
+    expect(sideIndex).toBeLessThan(coachEnd);
+    const sideMarkup = out.slice(sideIndex, coachEnd);
+    expect(sideMarkup).toContain("min-h-11");
+    expect(sideMarkup).toContain("w-full");
     expect(out).toContain("Another way players handle this");
     expect(out).toContain("Jobava London");
-    expect(decoded(out)).toContain("2.Nc3");
+    expect(text).toContain("2.Nc3");
     expect(actionButtons(out).map((button) => button.text)).toEqual([
       "Next position",
       "Next family",
@@ -377,6 +527,7 @@ describe("LondonTrainerView", () => {
     expect(boardProps.current?.interactiveColor).toBeUndefined();
     expect(boardProps.current?.fen).toBe(state.finalFen);
     expect(out).not.toContain('role="switch"');
+    expect(out).toContain('<div class="puzzle-board-area -mx-4"></div>');
   });
 
   it("browses the node path read-only with Reviewing/Starting position", () => {
@@ -404,21 +555,30 @@ describe("LondonTrainerView", () => {
     expect(decoded(start)).toContain("Starting position.");
     expect(actionButtons(start)[1].disabled).toBe(true);
     expect(actionButtons(start)[2].disabled).toBe(false);
+
+    const walkBrowse = renderView({
+      ...initialTrainerState(tree, "d5~Bf4"),
+      browsePly: 1,
+    });
+    expect(decoded(walkBrowse)).toContain("Reviewing 1. d4.");
+    expect(boardProps.current?.interactiveColor).toBeUndefined();
+    expect(boardProps.current?.markers).toEqual([]);
+    expect(actionButtons(walkBrowse).map((button) => button.text)).toEqual([
+      "Back",
+      "Forward",
+    ]);
+    expect(actionButtons(walkBrowse)[0].disabled).toBe(false);
+    expect(actionButtons(walkBrowse)[1].disabled).toBe(false);
   });
 
   it("shows Engine says only when chosenBy and textSource are both engine", () => {
     const engineId = engineNode.id;
     const node = engineNode;
-    const headingOf = (markup: string) => {
-      const start = markup.indexOf("data-coach-heading");
-      const end = markup.indexOf("</p>", start);
-      return markup.slice(start, end);
-    };
     const out = renderView(initialTrainerState(tree, engineId));
     expect(headingOf(out)).toContain("Engine says");
-    expect(headingOf(out)).toContain("ml-auto shrink-0");
+    expect(headingOf(out)).toContain("ml-auto min-w-0 max-w-[45%] shrink");
     expect(out).toContain("bg-amber text-white");
-    expect(boardProps.current?.interactiveColor).toBeUndefined();
+    expect(boardProps.current?.interactiveColor).toBe("white");
 
     const authored = structuredClone(content);
     authored.tree.nodes[engineId] = { ...node, textSource: "authored" };
@@ -427,7 +587,7 @@ describe("LondonTrainerView", () => {
       authored,
     );
     expect(headingOf(authoredOut)).not.toContain("Engine says");
-    expect(headingOf(authoredOut)).not.toContain("ml-auto shrink-0");
+    expect(headingOf(authoredOut)).not.toContain("ml-auto");
 
     const book = structuredClone(content);
     book.tree.nodes[engineId] = {
@@ -437,22 +597,34 @@ describe("LondonTrainerView", () => {
     };
     const bookOut = renderView(initialTrainerState(book.tree, engineId), book);
     expect(headingOf(bookOut)).not.toContain("Engine says");
-    expect(headingOf(bookOut)).not.toContain("ml-auto shrink-0");
+    expect(headingOf(bookOut)).not.toContain("ml-auto");
   });
 
-  it("shows engine label badges for London choice (warn) and exception (alert) plus side drills isolated", () => {
+  it("shows short London choice (warn) and exception (alert) badges and keeps labels in ariaDescription", () => {
     const choiceOut = renderView(initialTrainerState(tree, choiceNode.id));
-    expect(choiceOut).toContain(choiceNode.engine.label!);
-    expect(choiceOut).toContain("bg-amber-soft text-amber-text");
+    const choiceHeading = headingOf(choiceOut);
+    expect(choiceHeading).toContain("London choice");
+    expect(choiceHeading).toContain("bg-amber-soft text-amber-text");
+    expect(choiceHeading).not.toContain("Engine says");
     expect(decoded(choiceOut)).toContain(choiceNode.why);
+    expect(decoded(choiceOut)).not.toContain(choiceNode.engine.label!);
+    expect(String(boardProps.current?.ariaDescription)).toContain(
+      `Engine: ${choiceNode.engine.label!}`,
+    );
 
     const exceptionOut = renderView(
       { ...initialTrainerState(tree, exceptionNode.id), explain: false },
     );
-    expect(exceptionOut).toContain(exceptionNode.engine.label!);
-    expect(exceptionOut).toContain("bg-brick-soft text-brick-text");
+    const exceptionHeading = headingOf(exceptionOut);
+    expect(exceptionHeading).toContain("Exception");
+    expect(exceptionHeading).toContain("bg-brick-soft text-brick-text");
+    expect(exceptionHeading).not.toContain("[CONFIRM]");
     expect(decoded(exceptionOut)).toContain(exceptionNode.engine.londonMove!);
     expect(decoded(exceptionOut)).toContain(exceptionNode.why);
+    expect(decoded(exceptionOut)).not.toContain(exceptionNode.engine.label!);
+    expect(String(boardProps.current?.ariaDescription)).toContain(
+      `Engine: ${exceptionNode.engine.label!}`,
+    );
 
     const lesson = tree.sideLessons![0];
     const lessonState: TrainerState = {
@@ -473,8 +645,29 @@ describe("LondonTrainerView", () => {
     const doneMarkup = renderView(
       { ...lessonState, side: { kind: "lesson", id: lesson.id, done: true, missed: null } },
     );
-    expect(decoded(doneMarkup)).toContain(lesson.why!);
-    expect(decoded(doneMarkup)).toContain(lesson.tailAfterAlternative!.join(" "));
+    const doneText = decoded(doneMarkup);
+    expect(doneText).toContain(lesson.why!);
+    const sideTail = `After ${lesson.alternativeMove}: ${lesson.tailAfterAlternative!.join(" ")}`;
+    if (`${lesson.why!.trim()} ${sideTail}`.length <= 110) {
+      expect(doneText).toContain(sideTail);
+    } else {
+      expect(doneText).not.toContain(sideTail);
+    }
+
+    const confirmContent = structuredClone(content);
+    confirmContent.tree.sideLessons![0].engine = {
+      ...(confirmContent.tree.sideLessons![0].engine ?? {}),
+      label: "[CONFIRM] London exception (engine prefers a long alternative)",
+    };
+    const confirmOut = renderView(lessonState, confirmContent);
+    const confirmHeading = headingOf(confirmOut);
+    expect(confirmHeading).toContain("Exception");
+    expect(confirmHeading).toContain("bg-brick-soft text-brick-text");
+    expect(confirmHeading).not.toContain("[CONFIRM]");
+    expect(decoded(confirmOut)).not.toContain("[CONFIRM]");
+    expect(String(boardProps.current?.ariaDescription)).toContain(
+      "[CONFIRM] London exception",
+    );
 
     onGrade.mockClear();
     renderView(
@@ -530,14 +723,37 @@ describe("LondonTrainerView", () => {
     expect(out).toContain("Loading London…");
   });
 
-  it("calls onIntroduce once on Try it, grades a miss immediately once and leaves retry ungraded", () => {
+  it("records introduction on the first walkthrough move and grades a miss/hint once, leaving retry ungraded", () => {
     const onIntroduce = vi.fn();
-    renderView(initialTrainerState(tree, "root"), content, { onIntroduce });
-    const tryButton = uiButtons.find((button) => button.children === "Try it");
-    expect(tryButton).toBeTruthy();
-    (tryButton!.onClick as () => void)();
+    const walkGrade = vi.fn();
+    renderView(initialTrainerState(tree, "root"), content, {
+      onIntroduce,
+      onGrade: walkGrade,
+    });
+    const wrongWalk = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(wrongWalk("e2", "e4")).toBe("wrong");
+    expect(onIntroduce).not.toHaveBeenCalled();
+    expect(walkGrade).toHaveBeenCalledTimes(1);
+    expect(walkGrade).toHaveBeenCalledWith("root", false);
+
+    walkGrade.mockClear();
+    renderView(initialTrainerState(tree, "root"), content, {
+      onIntroduce,
+      onGrade: walkGrade,
+    });
+    const correctWalk = boardProps.current?.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(correctWalk("d2", "d4")).toBe("correct");
+    expect(correctWalk("d2", "d4")).toBe("correct");
     expect(onIntroduce).toHaveBeenCalledTimes(1);
     expect(onIntroduce).toHaveBeenCalledWith("root");
+    expect(walkGrade).toHaveBeenCalledTimes(1);
+    expect(walkGrade).toHaveBeenCalledWith("root", true);
 
     const onGrade = vi.fn();
     renderView(
@@ -712,6 +928,109 @@ describe("LondonTrainerView", () => {
     hintTwice();
     expect(progress.reviews).toHaveLength(1);
     expect(progress.cards["london:root"].lapses).toBe(1);
+  });
+
+  it("opens the next node or leaf in the same shell after a correct walkthrough move", () => {
+    const d5 = tree.nodes["d5~Bf4"];
+    const from = d5.correctUci.slice(0, 2);
+    const to = d5.correctUci.slice(2, 4);
+    const onIntroduce = vi.fn();
+    const onGrade = vi.fn();
+    renderView(initialTrainerState(tree, "d5~Bf4"), content, {
+      onIntroduce,
+      onGrade,
+    });
+    const attempt = boardProps.current?.onAttempt as (
+      f: string,
+      t: string,
+    ) => string;
+    expect(attempt(from, to)).toBe("correct");
+    expect(onIntroduce).toHaveBeenCalledTimes(1);
+    expect(onIntroduce).toHaveBeenCalledWith("d5~Bf4");
+    expect(onGrade).toHaveBeenCalledTimes(1);
+    expect(onGrade).toHaveBeenCalledWith("d5~Bf4", true);
+
+    const next = applyTrainerAttempt(
+      tree,
+      initialTrainerState(tree, "d5~Bf4"),
+      from,
+      to,
+    );
+    expect(next.next.nodeId).toBe(d5Child);
+    expect(next.next.mode).toBe("walkthrough");
+    const nextOut = renderView(next.next);
+    const child = tree.nodes[d5Child];
+    expect(nextOut).toContain(
+      child.lastBlackMove
+        ? `Black played ${child.lastBlackMove}`
+        : "White to move",
+    );
+    expect(nextOut.match(/<h1/g)).toHaveLength(1);
+    expect(nextOut.match(/role="progressbar"/g)).toHaveLength(1);
+    expect(boardProps.current?.fen).toBe(child.fen);
+    expect(boardProps.current?.interactiveColor).toBe("white");
+
+    const leafStart = initialTrainerState(tree, leafId);
+    const leafFrom = tree.nodes[leafId].correctUci.slice(0, 2);
+    const leafTo = tree.nodes[leafId].correctUci.slice(2, 4);
+    const leafGrade = vi.fn();
+    renderView(leafStart, content, { onGrade: leafGrade });
+    const leafAttempt = boardProps.current?.onAttempt as (
+      f: string,
+      t: string,
+    ) => string;
+    expect(leafAttempt(leafFrom, leafTo)).toBe("correct");
+    expect(leafGrade).toHaveBeenCalledWith(leafId, true);
+    const afterLeaf = applyTrainerAttempt(tree, leafStart, leafFrom, leafTo);
+    expect(afterLeaf.next.mode).toBe("leaf");
+    expect(afterLeaf.next.nodeId).toBe(leafId);
+    const leafOut = renderView(afterLeaf.next);
+    expect(leafOut).toContain("Branch complete");
+    expect(actionButtons(leafOut).map((button) => button.text)).toEqual([
+      "Next position",
+      "Next family",
+    ]);
+  });
+
+  it("turns a wrong walkthrough move into miss with Try again back to recall", () => {
+    const d5 = tree.nodes["d5~Bf4"];
+    const alt = d5.alternatives[0];
+    const onGrade = vi.fn();
+    const onIntroduce = vi.fn();
+    renderView(initialTrainerState(tree, "d5~Bf4"), content, {
+      onGrade,
+      onIntroduce,
+    });
+    const attempt = boardProps.current?.onAttempt as (
+      f: string,
+      t: string,
+    ) => string;
+    expect(attempt(alt.uci.slice(0, 2), alt.uci.slice(2, 4))).toBe("wrong");
+    expect(onGrade).toHaveBeenCalledTimes(1);
+    expect(onGrade).toHaveBeenCalledWith("d5~Bf4", false);
+    expect(onIntroduce).not.toHaveBeenCalled();
+
+    const missed = applyTrainerAttempt(
+      tree,
+      initialTrainerState(tree, "d5~Bf4"),
+      alt.uci.slice(0, 2),
+      alt.uci.slice(2, 4),
+    );
+    const missOut = renderView(missed.next);
+    expect(missOut).toContain(`Miss — ${alt.san}`);
+    expect(actionButtons(missOut).map((button) => button.text)).toEqual([
+      "Back",
+      "Try again",
+    ]);
+    expect(boardProps.current?.interactiveColor).toBeUndefined();
+
+    const retryOut = renderView(applyTrainerRetry(missed.next));
+    expect(actionButtons(retryOut).map((button) => button.text)).toEqual([
+      "Hint",
+      "Back",
+      "Forward",
+    ]);
+    expect(boardProps.current?.interactiveColor).toBe("white");
   });
 
   it("treats an old mastered card on a moved-move id as not mastered and grades the new move", () => {
@@ -898,11 +1217,13 @@ describe("LondonTrainerView", () => {
     });
     const out = renderView(state, broken);
     expect(out).not.toContain("data-middlegame-plan=");
+    expect(decoded(out)).toContain("Line complete. Next position is ready.");
     expect(actionButtons(out).map((button) => button.text)).toEqual([
       "Next position",
       "Next family",
     ]);
     expect(out).toContain('data-side-options');
+    expect(out).toContain('<div class="puzzle-board-area -mx-4"></div>');
   });
 
   it("shows no deviation badge on a normal <=15cp node", () => {

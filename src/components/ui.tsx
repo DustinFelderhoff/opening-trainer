@@ -163,7 +163,7 @@ export function StatusLine({
   return (
     <p
       data-status-line={tone}
-      className={`text-body leading-snug ${
+      className={`min-w-0 break-words text-body leading-snug [overflow-wrap:anywhere] ${
         tone === "muted"
           ? "text-ink-soft"
           : `font-semibold ${
@@ -199,7 +199,7 @@ export function CoachBubble({
 }: CoachBubbleProps) {
   const height = tall ? "h-28" : "h-20";
   return (
-    <div data-coach-bubble={tone} className={`flex ${height} shrink-0 items-start gap-2`}>
+    <div data-coach-bubble={tone} className={`flex ${height} min-w-0 max-w-full shrink-0 items-start gap-2`}>
       <span
         aria-hidden="true"
         className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper-deep text-pine-text"
@@ -207,7 +207,7 @@ export function CoachBubble({
         <LotusIcon className="h-5 w-5" />
       </span>
       <div
-        className={`flex ${height} min-h-0 min-w-0 flex-1 flex-col rounded-panel border px-3 py-1.5 ${
+        className={`flex ${height} min-h-0 min-w-0 max-w-full flex-1 flex-col overflow-x-clip rounded-panel border px-3 py-1.5 ${
           tone === "success"
             ? "border-sage-deep bg-sage/70"
             : tone === "warning"
@@ -217,7 +217,7 @@ export function CoachBubble({
       >
         <p
           data-coach-heading
-          className="flex shrink-0 items-center gap-1.5 text-row font-bold leading-snug text-ink"
+          className="flex min-w-0 shrink-0 items-center gap-1.5 text-row font-bold leading-snug text-ink"
         >
           {side ? (
             <span
@@ -230,13 +230,15 @@ export function CoachBubble({
             />
           ) : null}
           <span className="min-w-0 truncate">{heading}</span>
-          {badge ? <span className="ml-auto shrink-0">{badge}</span> : null}
+          {badge ? (
+            <span className="ml-auto min-w-0 max-w-[45%] shrink">{badge}</span>
+          ) : null}
         </p>
         <div
           role="region"
           aria-label="Coach"
           tabIndex={0}
-          className="min-h-0 flex-1 overflow-y-auto"
+          className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto break-words [overflow-wrap:anywhere]"
         >
           {children ? <StatusLine tone={tone}>{children}</StatusLine> : null}
           {note ? (
@@ -735,7 +737,7 @@ export function Pill({
 }: PillProps) {
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-1 text-sm font-semibold ${PILL_TONES[tone]}${uppercase ? " uppercase tracking-[0.12em]" : ""}${className ? ` ${className}` : ""}`}
+      className={`inline-flex min-w-0 max-w-full items-center break-words rounded-full px-2.5 py-1 text-center text-sm font-semibold [overflow-wrap:anywhere] ${PILL_TONES[tone]}${uppercase ? " uppercase tracking-[0.12em]" : ""}${className ? ` ${className}` : ""}`}
     >
       {children}
     </span>
