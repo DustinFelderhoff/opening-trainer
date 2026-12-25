@@ -8,6 +8,7 @@ import {
 import { Button, Eyebrow, PlayerHeader } from "../components/ui";
 import type { PuzzleRecord } from "../lib/codec";
 import type { CoachPuzzle } from "../lib/coachPack";
+import { puzzleFocusLabel } from "../lib/puzzleContent";
 import {
   advancePuzzleReply,
   attemptPuzzleMove,
@@ -280,6 +281,11 @@ export function PuzzlePlayer({
     : [];
   const sideName = solverColor === "white" ? "White" : "Black";
   const isCrush = coachPuzzle?.type === "crush_puzzle";
+  const focus = puzzleFocusLabel(puzzle.focus);
+  const boardLabel = coachPuzzle
+    ? `${isCrush ? "Crush puzzle" : "Personal puzzle"} from your game, ${focus}. You play ${sideName}.`
+    : `Puzzle ${puzzle.rating ?? ""} ${puzzle.band ?? ""}, ${focus}. You play ${sideName}.`;
+  const boardDescription = `Puzzle mode. You play ${sideName}. ${feedback}`;
   const resultTitle = result
     ? result.s
       ? coachPuzzle
@@ -336,7 +342,8 @@ export function PuzzlePlayer({
           markers={markers}
           arrows={arrows}
           onAttempt={attemptMove}
-          ariaDescription={`Puzzle mode. ${feedback}`}
+          ariaLabel={boardLabel}
+          ariaDescription={boardDescription}
           overlayExtension={
             attachOverlay
               ? (board) => {
@@ -382,7 +389,13 @@ export function PuzzlePlayer({
                   {coachPuzzle.source.moveNumber} · {coachPuzzle.source.playedSan}
                 </p>
               )}
-              {!result.x && <p>No XP.</p>}
+              {result.x === 0 && (
+                <p>
+                  {result.s
+                    ? "No XP — this retry does not pay."
+                    : "No XP — solution was shown."}
+                </p>
+              )}
               {result.u.length > 0 && (
                 <p role="status" className="break-words">
                   Badge unlocked:{" "}

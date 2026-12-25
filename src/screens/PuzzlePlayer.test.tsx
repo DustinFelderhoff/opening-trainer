@@ -403,6 +403,42 @@ describe("PuzzlePlayer ply-by-ply replies", () => {
   });
 });
 
+describe("PuzzlePlayer accessible context and result copy", () => {
+  it("restores the board aria context and XP=0 result explanations", () => {
+    const player = createPuzzleState(PUZZLE);
+    const onRecordAttempt = vi.fn(() => ({
+      xpGained: 0,
+      unlockedBadgeIds: [] as string[],
+    }));
+    let view = renderPlayer(playerValues(player), { onRecordAttempt });
+    expect(view.board.ariaLabel).toBe(
+      "Puzzle 1000 1000-1199, Middlegame tactics. You play White.",
+    );
+    expect(view.board.ariaDescription).toBe(
+      `Puzzle mode. You play White. ${player.message}`,
+    );
+
+    const revealed = revealPuzzleSolution(PUZZLE, player).state;
+    view = renderPlayer(
+      playerValues(revealed, {
+        result: { s: false, f: false, x: 0, p: false, u: [] },
+      }),
+      { onRecordAttempt },
+    );
+    expect(view.markup).toContain("Solution shown — no XP");
+    expect(view.markup).toContain("No XP — solution was shown.");
+
+    view = renderPlayer(
+      playerValues(player, {
+        result: { s: true, f: false, x: 0, p: false, u: [] },
+      }),
+      { onRecordAttempt },
+    );
+    expect(view.markup).toContain("Solved — no XP for this retry");
+    expect(view.markup).toContain("No XP — this retry does not pay.");
+  });
+});
+
 describe("PuzzlePlayer explanation gating", () => {
   const terminalResult = { s: false, f: false, x: 0, p: false, u: [] };
 
