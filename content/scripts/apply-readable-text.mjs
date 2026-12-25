@@ -119,13 +119,17 @@ function patchLabel(holder, kind) {
   if (kind === "exception") holder.label = ENGINE_LABEL_TEXT.exception;
   else if (kind === "londonChoice") holder.label = ENGINE_LABEL_TEXT.londonChoice;
   else holder.label = null;
+  if (typeof holder.label === "string") cap(holder.label, LIMITS.engineLabel, "engine label");
   return holder.label;
 }
 
 function sideLabel(lossCp) {
-  if (lossCp <= 15) return ENGINE_LABEL_TEXT.sideWithin;
-  if (lossCp <= 35) return ENGINE_LABEL_TEXT.sidePlayable;
-  return ENGINE_LABEL_TEXT.sideConfirm;
+  const label = lossCp <= 15
+    ? ENGINE_LABEL_TEXT.sideWithin
+    : lossCp <= 35
+      ? ENGINE_LABEL_TEXT.sidePlayable
+      : ENGINE_LABEL_TEXT.sideConfirm;
+  return cap(label, LIMITS.engineLabel, "side lesson engine label");
 }
 
 function patchPatterns(doc, compact) {
@@ -162,8 +166,10 @@ function patchShared(tree) {
     const t = MIDDLEGAME_TEXT[plan.id];
     if (!t) continue;
     for (const field of ["name", "structure", "pieceTargets", "pawnBreaks", "plans", "blackCounterplay"]) {
-      if (typeof t[field] === "string") plan[field] = cap(t[field], LIMITS.planField, `${plan.id}.${field}`);
+      if (typeof t[field] === "string") plan[field] = cap(t[field], field === "name" ? LIMITS.planName : LIMITS.planField, `${plan.id}.${field}`);
     }
+    const body = `Middlegame plan: ${plan.name}. ${[plan.structure, plan.pieceTargets, plan.pawnBreaks, plan.plans, plan.blackCounterplay].join(" ")}`;
+    cap(body, LIMITS.planBody, `${plan.id} rendered body`);
   }
   // side lessons
   for (const s of tree.sideLessons ?? []) {
@@ -175,7 +181,7 @@ function patchShared(tree) {
   // side families
   for (const f of tree.sideFamilies ?? []) {
     if (f.id !== "jobava-london") continue;
-    f.name = cap(JOBOVA.name, LIMITS.sideLessonText, "jobava.name");
+    f.name = cap(JOBOVA.name, LIMITS.familyName, "jobava.name");
     f.plan = cap(JOBOVA.plan, LIMITS.planField, "jobava.plan");
     f.entryWhy = cap(JOBOVA.entryWhy, LIMITS.sideLessonText, "jobava.entryWhy");
     for (const [sid, sn] of Object.entries(f.nodes ?? {})) {

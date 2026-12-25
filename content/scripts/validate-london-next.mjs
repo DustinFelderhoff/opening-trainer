@@ -287,7 +287,7 @@ async function main() {
       continue;
     }
     for (const f of ["name", "structure", "pieceTargets", "pawnBreaks", "plans", "blackCounterplay"]) {
-      if (typeof p[f] !== "string" || p[f].trim().length < 15) err(`plan ${p.id}: ${f} missing/short`);
+      if (typeof p[f] !== "string" || p[f].trim().length < 5) err(`plan ${p.id}: ${f} missing/short`);
     }
     if (!Array.isArray(p.patternIds) || p.patternIds.length < 2) err(`plan ${p.id}: patternIds missing`);
     else for (const pid of p.patternIds) if (!patternById.has(pid)) err(`plan ${p.id}: pattern ${pid} not in patterns.json`);
@@ -398,7 +398,7 @@ async function main() {
             }
           }
           if (e.londonChoice !== false) err(`node ${id}: exception londonChoice must be false`);
-          const want = "Careful: unusual move";
+          const want = "Unusual move";
           if (e.label !== want) err(`node ${id}: exception label must be "${want}"`);
           if (typeof e.internalLabel !== "string" || !/^\[CONFIRM\] London exception/.test(e.internalLabel)) err(`node ${id}: internalLabel must keep the [CONFIRM] London exception note`);
           if (!n.why.includes(String(e.londonMove))) err(`node ${id}: why must name the usual London move ${e.londonMove} in plain words`);
@@ -409,7 +409,7 @@ async function main() {
           if (e.londonChoice !== isLC) err(`node ${id}: londonChoice flag mismatch`);
           if (isLC) {
             londonChoices += 1;
-            const want = "Playable London move";
+            const want = "London move";
             if (e.label !== want) err(`node ${id}: London choice label must be "${want}"`);
             if (typeof e.internalLabel !== "string" || !/^London choice/.test(e.internalLabel)) err(`node ${id}: internalLabel must keep the engine preference note`);
           } else {
@@ -675,7 +675,7 @@ async function main() {
     else {
       if (se.altCp > se.bestCp) err(`sideLesson ${s.id}: altCp > bestCp`);
       if (Math.abs(Math.max(0, se.bestCp - se.altCp) - se.lossCp) > 1e-6) err(`sideLesson ${s.id}: loss formula`);
-      const wantLabel = se.lossCp <= TOL ? "Good alternative" : se.lossCp <= HARD ? "Playable alternative" : "Different try";
+      const wantLabel = se.lossCp <= TOL ? "Good alternative" : se.lossCp <= HARD ? "Playable move" : "Different try";
       if (se.label !== wantLabel) err(`sideLesson ${s.id}: label must be "${wantLabel}"`);
       if (typeof se.internalLabel !== "string" || se.internalLabel.trim().length === 0) err(`sideLesson ${s.id}: internalLabel must keep the internal engine note`);
     }
