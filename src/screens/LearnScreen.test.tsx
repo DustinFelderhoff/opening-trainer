@@ -273,7 +273,7 @@ describe("LearnScreen practice shell", () => {
     expect(stateQueue.updates).toEqual([[0, 0]]);
   });
 
-  it("wires the lazy threat overlay and caption into the coach bubble when explanation shows", () => {
+  it("wires the lazy threat overlay and caption from the opening pref, independent of Explain", () => {
     const out = renderLearn({ step: 1, withThreat: true });
     const threat = attachedThreat();
     expect(threat.enabled).toBe(true);
@@ -286,10 +286,23 @@ describe("LearnScreen practice shell", () => {
     expect(threatProps.caption?.visible).toBe(true);
     expect(threatProps.caption?.enabled).toBe(true);
 
-    const hidden = renderLearn({ step: 1, explain: false, withThreat: true });
-    expect(attachedThreat().visible).toBe(false);
-    expect(hidden).not.toContain("data-threat-caption");
-    expect(threatProps.caption).toBeNull();
+    const hidden = renderLearn({
+      step: 1,
+      explain: false,
+      withThreat: true,
+      explanations: {
+        lines: {
+          "white-line": {
+            moves: ["d4", "Nf6", "Nf3"],
+            why: ["Authored reason.", "", ""],
+          },
+        },
+      },
+    });
+    expect(attachedThreat().visible).toBe(true);
+    expect(hidden).toContain("data-threat-caption");
+    expect(hidden).not.toContain("Authored reason.");
+    expect(threatProps.caption?.visible).toBe(true);
 
     const off = renderLearn({ step: 1, pref: false, withThreat: true });
     expect(boardProps.current?.overlayExtension).toBeUndefined();

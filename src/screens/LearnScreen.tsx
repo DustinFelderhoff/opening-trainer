@@ -145,7 +145,7 @@ export function LearnScreen({
   const attachOverlay = boardThreat?.attachThreatOverlayFor;
   const ThreatCaption = boardThreat?.ThreatCaption;
   const lastMove = lastMoveOf(guide, step);
-  const showThreat = explain;
+  const showThreat = explainOpening;
   const threat = {
     fen,
     lastMove,
