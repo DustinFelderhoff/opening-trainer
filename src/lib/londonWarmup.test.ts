@@ -1,10 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { EXPLAIN_CACHE_NAME } from "./explainCache";
 import { LONDON_CACHE_NAME } from "./londonCache";
 import {
   clearLondonWarmupForTests,
   scheduleLondonWarmup,
+  warmExplainCache,
   warmLondonCache,
 } from "./londonWarmup";
+
+const EXPLAIN_URLS = [
+  "assets/BoardThreat-x1.mjs",
+  "assets/PuzzleIdea-x2.mjs",
+  "assets/explainFeatures-x3.mjs",
+  "assets/explainPrefs-x4.mjs",
+];
 
 const URLS = [
   "assets/LondonOpeningsEntry-abc.mjs",
@@ -58,9 +67,12 @@ function fakeCache() {
   return cache;
 }
 
-function stubCaches(cache: ReturnType<typeof fakeCache>) {
+function stubCaches(
+  cache: ReturnType<typeof fakeCache>,
+  expectedName: string = LONDON_CACHE_NAME,
+) {
   const open = vi.fn(async (name: string) => {
-    expect(name).toBe(LONDON_CACHE_NAME);
+    expect(name).toBe(expectedName);
     return cache;
   });
   const del = vi.fn(async (_name: string) => true);
@@ -340,6 +352,90 @@ describe("warmLondonCache", () => {
     await warmLondonCache(URLS, env);
     expect(cache.entries.has(target)).toBe(true);
     expect(cache.entries.size).toBe(URLS.length);
+  });
+});
+
+describe("warmExplainCache", () => {
+  it("stores every explain .mjs chunk in the explain runtime cache and skips placeholders", async () => {
+    const cache = fakeCache();
+    const storage = stubCaches(cache, EXPLAIN_CACHE_NAME);
+    const fetchMock = vi.fn(async (url: string) => assetResponse(url));
+    await expect(
+      warmExplainCache([...EXPLAIN_URLS, "@@EXPLAIN_CHUNK_URLS@@"], {
+        ...withEnv({ onLine: true }),
+        fetch: fetchMock as unknown as typeof fetch,
+      }),
+    ).resolves.toBeUndefined();
+    expect(storage.open).toHaveBeenCalledWith(EXPLAIN_CACHE_NAME);
+    expect(fetchMock).toHaveBeenCalledTimes(EXPLAIN_URLS.length);
+    expect([...cache.entries.keys()].sort()).toEqual(
+      EXPLAIN_URLS.map((url) => new URL(url, BASE).href).sort(),
+    );
+  });
+
+  it("skips explain warm-up offline, on data-saver and for unresolved placeholders", async () => {
+    const cache = fakeCache();
+    const storage = stubCaches(cache, EXPLAIN_CACHE_NAME);
+    const fetchMock = vi.fn(async (url: string) => assetResponse(url));
+    await expect(
+      warmExplainCache(EXPLAIN_URLS, {
+        ...withEnv({ onLine: false }),
+        fetch: fetchMock as unknown as typeof fetch,
+      }),
+    ).resolves.toBeUndefined();
+    await expect(
+      warmExplainCache(EXPLAIN_URLS, {
+        ...withEnv({ onLine: true, connection: { saveData: true } }),
+        fetch: fetchMock as unknown as typeof fetch,
+      }),
+    ).resolves.toBeUndefined();
+    await expect(
+      warmExplainCache(["@@EXPLAIN_CHUNK_URLS@@"], {
+        ...withEnv({ onLine: true }),
+        fetch: fetchMock as unknown as typeof fetch,
+      }),
+    ).resolves.toBeUndefined();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(storage.open).not.toHaveBeenCalled();
+  });
+
+  it("rejects non-script, non-ok and opaque responses, prunes stale keys and retries", async () => {
+    const cache = fakeCache();
+    stubCaches(cache, EXPLAIN_CACHE_NAME);
+    const staleHref = new URL("assets/BoardThreat-old.mjs", BASE).href;
+    cache.entries.set(staleHref, assetResponse(staleHref));
+    let failOnce = true;
+    const fetchMock = vi.fn(async (url: string) => {
+      if (failOnce) {
+        if (url.includes("BoardThreat")) {
+          return assetResponse(url, {
+            contentType: "text/html",
+            body: "<!doctype html><html></html>",
+          });
+        }
+        if (url.includes("PuzzleIdea")) {
+          return assetResponse(url, { type: "opaque" });
+        }
+        if (url.includes("explainPrefs")) {
+          return assetResponse(url, { status: 404, body: "missing" });
+        }
+      }
+      return assetResponse(url);
+    });
+    const env = {
+      ...withEnv({ onLine: true }),
+      fetch: fetchMock as unknown as typeof fetch,
+    };
+    await warmExplainCache(EXPLAIN_URLS, env);
+    expect(cache.entries.has(staleHref)).toBe(false);
+    const hrefs = EXPLAIN_URLS.map((url) => new URL(url, BASE).href);
+    expect(cache.entries.has(hrefs[0])).toBe(false);
+    expect(cache.entries.has(hrefs[1])).toBe(false);
+    expect(cache.entries.has(hrefs[2])).toBe(true);
+    expect(cache.entries.has(hrefs[3])).toBe(false);
+    failOnce = false;
+    await warmExplainCache(EXPLAIN_URLS, env);
+    expect([...cache.entries.keys()].sort()).toEqual([...hrefs].sort());
   });
 });
 

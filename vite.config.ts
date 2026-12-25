@@ -12,6 +12,7 @@ import {
   type CompactRepertoire,
 } from "./src/data/compact.js";
 import { LONDON_CACHE_NAME } from "./src/lib/londonCache.js";
+import { EXPLAIN_CACHE_NAME } from "./src/lib/explainCache.js";
 
 const APP_ROOT = fileURLToPath(new URL(".", import.meta.url));
 const CONTENT_ROOT = resolve(APP_ROOT, "content");
@@ -39,11 +40,15 @@ const LONDON_CHUNK_NAME_RE = /london/i;
 const LONDON_CHUNK_URL_RE = /\/assets\/[^/]*london[^/]*\.mjs$/i;
 // Explanation feature chunks (threat overlay, idea line, lazy prefs/loader) are
 // lazy-only and never precached: emit .mjs so Workbox globPatterns and the size
-// check (which match .js) leave them out of the offline shell.
+// check (which match .js) leave them out of the offline shell. They are runtime
+// cached and warmed separately so precached screens can import them offline.
 const EXPLAIN_CHUNK_NAME_RE = /^(boardthreat|puzzleidea|explain)/i;
+const EXPLAIN_CHUNK_URL_RE =
+  /\/assets\/(?:BoardThreat|PuzzleIdea|explainFeatures|explainPrefs)-[^/]*\.mjs$/i;
 const LONDON_WARMUP_MARKER = "@@LONDON_CHUNK_URLS@@";
+const EXPLAIN_WARMUP_MARKER = "@@EXPLAIN_CHUNK_URLS@@";
 
-/** Injects the built London chunk URLs into the London warm-up list. */
+/** Injects the built London and explanation chunk URLs into the warm-up lists. */
 function londonWarmupPlugin(): Plugin {
   let isServe = false;
   return {
@@ -57,7 +62,9 @@ function londonWarmupPlugin(): Plugin {
         id.replace(/\\/g, "/").split("?")[0].endsWith("/src/lib/londonWarmup.ts")
       ) {
         return {
-          code: code.replace(`["${LONDON_WARMUP_MARKER}"]`, "[]"),
+          code: code
+            .replace(`["${LONDON_WARMUP_MARKER}"]`, "[]")
+            .replace(`["${EXPLAIN_WARMUP_MARKER}"]`, "[]"),
           map: null,
         };
       }
@@ -67,14 +74,16 @@ function londonWarmupPlugin(): Plugin {
       const chunks = Object.entries(bundle).filter(
         ([, item]) => item.type === "chunk",
       );
-      const londonChunks = chunks
-        .filter(
-          ([, item]) =>
-            item.type === "chunk" &&
-            LONDON_CHUNK_NAME_RE.test(item.name ?? ""),
-        )
-        .map(([fileName]) => fileName)
-        .filter((fileName) => fileName.endsWith(".mjs"));
+      const mjsChunksNamed = (pattern: RegExp) =>
+        chunks
+          .filter(
+            ([, item]) =>
+              item.type === "chunk" &&
+              pattern.test(item.name ?? ""),
+          )
+          .map(([fileName]) => fileName)
+          .filter((fileName) => fileName.endsWith(".mjs"));
+      const londonChunks = mjsChunksNamed(LONDON_CHUNK_NAME_RE);
       const list = londonChunks
         .filter((fileName) => LONDON_CHUNK_URL_RE.test(`/${fileName}`))
         .sort();
@@ -83,28 +92,49 @@ function londonWarmupPlugin(): Plugin {
           "Not every emitted London .mjs chunk matched the runtime cache and warm-up URL pattern",
         );
       }
-      const encoded = JSON.stringify(list).slice(1, -1);
-      let injected = false;
-      for (const item of Object.values(bundle)) {
-        if (item.type !== "chunk" || !item.code.includes(LONDON_WARMUP_MARKER)) {
-          continue;
-        }
-        const at = item.code.indexOf(LONDON_WARMUP_MARKER);
-        const quote = item.code[at - 1];
-        if (
-          (quote === '"' || quote === "'" || quote === "`") &&
-          item.code[at + LONDON_WARMUP_MARKER.length] === quote
-        ) {
-          item.code =
-            item.code.slice(0, at - 1) +
-            encoded +
-            item.code.slice(at + LONDON_WARMUP_MARKER.length + 1);
-          injected = true;
-        }
+      const explainChunks = mjsChunksNamed(EXPLAIN_CHUNK_NAME_RE);
+      const explainList = explainChunks
+        .filter((fileName) => EXPLAIN_CHUNK_URL_RE.test(`/${fileName}`))
+        .sort();
+      if (explainChunks.length > 0 && explainList.length !== explainChunks.length) {
+        this.error(
+          "Not every emitted explanation .mjs chunk matched the runtime cache and warm-up URL pattern",
+        );
       }
-      if (londonChunks.length > 0 && (list.length === 0 || !injected)) {
+      const injectList = (marker: string, urls: readonly string[]): boolean => {
+        const encoded = JSON.stringify(urls).slice(1, -1);
+        let injected = false;
+        for (const item of Object.values(bundle)) {
+          if (item.type !== "chunk") continue;
+          const at = item.code.indexOf(marker);
+          if (at < 0) continue;
+          const quote = item.code[at - 1];
+          if (
+            (quote === '"' || quote === "'" || quote === "`") &&
+            item.code[at + marker.length] === quote
+          ) {
+            item.code =
+              item.code.slice(0, at - 1) +
+              encoded +
+              item.code.slice(at + marker.length + 1);
+            injected = true;
+          }
+        }
+        return injected;
+      };
+      const londonInjected = injectList(LONDON_WARMUP_MARKER, list);
+      if (londonChunks.length > 0 && (list.length === 0 || !londonInjected)) {
         this.error(
           "The London warm-up URL list is empty or was not injected into the bundle",
+        );
+      }
+      const explainInjected = injectList(EXPLAIN_WARMUP_MARKER, explainList);
+      if (
+        explainChunks.length > 0 &&
+        (explainList.length === 0 || !explainInjected)
+      ) {
+        this.error(
+          "The explanation warm-up URL list is empty or was not injected into the bundle",
         );
       }
     },
@@ -329,6 +359,20 @@ function contentAssetsPlugin(): Plugin {
           }
         }
       }
+      for (const [fileName, output] of Object.entries(bundle)) {
+        if (
+          output.type !== "chunk" ||
+          !fileName.endsWith(".mjs") ||
+          !EXPLAIN_CHUNK_NAME_RE.test(output.name ?? "")
+        ) {
+          continue;
+        }
+        if (!EXPLAIN_CHUNK_URL_RE.test(`/${fileName}`)) {
+          this.error(
+            `Explanation lazy chunk ${fileName} is not matched by the runtime cache rule`,
+          );
+        }
+      }
       for (const file of walkFiles(join(CONTENT_ROOT, "packs", "puzzles"))) {
         if (!file.endsWith(".lpk")) continue;
         const rel = relative(CONTENT_ROOT, file).replace(/\\/g, "/");
@@ -496,6 +540,15 @@ export default defineConfig({
               cacheName: LONDON_CACHE_NAME,
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 12 },
+            },
+          },
+          {
+            urlPattern: EXPLAIN_CHUNK_URL_RE,
+            handler: "CacheFirst",
+            options: {
+              cacheName: EXPLAIN_CACHE_NAME,
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 8 },
             },
           },
         ],

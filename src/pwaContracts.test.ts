@@ -21,4 +21,25 @@ describe("service worker build contract", () => {
     expect(viteConfig).toMatch(/globIgnores:\s*\["sw-update\*"/);
     expect(viteConfig).toContain("importScripts asset must be a JavaScript file");
   });
+
+  it("runtime-caches and warms lazy explanation .mjs chunks without precaching them", () => {
+    const explainCache = readFileSync(
+      new URL("./lib/explainCache.ts", import.meta.url),
+      "utf8",
+    );
+    const warmup = readFileSync(
+      new URL("./lib/londonWarmup.ts", import.meta.url),
+      "utf8",
+    );
+    expect(explainCache).toContain('"opening-trainer-explain-v1"');
+    expect(viteConfig).toContain(
+      "/\\/assets\\/(?:BoardThreat|PuzzleIdea|explainFeatures|explainPrefs)-[^/]*\\.mjs$/i",
+    );
+    expect(viteConfig).toContain("cacheName: EXPLAIN_CACHE_NAME");
+    expect(viteConfig).toContain("@@EXPLAIN_CHUNK_URLS@@");
+    expect(viteConfig).toMatch(/globPatterns:\s*\[\s*"\*\*\/\*\.\{js,css/);
+    expect(warmup).toContain("@@EXPLAIN_CHUNK_URLS@@");
+    expect(warmup).toContain("EXPLAIN_CACHE_NAME");
+    expect(warmup).toContain("warmExplainCache()");
+  });
 });
