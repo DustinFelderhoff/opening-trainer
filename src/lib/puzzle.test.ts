@@ -1,17 +1,46 @@
+import { Chess } from "chess.js";
 import { describe, expect, it } from "vitest";
 import type { PuzzleRecord } from "./codec";
 import {
+  advancePuzzleReply,
   attemptPuzzleMove,
   createPuzzleState,
   failureAttempts,
   getPuzzleExpectedHint,
   isFirstTryPuzzle,
+  isPuzzleUserTurn,
   puzzleAttemptCount,
   puzzlePanelState,
   puzzleSolverColor,
   retryPuzzleMove,
   revealPuzzleSolution,
 } from "./puzzle";
+
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+function fenAfter(plies: string[]): string {
+  const chess = new Chess(START_FEN);
+  for (const uci of plies) {
+    chess.move({
+      from: uci.slice(0, 2) as never,
+      to: uci.slice(2, 4) as never,
+      ...(uci.length > 4 ? { promotion: uci[4] } : {}),
+    });
+  }
+  return chess.fen();
+}
+
+function synthetic(id: string, moves: string[]): PuzzleRecord {
+  return {
+    id,
+    fen: START_FEN,
+    moves,
+    rating: 1000,
+    band: "1000-1199",
+    focus: "middlegame-tactics",
+    themes: [],
+  };
+}
 
 const LINE: PuzzleRecord = {
   id: "li-test",
@@ -34,7 +63,7 @@ const MATE_IN_ONE: PuzzleRecord = {
 };
 
 describe("puzzle solver", () => {
-  it("ignores illegal moves without failure and auto-plays opponent replies", () => {
+  it("ignores illegal moves without failure and advances the reply one ply at a time", () => {
     let state = createPuzzleState(LINE);
     expect(puzzleSolverColor(LINE.fen)).toBe("white");
     const illegal = attemptPuzzleMove(LINE, state, "e2", "e5");
@@ -45,9 +74,17 @@ describe("puzzle solver", () => {
 
     const first = attemptPuzzleMove(LINE, state, "e2", "e4");
     expect(first.outcome).toBe("correct");
-    expect(first.state.nextMoveIndex).toBe(2);
-    expect(first.state.fen).toContain("4p3");
-    state = first.state;
+    expect(first.state.nextMoveIndex).toBe(1);
+    expect(first.state.fen).toBe(fenAfter(["e2e4"]));
+    expect(isPuzzleUserTurn(first.state)).toBe(false);
+    expect(attemptPuzzleMove(LINE, first.state, "g1", "f3").outcome).toBe(
+      "ignored",
+    );
+    expect(getPuzzleExpectedHint(LINE, first.state)).toBeNull();
+    state = advancePuzzleReply(LINE, first.state);
+    expect(state.nextMoveIndex).toBe(2);
+    expect(state.fen).toBe(fenAfter(["e2e4", "e7e5"]));
+    expect(advancePuzzleReply(LINE, state)).toBe(state);
     const solved = attemptPuzzleMove(LINE, state, "g1", "f3");
     expect(solved.outcome).toBe("solved");
     expect(solved.state.solved).toBe(true);
@@ -77,7 +114,8 @@ describe("puzzle solver", () => {
 
     const good = attemptPuzzleMove(LINE, retried, "e2", "e4");
     expect(good.outcome).toBe("correct");
-    const done = attemptPuzzleMove(LINE, good.state, "g1", "f3");
+    const afterReply = advancePuzzleReply(LINE, good.state);
+    const done = attemptPuzzleMove(LINE, afterReply, "g1", "f3");
     expect(done.state.solved).toBe(true);
     expect(isFirstTryPuzzle(done.state)).toBe(false);
     expect(puzzleAttemptCount(done.state)).toBe(2);
@@ -115,6 +153,89 @@ describe("puzzle solver", () => {
     const afterWrong = revealPuzzleSolution(LINE, wrong.state);
     expect(afterWrong.failedNow).toBe(false);
     expect(afterWrong.state.revealed).toBe(true);
+  });
+});
+
+describe("multi-move puzzle ply sequence", () => {
+  function playExact(puzzle: PuzzleRecord) {
+    let state = createPuzzleState(puzzle);
+    const fens: string[] = [];
+    const outcomes: string[] = [];
+    for (let i = 0; i < puzzle.moves.length; i += 1) {
+      const uci = puzzle.moves[i];
+      const expectedFen = fenAfter(puzzle.moves.slice(0, i + 1));
+      if (i % 2 === 0) {
+        const result = attemptPuzzleMove(
+          puzzle,
+          state,
+          uci.slice(0, 2),
+          uci.slice(2, 4),
+        );
+        outcomes.push(result.outcome);
+        state = result.state;
+      } else {
+        const next = advancePuzzleReply(puzzle, state);
+        expect(next).not.toBe(state);
+        state = next;
+      }
+      expect(state.nextMoveIndex).toBe(i + 1);
+      expect(state.fen).toBe(expectedFen);
+      fens.push(state.fen);
+    }
+    return { state, fens, outcomes };
+  }
+
+  it("2 user moves: plays user ply, reply ply, user ply, reply ply without skipping", () => {
+    const puzzle = synthetic("p2", ["e2e4", "e7e5", "g1f3", "b8c6"]);
+    const { state, fens, outcomes } = playExact(puzzle);
+    expect(outcomes).toEqual(["correct", "correct"]);
+    expect(fens).toEqual([
+      fenAfter(["e2e4"]),
+      fenAfter(["e2e4", "e7e5"]),
+      fenAfter(["e2e4", "e7e5", "g1f3"]),
+      fenAfter(["e2e4", "e7e5", "g1f3", "b8c6"]),
+    ]);
+    expect(state.nextMoveIndex).toBe(4);
+    expect(state.solved).toBe(true);
+  });
+
+  it("3 user moves: solves on the final user move with no leftover ply", () => {
+    const puzzle = synthetic("p3", [
+      "e2e4",
+      "e7e5",
+      "g1f3",
+      "b8c6",
+      "f1b5",
+    ]);
+    const { state, fens, outcomes } = playExact(puzzle);
+    expect(outcomes).toEqual(["correct", "correct", "solved"]);
+    expect(fens).toHaveLength(5);
+    expect(fens[4]).toBe(
+      fenAfter(["e2e4", "e7e5", "g1f3", "b8c6", "f1b5"]),
+    );
+    expect(state.nextMoveIndex).toBe(5);
+    expect(state.solved).toBe(true);
+  });
+
+  it("4 user moves: keeps exactly one ply per state transition until the line ends", () => {
+    const puzzle = synthetic("p4", [
+      "e2e4",
+      "e7e5",
+      "g1f3",
+      "b8c6",
+      "f1b5",
+      "a7a6",
+      "b5a4",
+      "g8f6",
+    ]);
+    const { state, fens, outcomes } = playExact(puzzle);
+    expect(outcomes).toEqual(["correct", "correct", "correct", "correct"]);
+    expect(fens).toHaveLength(8);
+    for (let i = 0; i < fens.length; i += 1) {
+      expect(fens[i]).toBe(fenAfter(puzzle.moves.slice(0, i + 1)));
+    }
+    expect(state.nextMoveIndex).toBe(8);
+    expect(state.solved).toBe(true);
   });
 });
 

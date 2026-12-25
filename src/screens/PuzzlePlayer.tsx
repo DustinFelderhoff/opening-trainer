@@ -9,11 +9,13 @@ import { Button, Eyebrow, PlayerHeader } from "../components/ui";
 import type { PuzzleRecord } from "../lib/codec";
 import type { CoachPuzzle } from "../lib/coachPack";
 import {
+  advancePuzzleReply,
   attemptPuzzleMove,
   createPuzzleState,
   failureAttempts,
   getPuzzleExpectedHint,
   isFirstTryPuzzle,
+  isPuzzleUserTurn,
   puzzleAttemptCount,
   puzzlePanelState,
   puzzleSolverColor,
@@ -125,12 +127,56 @@ export function PuzzlePlayer({
     );
   };
 
+  const finishSolved = (state: PuzzlePlayerState) => {
+    const firstTry = isFirstTryPuzzle(state);
+    const reward = onRecordAttempt(
+      puzzle,
+      {
+        solved: true,
+        firstTrySolved: firstTry,
+        attempts: firstTry ? 1 : puzzleAttemptCount(state),
+        gradeCard: firstTry,
+      },
+      isPotd,
+      potdDate,
+      fromToday,
+    );
+    setResult({
+      solved: true,
+      firstTry,
+      revealed: false,
+      xpGained: reward.xpGained,
+      potdBonus: Boolean(reward.potdBonus),
+      unlockedBadgeIds: reward.unlockedBadgeIds,
+    });
+    setFeedback(
+      reward.xpGained > 0
+        ? `Solved! +${reward.xpGained} XP${reward.potdBonus ? " · +5 XP puzzle of the day" : ""}.`
+        : firstTry
+          ? "Solved — no XP for this attempt."
+          : "Solved — no XP because this puzzle was already attempted.",
+    );
+    onSolved?.(firstTry);
+  };
+
+  // Opponent replies play automatically, one ply at a time, after each user move.
+  useEffect(() => {
+    if (player.solved || player.revealed || isPuzzleUserTurn(player)) return;
+    const timer = window.setTimeout(() => {
+      const current = playerRef.current;
+      const next = advancePuzzleReply(puzzle, current);
+      if (next === current) return;
+      updatePlayer(next);
+      setFeedback(next.message);
+      if (next.solved) finishSolved(next);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [player, puzzle]);
+
   const attemptMove = (from: string, to: string): AttemptOutcome => {
     const current = playerRef.current;
-    if (result) return "ignored";
-    const attempt = attemptPuzzleMove(puzzle, current, from, to, {
-      firstMoveOnly: Boolean(coachPuzzle),
-    });
+    if (result || !isPuzzleUserTurn(current)) return "ignored";
+    const attempt = attemptPuzzleMove(puzzle, current, from, to);
     if (attempt.outcome === "illegal") {
       setFeedback(attempt.message);
       return "ignored";
@@ -152,41 +198,13 @@ export function PuzzlePlayer({
     setHintVisible(false);
     setFeedback(attempt.message);
     if (attempt.state.solved) {
-      const firstTry = isFirstTryPuzzle(attempt.state);
-      const reward = onRecordAttempt(
-        puzzle,
-        {
-          solved: true,
-          firstTrySolved: firstTry,
-          attempts: firstTry ? 1 : puzzleAttemptCount(attempt.state),
-          gradeCard: firstTry,
-        },
-        isPotd,
-        potdDate,
-        fromToday,
-      );
-      setResult({
-        solved: true,
-        firstTry,
-        revealed: false,
-        xpGained: reward.xpGained,
-        potdBonus: Boolean(reward.potdBonus),
-        unlockedBadgeIds: reward.unlockedBadgeIds,
-      });
-      setFeedback(
-        reward.xpGained > 0
-          ? `Solved! +${reward.xpGained} XP${reward.potdBonus ? " · +5 XP puzzle of the day" : ""}.`
-          : firstTry
-            ? "Solved — no XP for this attempt."
-            : "Solved — no XP because this puzzle was already attempted.",
-      );
-      onSolved?.(firstTry);
+      finishSolved(attempt.state);
     }
     return "correct";
   };
 
   const handleReveal = () => {
-    if (result) return;
+    if (result || !isPuzzleUserTurn(playerRef.current)) return;
     const current = playerRef.current;
     const revealed = revealPuzzleSolution(puzzle, current);
     updatePlayer(revealed.state);
@@ -215,6 +233,7 @@ export function PuzzlePlayer({
   };
 
   const handleHint = () => {
+    if (result || !isPuzzleUserTurn(playerRef.current)) return;
     setHintVisible(true);
     const hint = getPuzzleExpectedHint(puzzle, playerRef.current);
     if (hint) setFeedback(`Hint: ${hint.san} (${hint.from} → ${hint.to}).`);
@@ -222,9 +241,10 @@ export function PuzzlePlayer({
 
   const solverColor = puzzleSolverColor(puzzle.fen);
   const terminal = Boolean(result);
+  const waitingReply = !terminal && !isPuzzleUserTurn(player);
   const panelState = puzzlePanelState({ showFailure, terminal });
   const activeFailed = panelState.activeFailed;
-  const hint = hintVisible ? getPuzzleExpectedHint(puzzle, player) : null;
+  const hint = hintVisible && !waitingReply ? getPuzzleExpectedHint(puzzle, player) : null;
   const markers: BoardMarker[] = hint
     ? [
         { square: hint.from, kind: "danger" },
@@ -284,7 +304,7 @@ export function PuzzlePlayer({
         <ChessBoard
           fen={player.fen}
           orientation={solverColor}
-          interactiveColor={terminal ? undefined : solverColor}
+          interactiveColor={terminal || waitingReply ? undefined : solverColor}
           markers={markers}
           arrows={arrows}
           animatePosition

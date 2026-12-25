@@ -48,10 +48,15 @@ export interface PuzzleAttemptReward {
   potdBonus?: boolean;
 }
 
+export function isPuzzleUserTurn(state: PuzzlePlayerState): boolean {
+  return state.nextMoveIndex % 2 === 0;
+}
+
 export function getPuzzleExpectedHint(
   puzzle: PuzzleRecord,
   state: PuzzlePlayerState,
 ): PuzzleHint | null {
+  if (!isPuzzleUserTurn(state)) return null;
   return expectedHint(puzzle, state.fen, state.nextMoveIndex);
 }
 
@@ -68,6 +73,16 @@ export function parseUci(uci: string): ParsedUci | null {
     to: uci.slice(2, 4) as Square,
     ...(uci.length > 4 ? { promotion: uci[4] as "q" | "r" | "b" | "n" } : {}),
   };
+}
+
+function playUci(fen: string, uci: string): string | null {
+  try {
+    const chess = new Chess(fen);
+    chess.move(uci);
+    return chess.fen();
+  } catch {
+    return null;
+  }
 }
 
 export function puzzleSolverColor(fen: string): Color {
@@ -90,15 +105,8 @@ export function createPuzzleState(puzzle: PuzzleRecord): PuzzlePlayerState {
 function expectedHint(puzzle: PuzzleRecord, fen: string, moveIndex: number): PuzzleHint | null {
   const uci = puzzle.moves[moveIndex];
   if (!uci) return null;
-  const parsed = parseUci(uci);
-  if (!parsed) return null;
   try {
-    const chess = new Chess(fen);
-    const move = chess.move({
-      from: parsed.from,
-      to: parsed.to,
-      ...(parsed.promotion ? { promotion: parsed.promotion } : {}),
-    });
+    const move = new Chess(fen).move(uci);
     return {
       from: move.from,
       to: move.to,
@@ -127,9 +135,8 @@ export function attemptPuzzleMove(
   state: PuzzlePlayerState,
   from: string,
   to: string,
-  options: { firstMoveOnly?: boolean } = {},
 ): PuzzleAttemptResult {
-  if (state.solved || state.revealed) {
+  if (state.solved || state.revealed || !isPuzzleUserTurn(state)) {
     return { outcome: "ignored", state, failedNow: false, message: state.message };
   }
   const expectedUci = puzzle.moves[state.nextMoveIndex];
@@ -171,22 +178,13 @@ export function attemptPuzzleMove(
   const playedUci = `${played.from}${played.to}${played.promotion ?? ""}`;
   const playedIsMate = chess.isCheckmate();
 
-  const expectedChess = new Chess(state.fen);
-  const expectedParsed = parseUci(expectedUci);
   let expectedIsMate = false;
-  if (expectedParsed) {
-    try {
-      expectedChess.move({
-        from: expectedParsed.from,
-        to: expectedParsed.to,
-        ...(expectedParsed.promotion
-          ? { promotion: expectedParsed.promotion }
-          : {}),
-      });
-      expectedIsMate = expectedChess.isCheckmate();
-    } catch {
-      expectedIsMate = false;
-    }
+  try {
+    const expectedChess = new Chess(state.fen);
+    expectedChess.move(expectedUci);
+    expectedIsMate = expectedChess.isCheckmate();
+  } catch {
+    expectedIsMate = false;
   }
   const accepted =
     playedUci === expectedUci || (expectedIsMate && playedIsMate);
@@ -208,68 +206,43 @@ export function attemptPuzzleMove(
     };
   }
 
-  if (options.firstMoveOnly) {
-    // PZ-1: the first solution move solves the puzzle; play out the rest of the
-    // solution line (opponent reply and continuation) so the board shows it.
-    for (let i = state.nextMoveIndex + 1; i < puzzle.moves.length; i += 1) {
-      const parsed = parseUci(puzzle.moves[i]);
-      if (!parsed) break;
-      try {
-        chess.move({
-          from: parsed.from,
-          to: parsed.to,
-          ...(parsed.promotion ? { promotion: parsed.promotion } : {}),
-        });
-      } catch {
-        break;
-      }
-    }
-    return {
-      outcome: "solved",
-      state: {
-        ...state,
-        fen: chess.fen(),
-        nextMoveIndex: puzzle.moves.length,
-        solved: true,
-        hint: null,
-        message: "Correct!",
-      },
-      failedNow: false,
-      message: "Correct!",
-    };
-  }
-
-  // Auto-play the opponent reply (moves[1], moves[3], ...) after each solver move.
-  let nextIndex = state.nextMoveIndex + 1;
-  if (nextIndex < puzzle.moves.length) {
-    const reply = parseUci(puzzle.moves[nextIndex]);
-    if (reply) {
-      try {
-        chess.move({
-          from: reply.from,
-          to: reply.to,
-          ...(reply.promotion ? { promotion: reply.promotion } : {}),
-        });
-        nextIndex += 1;
-      } catch {
-        // A malformed reply should not crash the puzzle; keep current position.
-      }
-    }
-  }
-  const solved = nextIndex >= puzzle.moves.length;
+  // Apply exactly one ply (the user's move). The opponent reply is advanced
+  // separately, one ply at a time, by advancePuzzleReply.
+  const nextMoveIndex = state.nextMoveIndex + 1;
+  const solved = nextMoveIndex >= puzzle.moves.length;
   const message = solved ? "Solved!" : "Correct — keep going.";
   return {
     outcome: solved ? "solved" : "correct",
     state: {
       ...state,
       fen: chess.fen(),
-      nextMoveIndex: nextIndex,
+      nextMoveIndex,
       solved,
       hint: null,
       message,
     },
     failedNow: false,
     message,
+  };
+}
+
+/** Plays the pending opponent reply (odd move index) as one animated ply. */
+export function advancePuzzleReply(
+  puzzle: PuzzleRecord,
+  state: PuzzlePlayerState,
+): PuzzlePlayerState {
+  if (state.solved || state.revealed || isPuzzleUserTurn(state)) return state;
+  const fen = playUci(state.fen, puzzle.moves[state.nextMoveIndex] ?? "");
+  if (!fen) return state;
+  const nextMoveIndex = state.nextMoveIndex + 1;
+  const solved = nextMoveIndex >= puzzle.moves.length;
+  return {
+    ...state,
+    fen,
+    nextMoveIndex,
+    solved,
+    hint: null,
+    message: solved ? "Solved!" : "Correct — keep going.",
   };
 }
 
@@ -282,20 +255,11 @@ export function revealPuzzleSolution(
     return { outcome: "ignored", state, failedNow: false, message: state.message };
   }
   const hint = expectedHint(puzzle, state.fen, state.nextMoveIndex);
-  const chess = new Chess(state.fen);
+  let fen = state.fen;
   for (let i = state.nextMoveIndex; i < puzzle.moves.length; i += 1) {
-    const parsed = parseUci(puzzle.moves[i]);
-    if (!parsed) continue;
-    try {
-      chess.move({
-        from: parsed.from,
-        to: parsed.to,
-        ...(parsed.promotion ? { promotion: parsed.promotion } : {}),
-      });
-    } catch {
-      // Stop auto-play if a solution UCI is malformed.
-      break;
-    }
+    const nextFen = playUci(fen, puzzle.moves[i]);
+    if (!nextFen) break;
+    fen = nextFen;
   }
   const failedNow = !state.failed;
   const message = hint
@@ -305,7 +269,7 @@ export function revealPuzzleSolution(
     outcome: "ignored",
     state: {
       ...state,
-      fen: chess.fen(),
+      fen,
       nextMoveIndex: puzzle.moves.length,
       failed: true,
       revealed: true,

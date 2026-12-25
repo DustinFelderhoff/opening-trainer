@@ -1,0 +1,241 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { Chess } from "chess.js";
+import { describe, expect, it, vi } from "vitest";
+import type { PuzzleRecord } from "../lib/codec";
+import { createPuzzleState, type PuzzlePlayerState } from "../lib/puzzle";
+import { PuzzlePlayer } from "./PuzzlePlayer";
+
+const { harness } = vi.hoisted(() => ({
+  harness: {
+    values: [] as unknown[],
+    index: 0,
+    updates: [] as Array<{ slot: number; value: unknown }>,
+    effects: [] as Array<{ cb: () => void | (() => void); deps?: unknown[] }>,
+    board: null as Record<string, unknown> | null,
+  },
+}));
+
+vi.mock("react", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react")>();
+  return {
+    ...actual,
+    useState: (initial: unknown) => {
+      void initial;
+      const slot = harness.index++;
+      const value = harness.values[slot];
+      return [
+        value,
+        (next: unknown) => {
+          const resolved =
+            typeof next === "function"
+              ? (next as (current: unknown) => unknown)(value)
+              : next;
+          harness.updates.push({ slot, value: resolved });
+        },
+      ];
+    },
+    useEffect: (cb: () => void | (() => void), deps?: unknown[]) => {
+      harness.effects.push({ cb, deps });
+    },
+  } as unknown as typeof actual;
+});
+
+vi.mock("../components/ChessBoard", () => ({
+  ChessBoard: (props: Record<string, unknown>) => {
+    harness.board = props;
+    return null;
+  },
+}));
+
+const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+function fenAfter(plies: string[]): string {
+  const chess = new Chess(START_FEN);
+  for (const uci of plies) {
+    chess.move({
+      from: uci.slice(0, 2) as never,
+      to: uci.slice(2, 4) as never,
+    });
+  }
+  return chess.fen();
+}
+
+const PUZZLE: PuzzleRecord = {
+  id: "p-multi",
+  fen: START_FEN,
+  moves: ["e2e4", "e7e5", "g1f3", "b8c6"],
+  rating: 1000,
+  band: "1000-1199",
+  focus: "middlegame-tactics",
+  themes: [],
+};
+
+function renderPlayer(
+  values: unknown[],
+  handlers: {
+    onRecordAttempt: ReturnType<typeof vi.fn>;
+    onNext?: () => void;
+    onSolved?: (firstTry: boolean) => void;
+  },
+) {
+  harness.values = values;
+  harness.index = 0;
+  harness.updates = [];
+  harness.effects = [];
+  harness.board = null;
+  const markup = renderToStaticMarkup(
+    <PuzzlePlayer
+      puzzle={PUZZLE}
+      onRecordAttempt={
+        handlers.onRecordAttempt as unknown as Parameters<
+          typeof PuzzlePlayer
+        >[0]["onRecordAttempt"]
+      }
+      onExit={() => {}}
+      onNext={handlers.onNext}
+      onSolved={handlers.onSolved}
+    />,
+  );
+  expect(harness.index).toBe(5);
+  return {
+    markup,
+    board: harness.board!,
+    updates: harness.updates,
+    effects: harness.effects,
+  };
+}
+
+function apply(values: unknown[], updates: Array<{ slot: number; value: unknown }>) {
+  const next = [...values];
+  for (const update of updates) next[update.slot] = update.value;
+  return next;
+}
+
+describe("PuzzlePlayer ply-by-ply replies", () => {
+  it("plays user move, then one animated reply ply, then the next user move", () => {
+    const player = createPuzzleState(PUZZLE);
+    let values: unknown[] = [player, player.message, false, false, null];
+    const onRecordAttempt = vi.fn((..._args: unknown[]) => ({
+      xpGained: 10,
+      unlockedBadgeIds: [] as string[],
+    }));
+    const onSolved = vi.fn();
+    const onNext = vi.fn();
+
+    let view = renderPlayer(values, { onRecordAttempt, onSolved, onNext });
+    expect(view.board.fen).toBe(START_FEN);
+    expect(view.board.interactiveColor).toBe("white");
+
+    // User plays the first move: only that ply is applied immediately.
+    const first = view.board.onAttempt as (from: string, to: string) => string;
+    expect(first("e2", "e4")).toBe("correct");
+    values = apply(values, view.updates);
+    view = renderPlayer(values, { onRecordAttempt, onSolved, onNext });
+    expect(view.board.fen).toBe(fenAfter(["e2e4"]));
+    expect(view.board.fen).not.toBe(fenAfter(["e2e4", "e7e5"]));
+    expect(view.board.interactiveColor).toBeUndefined();
+    expect((view.board.onAttempt as (f: string, t: string) => string)("g1", "f3")).toBe(
+      "ignored",
+    );
+
+    // The reply is scheduled on a timer, one ply at a time.
+    const setTimeoutSpy = vi.fn((_cb: () => void, _ms: number) => 7);
+    const clearTimeoutSpy = vi.fn((_id: number) => {});
+    vi.stubGlobal("window", {
+      setTimeout: setTimeoutSpy,
+      clearTimeout: clearTimeoutSpy,
+    });
+    try {
+      const cleanup = view.effects[1].cb();
+      expect(setTimeoutSpy).toHaveBeenCalledTimes(1);
+      expect(setTimeoutSpy.mock.calls[0][1]).toBe(350);
+      setTimeoutSpy.mock.calls[0][0]();
+      if (typeof cleanup === "function") cleanup();
+      expect(clearTimeoutSpy).toHaveBeenCalledWith(7);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    values = apply(values, view.updates);
+    view = renderPlayer(values, { onRecordAttempt, onSolved, onNext });
+    expect(view.board.fen).toBe(fenAfter(["e2e4", "e7e5"]));
+    expect(view.board.interactiveColor).toBe("white");
+    expect(onRecordAttempt).not.toHaveBeenCalled();
+
+    // Second user move, then the final reply solves and grades the puzzle.
+    const second = view.board.onAttempt as (from: string, to: string) => string;
+    expect(second("g1", "f3")).toBe("correct");
+    values = apply(values, view.updates);
+    view = renderPlayer(values, { onRecordAttempt, onSolved, onNext });
+    expect(view.board.fen).toBe(fenAfter(["e2e4", "e7e5", "g1f3"]));
+    expect(onRecordAttempt).not.toHaveBeenCalled();
+
+    const setTimeoutSpy2 = vi.fn((_cb: () => void, _ms: number) => 8);
+    vi.stubGlobal("window", {
+      setTimeout: setTimeoutSpy2,
+      clearTimeout: vi.fn((_id: number) => {}),
+    });
+    try {
+      view.effects[1].cb();
+      setTimeoutSpy2.mock.calls[0][0]();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    values = apply(values, view.updates);
+    view = renderPlayer(values, { onRecordAttempt, onSolved, onNext });
+    expect(view.board.fen).toBe(
+      fenAfter(["e2e4", "e7e5", "g1f3", "b8c6"]),
+    );
+    expect(view.board.interactiveColor).toBeUndefined();
+    expect(onRecordAttempt).toHaveBeenCalledTimes(1);
+    expect(onRecordAttempt.mock.calls[0][1]).toEqual({
+      solved: true,
+      firstTrySolved: true,
+      attempts: 1,
+      gradeCard: true,
+    });
+    expect(onSolved).toHaveBeenCalledWith(true);
+    expect(view.markup).toContain("Solved on the first try");
+  });
+
+  it("marks a 1-ply boss puzzle solved on the user move without scheduling a reply", () => {
+    const mate: PuzzleRecord = {
+      ...PUZZLE,
+      id: "p-mate",
+      fen: "7k/8/5KQ1/8/8/8/8/R7 w - - 0 1",
+      moves: ["g6g7"],
+    };
+    const player = createPuzzleState(mate);
+    const values: unknown[] = [player, player.message, false, false, null];
+    const onRecordAttempt = vi.fn(() => ({
+      xpGained: 10,
+      unlockedBadgeIds: [],
+    }));
+    harness.values = values;
+    harness.index = 0;
+    harness.updates = [];
+    harness.effects = [];
+    harness.board = null;
+    renderToStaticMarkup(
+      <PuzzlePlayer
+        puzzle={mate}
+        onRecordAttempt={
+          onRecordAttempt as unknown as Parameters<
+            typeof PuzzlePlayer
+          >[0]["onRecordAttempt"]
+        }
+        onExit={() => {}}
+      />,
+    );
+    const onAttempt = harness.board!.onAttempt as (
+      from: string,
+      to: string,
+    ) => string;
+    expect(onAttempt("g6", "g7")).toBe("correct");
+    expect(onRecordAttempt).toHaveBeenCalledTimes(1);
+    const solvedState = harness.updates.find(
+      (update) => update.slot === 0,
+    )?.value as PuzzlePlayerState;
+    expect(solvedState.solved).toBe(true);
+    expect(solvedState.nextMoveIndex).toBe(1);
+  });
+});

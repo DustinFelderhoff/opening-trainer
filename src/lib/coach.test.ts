@@ -21,7 +21,11 @@ import {
 } from "./openingCard";
 import { commitCoachOpeningCardAttempt, commitCoachPuzzleAttempt, emptyProgress } from "./progress";
 import { newCard } from "./srs";
-import { attemptPuzzleMove, createPuzzleState } from "./puzzle";
+import {
+  advancePuzzleReply,
+  attemptPuzzleMove,
+  createPuzzleState,
+} from "./puzzle";
 import { buildCrushPuzzles } from "./coach/puzzles";
 
 const START = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -437,18 +441,18 @@ describe("coach history, puzzles and SRS grading", () => {
     expect(fail.streak.current).toBe(0);
   });
 
-  it("solves a personal puzzle on the first solution move and plays the line", () => {
+  it("plays a personal puzzle line one ply at a time", () => {
     const record = mapCoachPackPuzzles(syntheticPack())[0].record;
     const state = createPuzzleState(record);
-    const wrong = attemptPuzzleMove(record, state, "a2", "a3", {
-      firstMoveOnly: true,
-    });
+    const wrong = attemptPuzzleMove(record, state, "a2", "a3");
     expect(wrong.outcome).toBe("wrong");
-    const ok = attemptPuzzleMove(record, wrong.state, "e2", "e4", {
-      firstMoveOnly: true,
-    });
-    expect(ok.outcome).toBe("solved");
-    expect(ok.state.solved).toBe(true);
-    expect(ok.state.fen).toContain("4p3");
+    const ok = attemptPuzzleMove(record, wrong.state, "e2", "e4");
+    expect(ok.outcome).toBe("correct");
+    expect(ok.state.nextMoveIndex).toBe(1);
+    expect(ok.state.fen).not.toContain("4p3");
+    const reply = advancePuzzleReply(record, ok.state);
+    expect(reply.nextMoveIndex).toBe(2);
+    expect(reply.fen).toContain("4p3");
+    expect(reply.solved).toBe(true);
   });
 });
