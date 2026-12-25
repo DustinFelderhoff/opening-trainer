@@ -595,7 +595,7 @@ export function LondonTrainerView({
   const boardLabel = `${sideActive ? "Side lesson board" : `Chessboard for ${node.id}`}. ${displayFen.split(" ")[1] === "b" ? "Black" : "White"} to move.`;
   const activeEngineLabel = sideActive ? sideEngineLabel : engineLabel;
   const enginePart = activeEngineLabel
-    ? ` Engine: ${activeEngineLabel}.`
+    ? ` Best: ${activeEngineLabel}.`
     : "";
   const boardDescription = sideActive
     ? `London side lesson. Play White. Accepted only inside this side drill.${enginePart}`

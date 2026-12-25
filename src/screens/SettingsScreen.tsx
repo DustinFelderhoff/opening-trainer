@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AppVersionSection } from "../components/AppVersionSection";
+import { ExplainSettings } from "../components/ExplainSettings";
 import { Card } from "../components/Card";
 import { UsernameField } from "../components/UsernameField";
 import {
@@ -564,6 +565,8 @@ export function SettingsScreen({
           )}
         </div>
       </section>
+
+      <ExplainSettings />
 
       <section
         id="rewards"

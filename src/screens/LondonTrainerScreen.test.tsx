@@ -612,7 +612,10 @@ describe("LondonTrainerView", () => {
     expect(decoded(choiceOut)).toContain(choiceNode.why);
     expect(decoded(choiceOut)).not.toContain(choiceNode.engine.label!);
     expect(String(boardProps.current?.ariaDescription)).toContain(
-      `Engine: ${choiceNode.engine.label!}`,
+      `Best: ${choiceNode.engine.label!}`,
+    );
+    expect(String(boardProps.current?.ariaDescription)).not.toMatch(
+      /Engine:/i,
     );
 
     const exceptionOut = renderView(
@@ -626,7 +629,10 @@ describe("LondonTrainerView", () => {
     expect(decoded(exceptionOut)).toContain(exceptionNode.why);
     expect(decoded(exceptionOut)).not.toContain(exceptionNode.engine.label!);
     expect(String(boardProps.current?.ariaDescription)).toContain(
-      `Engine: ${exceptionNode.engine.label!}`,
+      `Best: ${exceptionNode.engine.label!}`,
+    );
+    expect(String(boardProps.current?.ariaDescription)).not.toMatch(
+      /Engine:/i,
     );
 
     const lesson = tree.sideLessons![0];
@@ -670,6 +676,9 @@ describe("LondonTrainerView", () => {
     expect(decoded(confirmOut)).not.toContain("[CONFIRM]");
     expect(String(boardProps.current?.ariaDescription)).toContain(
       "[CONFIRM] London exception",
+    );
+    expect(String(boardProps.current?.ariaDescription)).not.toMatch(
+      /Engine:/i,
     );
 
     onGrade.mockClear();
