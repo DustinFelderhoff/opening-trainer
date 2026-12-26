@@ -366,7 +366,7 @@ export function PracticeShell({
         title={title}
       />
       <CoachBubble {...coach} />
-      <div className="puzzle-board-area -mx-4">{children}</div>
+      <div className="puzzle-board-area">{children}</div>
       {customMeter ? (
         <div
           data-practice-meter

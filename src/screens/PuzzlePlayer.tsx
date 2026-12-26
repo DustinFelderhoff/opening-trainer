@@ -334,7 +334,7 @@ export function PuzzlePlayer({
         }
       />
 
-      <div className="puzzle-board-area -mx-4">
+      <div className="puzzle-board-area">
         <ChessBoard
           fen={player.fen}
           orientation={solverColor}

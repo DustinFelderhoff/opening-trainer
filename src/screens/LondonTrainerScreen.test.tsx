@@ -405,7 +405,7 @@ describe("LondonTrainerView", () => {
       expect(out.match(/h-28/g), state.mode).toHaveLength(2);
       expect(out, state.mode).not.toContain("h-20");
       expect(out, state.mode).toContain(
-        '<div class="puzzle-board-area -mx-4"></div>',
+        '<div class="puzzle-board-area"></div>',
       );
     }
   });
@@ -529,7 +529,7 @@ describe("LondonTrainerView", () => {
     expect(boardProps.current?.interactiveColor).toBeUndefined();
     expect(boardProps.current?.fen).toBe(state.finalFen);
     expect(out).not.toContain('role="switch"');
-    expect(out).toContain('<div class="puzzle-board-area -mx-4"></div>');
+    expect(out).toContain('<div class="puzzle-board-area"></div>');
   });
 
   it("browses the node path read-only with Reviewing/Starting position", () => {
@@ -1235,7 +1235,7 @@ describe("LondonTrainerView", () => {
       "Next family",
     ]);
     expect(out).toContain('data-side-options');
-    expect(out).toContain('<div class="puzzle-board-area -mx-4"></div>');
+    expect(out).toContain('<div class="puzzle-board-area"></div>');
   });
 
   it("shows no deviation badge on a normal <=15cp node", () => {

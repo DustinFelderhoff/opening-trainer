@@ -195,7 +195,7 @@ export function OpeningCardPlayer({
         }
       />
 
-      <div className="puzzle-board-area -mx-4">
+      <div className="puzzle-board-area">
         <ChessBoard
           {...boardProps}
           overlayExtension={

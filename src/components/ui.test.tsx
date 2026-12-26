@@ -706,7 +706,7 @@ describe("PracticeShell", () => {
     expect(out.match(/role="progressbar"/g)).toHaveLength(1);
     expect(out).toContain('aria-label="Drill progress"');
     expect(out).toContain("puzzle-board-area");
-    expect(out).toContain("-mx-4");
+    expect(out).not.toContain("-mx-4");
     expect(out).toContain("min-h-12");
     expect(out).toContain("h-11");
     expect(out).toContain("h-12");
