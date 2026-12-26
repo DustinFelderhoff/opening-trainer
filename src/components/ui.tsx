@@ -302,9 +302,9 @@ export function Toggle({
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="flex min-h-11 shrink-0 items-center gap-2 rounded-control text-body font-semibold text-ink transition-colors hover:bg-paper"
+      className="flex min-h-12 w-full items-center justify-between gap-3 rounded-control text-body font-semibold text-ink transition-colors hover:bg-paper"
     >
-      <span className="flex flex-col text-left">
+      <span className="flex min-w-0 flex-1 flex-col text-left">
         {label}
         {description ? (
           <span className="font-normal text-ink-soft">{description}</span>
@@ -312,13 +312,15 @@ export function Toggle({
       </span>
       <span
         aria-hidden="true"
-        className={`relative h-5 w-9 rounded-full transition-colors ${
-          checked ? "bg-pine-light" : "bg-ink-soft/60"
+        className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${
+          checked
+            ? "border-pine-light bg-pine-light"
+            : "border-ink-soft bg-ink-soft/60"
         }`}
       >
         <span
-          className={`absolute top-0.5 h-4 w-4 rounded-full bg-ink transition-transform ${
-            checked ? "translate-x-4" : "translate-x-0.5"
+          className={`absolute top-0.5 h-5 w-5 rounded-full bg-ink transition-transform ${
+            checked ? "translate-x-5" : "translate-x-0.5"
           }`}
         />
       </span>

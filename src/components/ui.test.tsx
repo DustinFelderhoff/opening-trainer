@@ -776,7 +776,11 @@ describe("Toggle", () => {
     expect(off).toContain('type="button"');
     expect(off).toContain('role="switch"');
     expect(off).toContain('aria-checked="false"');
-    expect(off).toContain("min-h-11");
+    expect(off).toContain("min-h-12");
+    expect(off).toContain("w-full");
+    expect(off).toContain("justify-between");
+    expect(off).toContain("min-w-0 flex-1");
+    expect(off).not.toContain("shrink-0 items-center gap-2");
     expect(off).toContain("rounded-control");
     expect(off).toContain("text-body");
     expect(off).toContain("hover:bg-paper");
@@ -790,7 +794,7 @@ describe("Toggle", () => {
     const on = html(<Toggle checked onChange={() => {}} label="Explain" />);
     expect(on).toContain('aria-checked="true"');
     expect(on).toContain("bg-pine-light");
-    expect(on).toContain("translate-x-4");
+    expect(on).toContain("translate-x-5");
     expect(on).toContain("bg-ink");
     expect(on).not.toContain("bg-ink-soft/60");
     expect(on).not.toContain("transition-transform bg-ink");

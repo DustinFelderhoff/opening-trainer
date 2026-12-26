@@ -31,10 +31,10 @@ describe("ExplainSettings", () => {
     expect(switches).toHaveLength(2);
     expect(switches[0]).toContain('aria-checked="true"');
     expect(switches[0]).toContain("Opening lessons");
-    expect(switches[0]).toContain("min-h-11");
+    expect(switches[0]).toContain("min-h-12");
     expect(switches[1]).toContain('aria-checked="false"');
     expect(switches[1]).toContain("Puzzles &amp; Crush");
-    expect(switches[1]).toContain("min-h-11");
+    expect(switches[1]).toContain("min-h-12");
     expect(out).not.toMatch(/Engine:/i);
     expect(out).not.toContain('type="checkbox"');
     expect(mocks.setMetaValue).not.toHaveBeenCalled();
