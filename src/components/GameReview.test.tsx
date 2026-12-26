@@ -524,7 +524,7 @@ describe("GameReview practice shell", () => {
     const markup = out.markup;
     expect(markup).toContain("player-screen");
     expect(markup).toContain("puzzle-board-area");
-    expect(markup).toContain("-mx-4");
+    expect(markup).not.toContain("-mx-4");
     expect(markup).toContain("data-coach-bubble");
     expect(markup.match(/h-28/g)?.length ?? 0).toBeGreaterThanOrEqual(2);
     expect(markup.match(/<h1/g)).toHaveLength(1);
