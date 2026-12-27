@@ -42,9 +42,9 @@ const LONDON_CHUNK_URL_RE = /\/assets\/[^/]*london[^/]*\.mjs$/i;
 // lazy-only and never precached: emit .mjs so Workbox globPatterns and the size
 // check (which match .js) leave them out of the offline shell. They are runtime
 // cached and warmed separately so precached screens can import them offline.
-const EXPLAIN_CHUNK_NAME_RE = /^(boardthreat|puzzleidea|explain|threats|punish)/i;
+const EXPLAIN_CHUNK_NAME_RE = /^(boardthreat|puzzleidea|explain|threats|punish|evalbar)/i;
 const EXPLAIN_CHUNK_URL_RE =
-  /\/assets\/(?:BoardThreat|PuzzleIdea|explainFeatures|explainPrefs|threats|punish)-[^/]*\.mjs$/i;
+  /\/assets\/(?:BoardThreat|PuzzleIdea|explainFeatures|explainPrefs|threats|punish|EvalBar)-[^/]*\.mjs$/i;
 // Lazy checkpoint gate and its engine client are runtime-cached .mjs chunks:
 // emit .mjs so Workbox globPatterns and the size check leave them out of precache.
 const GATE_CHUNK_NAME_RE = /^(?:gateRunner|engine|engineSession)$/;

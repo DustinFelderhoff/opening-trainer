@@ -130,7 +130,7 @@ function renderPlayer(
       onSolved={handlers.onSolved}
     />,
   );
-  expect(harness.index).toBe(7);
+  expect(harness.index).toBe(9);
   return {
     markup,
     board: harness.board!,

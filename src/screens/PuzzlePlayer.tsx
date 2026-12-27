@@ -88,6 +88,10 @@ export function PuzzlePlayer({
   const [result, setResult] = useState<PuzzleResultView | null>(null);
   const [explainOn, setExplainOn] = useState(false);
   const [explainUi, setExplainUi] = useState<ExplainUi | null>(null);
+  const [evalOn, setEvalOn] = useState(false);
+  const [EvalLive, setEvalLive] = useState<
+    typeof import("../components/EvalBar").EvalBarLive | null
+  >(null);
 
   useEffect(() => {
     const fresh = createPuzzleState(puzzle);
@@ -175,8 +179,13 @@ export function PuzzlePlayer({
     const changed = (e: Event) => {
       const d = (e as CustomEvent<{ key: string; value: boolean }>).detail;
       if (d?.key === "explainPuzzlesCrush") setExplainOn(d.value);
+      if (d?.key === "showEvalBar") setEvalOn(d.value);
     };
     void read();
+    import("../lib/explainPrefs")
+      .then((m) => m.readExplainPref("showEvalBar"))
+      .then(setEvalOn)
+      .catch(() => {});
     window.addEventListener("explain-prefs-changed", changed);
     import("../components/explainFeatures")
       .then((m) => Promise.all([m.loadBoardThreat(), m.loadPuzzleIdea()]))
@@ -192,6 +201,19 @@ export function PuzzlePlayer({
       .catch(() => {});
     return () => window.removeEventListener("explain-prefs-changed", changed);
   }, []);
+
+  // The "who is ahead" bar is only fetched once, and only for a Crush result with the switch on.
+  const wantEval = evalOn && Boolean(result) && coachPuzzle?.type === "crush_puzzle";
+  useEffect(() => {
+    if (!wantEval || EvalLive) return;
+    let active = true;
+    import("../components/EvalBar")
+      .then((m) => active && setEvalLive(() => m.EvalBarLive))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [wantEval, EvalLive]);
 
   const attemptMove = (from: string, to: string): AttemptOutcome => {
     const current = playerRef.current;
@@ -397,6 +419,7 @@ export function PuzzlePlayer({
                   line={coachPuzzle.solutionUci}
                 />
               )}
+              {wantEval && EvalLive ? <EvalLive fen={player.fen} /> : null}
               {result.x === 0 && (
                 <p>
                   {result.s
