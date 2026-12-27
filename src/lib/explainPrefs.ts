@@ -1,10 +1,11 @@
 import { getMetaValue, setMetaValue } from "./storage";
 
-export type ExplainPrefKey = "explainOpeningLessons" | "explainPuzzlesCrush";
+export type ExplainPrefKey = "explainOpeningLessons" | "explainPuzzlesCrush" | "showEvalBar";
 
 export const EXPLAIN_DEFAULTS = {
   explainOpeningLessons: true,
   explainPuzzlesCrush: false,
+  showEvalBar: false,
 } as const;
 
 export const EXPLAIN_PREFS_EVENT = "explain-prefs-changed";
@@ -12,6 +13,7 @@ export const EXPLAIN_PREFS_EVENT = "explain-prefs-changed";
 export const EXPLAIN_PREF_KEYS: readonly ExplainPrefKey[] = [
   "explainOpeningLessons",
   "explainPuzzlesCrush",
+  "showEvalBar",
 ];
 
 /** Reads a saved explanation preference; missing, invalid or failed reads use the default. */

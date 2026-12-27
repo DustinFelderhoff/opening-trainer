@@ -27,6 +27,11 @@ const ROWS: Array<{
     label: "Puzzles & Crush",
     description: "Show an idea before the move and threats after you answer.",
   },
+  {
+    key: "showEvalBar",
+    label: "Who is ahead",
+    description: "Show a small bar of who is ahead after you answer a Crush puzzle.",
+  },
 ];
 
 function isPrefKey(value: unknown): value is ExplainPrefKey {

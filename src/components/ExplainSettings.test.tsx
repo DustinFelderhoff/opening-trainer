@@ -14,11 +14,11 @@ vi.mock("../lib/storage", () => ({
 import { ExplainSettings } from "./ExplainSettings";
 
 describe("ExplainSettings", () => {
-  it("renders two toggle switches with the planned defaults", () => {
+  it("renders three toggle switches with the planned defaults", () => {
     const out = renderToStaticMarkup(<ExplainSettings />);
     expect(out).toContain("Explanations");
     expect(out).toContain("Your progress is not affected.");
-    expect(out.match(/role="switch"/g)).toHaveLength(2);
+    expect(out.match(/role="switch"/g)).toHaveLength(3);
     expect(out).toContain("Opening lessons");
     expect(out).toContain(
       "Show attacks and unprotected pieces during opening lessons.",
@@ -28,7 +28,9 @@ describe("ExplainSettings", () => {
       "Show an idea before the move and threats after you answer.",
     );
     const switches = out.match(/<button[^>]*role="switch"[^>]*>.*?<\/button>/g) ?? [];
-    expect(switches).toHaveLength(2);
+    expect(switches).toHaveLength(3);
+    expect(switches[2]).toContain('aria-checked="false"');
+    expect(switches[2]).toContain("Who is ahead");
     expect(switches[0]).toContain('aria-checked="true"');
     expect(switches[0]).toContain("Opening lessons");
     expect(switches[0]).toContain("min-h-12");

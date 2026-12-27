@@ -27,10 +27,11 @@ describe("explainPrefs", () => {
     vi.unstubAllGlobals();
   });
 
-  it("defaults opening lessons ON and puzzles/Crush OFF", () => {
+  it("defaults opening lessons ON; puzzles/Crush and the who-is-ahead bar OFF", () => {
     expect(EXPLAIN_DEFAULTS).toEqual({
       explainOpeningLessons: true,
       explainPuzzlesCrush: false,
+      showEvalBar: false,
     });
   });
 
