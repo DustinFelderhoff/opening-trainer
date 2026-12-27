@@ -3,6 +3,8 @@ import { ChessBoard, type AttemptOutcome } from "../components/ChessBoard";
 import { HintIcon } from "../components/Icons";
 import {
   Button,
+  Eyebrow,
+  IconButton,
   Pill,
   PracticeShell,
   ScreenHeader,
@@ -11,22 +13,31 @@ import {
 } from "../components/ui";
 import { branchCopy } from "../copy/branchDrill";
 import {
+  BRANCH_DEPTHS,
+  DEFAULT_BRANCH_DEPTH,
   branchScenarios,
   branchSummary,
+  isFromYourGames,
+  orderedScenarios,
   pickNextScenario,
-  scenarioStatus,
-  type BranchStatus,
   runAttempt,
+  runGuide,
   runHint,
   runNode,
   runReply,
   scenarioById,
+  scenarioStatus,
   startRun,
   type BranchRun,
+  type BranchStatus,
+  type OwnCounts,
 } from "../lib/branchDrill";
+import { engineAdvance, loadEngineApi, type EngineApi } from "../lib/branchEngine";
+import { loadOwnCounts } from "../lib/branchOwn";
+import { readBranchDepth, writeBranchDepth } from "../lib/branchPrefs";
 import type { LondonContent } from "../lib/londonContent";
 import { londonCardId } from "../lib/londonSrs";
-import { correctMove, missMessage, patternForNode } from "../lib/londonTree";
+import { missMessage, patternForNode } from "../lib/londonTree";
 import { MASTERED_INTERVAL_DAYS, todayISO } from "../lib/srs";
 import type { ProgressData } from "../lib/types";
 
@@ -40,14 +51,20 @@ const STATUS_TONE: Record<BranchStatus, PillTone> = {
   mastered: "success",
 };
 
+interface Prefs {
+  depth: number;
+  own: OwnCounts;
+}
+
 export interface BranchDrillViewProps {
   content: LondonContent;
   progress?: ProgressData;
   /** Scenario id to start with; defaults to the picker's first choice. */
   scenarioId?: string;
-  /** Test seam: start from an existing run state. */
+  /** Test seams: start from a given run, depth, game counts or the reply list. */
   initialRun?: BranchRun;
-  /** Test seam: open the reply list first. */
+  initialDepth?: number;
+  initialOwn?: OwnCounts;
   initialList?: boolean;
   onIntroduce?: (nodeId: string) => void;
   onGrade?: (nodeId: string, passed: boolean) => void;
@@ -59,50 +76,119 @@ function known(nodeId: string, progress?: ProgressData): boolean {
   return Boolean(progress?.cards?.[id] || progress?.introduced?.[id]);
 }
 
-/** Reply drill: answer Black's reply, then their next reply, then stop after move 3. */
+/** Reply drill: answer Black's replies up to a chosen move, then keep going against the engine. */
 export function BranchDrillView({
   content,
   progress,
   scenarioId,
   initialRun,
+  initialDepth,
+  initialOwn,
   initialList = false,
   onIntroduce,
   onGrade,
   onExit,
 }: BranchDrillViewProps) {
   const { tree, patterns } = content;
-  const all = branchScenarios(tree);
+  const seed: Prefs | null =
+    initialRun || initialDepth !== undefined || initialOwn
+      ? { depth: initialDepth ?? initialRun?.depth ?? DEFAULT_BRANCH_DEPTH, own: initialOwn ?? {} }
+      : null;
+  const [prefs, setPrefs] = useState<Prefs | null>(seed);
   const [listOpen, setListOpen] = useState(initialList);
-  const [run, setRun] = useState<BranchRun | null>(() => {
-    if (initialRun) return initialRun;
-    const first =
-      (scenarioId ? scenarioById(tree, scenarioId) : null) ??
-      pickNextScenario(tree, progress ?? ({} as ProgressData), todayISO(), MASTERED_INTERVAL_DAYS);
-    return first ? startRun(tree, first) : null;
-  });
   const progressRef = useRef(progress);
   progressRef.current = progress;
   const introduced = useRef(new Set<string>());
+  const engineRef = useRef<EngineApi | null>(null);
+
+  const firstRun = (p: Prefs): BranchRun | null => {
+    const scenario =
+      (scenarioId ? scenarioById(tree, scenarioId, p.depth) : null) ??
+      pickNextScenario(tree, progress ?? ({} as ProgressData), todayISO(), MASTERED_INTERVAL_DAYS, {
+        depth: p.depth,
+        own: p.own,
+      });
+    return scenario ? startRun(tree, scenario, p.depth) : null;
+  };
+  const [run, setRun] = useState<BranchRun | null>(
+    () => initialRun ?? (seed ? firstRun(seed) : null),
+  );
 
   useEffect(() => {
-    if (run?.phase !== "reply") return;
-    const scenario = scenarioById(tree, run.scenarioId);
+    if (prefs) return;
+    let alive = true;
+    Promise.all([readBranchDepth(), loadOwnCounts(tree)])
+      .then(([depth, own]) => alive && setPrefs({ depth, own }))
+      .catch(() => alive && setPrefs({ depth: DEFAULT_BRANCH_DEPTH, own: {} }));
+    return () => {
+      alive = false;
+    };
+  }, [prefs, tree]);
+
+  useEffect(() => {
+    if (prefs && !run) setRun(firstRun(prefs));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefs]);
+
+  // Book replies: the opponent answers one ply at a time.
+  useEffect(() => {
+    if (!run || run.phase !== "reply" || run.engine) return;
+    const scenario = scenarioById(tree, run.scenarioId, run.depth);
     if (!scenario) return;
     const timer = window.setTimeout(
       () => setRun((current) => (current ? runReply(tree, scenario, current) : current)),
       REPLY_DELAY_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [run?.phase, run?.scenarioId, tree]);
+  }, [run?.phase, run?.scenarioId, run?.engine, tree]);
 
-  const scenario = run ? scenarioById(tree, run.scenarioId) : null;
-  if (!run || !scenario) {
+  // Past the book: the engine replies as the opponent, then lists the good moves.
+  useEffect(() => {
+    if (!run || !run.engine || (run.phase !== "reply" && run.phase !== "think")) return;
+    const controller = new AbortController();
+    const started = run;
+    void (async () => {
+      try {
+        engineRef.current ??= await loadEngineApi();
+        const next = await engineAdvance(started, engineRef.current, controller.signal);
+        if (controller.signal.aborted) return;
+        setRun((current) =>
+          current && current.fen === started.fen && current.phase === started.phase
+            ? next
+            : current,
+        );
+      } catch {
+        if (!controller.signal.aborted) {
+          setRun((current) =>
+            current && current.fen === started.fen
+              ? { ...current, phase: "done", engineError: true }
+              : current,
+          );
+        }
+      }
+    })();
+    return () => controller.abort();
+  }, [run?.phase, run?.engine, run?.fen]);
+
+  useEffect(
+    () => () => {
+      engineRef.current?.dispose();
+      engineRef.current = null;
+    },
+    [],
+  );
+
+  if (!prefs || !run) {
     return (
       <PracticeShell
         back={{ label: branchCopy.back, onClick: onExit }}
         title={branchCopy.title}
-        coach={{ heading: branchCopy.title, tone: "muted", children: branchCopy.empty }}
-        meter={{ value: 0, max: 1, label: branchCopy.empty }}
+        coach={{
+          heading: branchCopy.title,
+          tone: "muted",
+          children: prefs ? branchCopy.empty : branchCopy.loading,
+        }}
+        meter={{ value: 0, max: 1, label: branchCopy.title }}
         actions={null}
       >
         <div />
@@ -110,127 +196,165 @@ export function BranchDrillView({
     );
   }
 
-  const node = runNode(tree, scenario, run);
-  const newNode = !known(node.id, progress) && !introduced.current.has(node.id);
-  const index = Math.max(0, all.findIndex((item) => item.id === scenario.id));
+  const depth = prefs.depth;
+  const scenario = scenarioById(tree, run.scenarioId, run.depth);
+  const all = branchScenarios(tree, depth);
+  const today = todayISO();
+  const state = progress ?? ({} as ProgressData);
 
   const startScenario = (id: string | null | undefined) => {
-    const next = id ? scenarioById(tree, id) : null;
-    if (next) setRun(startRun(tree, next));
+    const next = id ? scenarioById(tree, id, depth) : null;
+    if (next) setRun(startRun(tree, next, depth));
     setListOpen(false);
+  };
+  const handleNext = () =>
+    startScenario(
+      pickNextScenario(tree, progressRef.current ?? ({} as ProgressData), todayISO(), MASTERED_INTERVAL_DAYS, {
+        excludeId: run.scenarioId,
+        depth,
+        own: prefs.own,
+      })?.id,
+    );
+  const changeDepth = (step: number) => {
+    const index = BRANCH_DEPTHS.indexOf(depth as (typeof BRANCH_DEPTHS)[number]);
+    const next = BRANCH_DEPTHS[Math.max(0, Math.min(BRANCH_DEPTHS.length - 1, index + step))];
+    if (next === depth) return;
+    setPrefs({ ...prefs, depth: next });
+    void writeBranchDepth(next).catch(() => undefined);
   };
 
   if (listOpen) {
-    const state = progress ?? ({} as ProgressData);
-    const today = todayISO();
-    const summary = branchSummary(tree, state, today, MASTERED_INTERVAL_DAYS);
+    const summary = branchSummary(tree, state, today, MASTERED_INTERVAL_DAYS, depth);
+    const ordered = orderedScenarios(tree, state, today, MASTERED_INTERVAL_DAYS, depth, prefs.own);
+    const mine = ordered.filter((item) => isFromYourGames(item, prefs.own));
+    const book = ordered.filter((item) => !isFromYourGames(item, prefs.own));
+    const row = (item: (typeof ordered)[number]) => {
+      const status = scenarioStatus(state, item, today, MASTERED_INTERVAL_DAYS);
+      const games = prefs.own[item.nodes[0]] ?? 0;
+      return (
+        <li key={item.id} data-branch-scenario={item.id}>
+          <Button
+            variant="secondary"
+            block
+            className="justify-between gap-3 text-left"
+            onClick={() => startScenario(item.id)}
+          >
+            <span className="min-w-0 flex-1 truncate">
+              {branchCopy.scenarioName(item.replies[0], item.replies[1] ?? null)}
+            </span>
+            {games > 0 ? <Pill tone="neutral">{branchCopy.games(games)}</Pill> : null}
+            <Pill tone={STATUS_TONE[status]}>{branchCopy.status[status]}</Pill>
+          </Button>
+        </li>
+      );
+    };
     return (
       <div className="space-y-3 pb-20">
         <ScreenHeader
           title={branchCopy.listTitle}
-          subtitle={branchCopy.summary(
-            summary.mastered,
-            summary.due,
-            summary.fresh,
-            summary.total,
-          )}
+          subtitle={branchCopy.summary(summary.mastered, summary.due, summary.fresh, summary.total)}
           back={{ label: branchCopy.listBack, onClick: () => setListOpen(false) }}
         />
-        <ul className="space-y-2">
-          {all.map((item) => {
-            const status = scenarioStatus(state, item, today, MASTERED_INTERVAL_DAYS);
-            return (
-              <li key={item.id} data-branch-scenario={item.id}>
-                <Button
-                  variant="secondary"
-                  block
-                  className="justify-between gap-3 text-left"
-                  onClick={() => startScenario(item.id)}
-                >
-                  <span className="min-w-0 flex-1 truncate">
-                    {branchCopy.scenarioName(item.firstReply, item.secondReply)}
-                  </span>
-                  <Pill tone={STATUS_TONE[status]}>{branchCopy.status[status]}</Pill>
-                </Button>
-              </li>
-            );
-          })}
-        </ul>
+        {mine.length > 0 ? (
+          <section>
+            <Eyebrow tone="accent">{branchCopy.sectionMine}</Eyebrow>
+            <ul className="mt-2 space-y-2">{mine.map(row)}</ul>
+          </section>
+        ) : null}
+        <section>
+          {mine.length > 0 ? <Eyebrow tone="accent">{branchCopy.sectionBook}</Eyebrow> : null}
+          <ul className="mt-2 space-y-2">{book.map(row)}</ul>
+        </section>
       </div>
     );
   }
-  const handleNext = () =>
-    startScenario(
-      pickNextScenario(
-        tree,
-        progressRef.current ?? ({} as ProgressData),
-        todayISO(),
-        MASTERED_INTERVAL_DAYS,
-        scenario.id,
-      )?.id,
-    );
+
+  if (!scenario) return null;
+
+  const node = runNode(tree, scenario, run);
+  const newNode = Boolean(node) && !known(node!.id, progress) && !introduced.current.has(node!.id);
+  const index = Math.max(0, all.findIndex((item) => item.id === scenario.id));
 
   const handleAttempt = (from: string, to: string): AttemptOutcome => {
     const result = runAttempt(tree, scenario, run, from, to);
     if (result.outcome === "ignored") return "ignored";
-    if (result.outcome === "correct" && newNode) {
-      introduced.current.add(node.id);
-      onIntroduce?.(node.id);
+    if (node) {
+      if (result.outcome === "correct" && newNode) {
+        introduced.current.add(node.id);
+        onIntroduce?.(node.id);
+      }
+      if (result.grade !== null) onGrade?.(node.id, result.grade);
     }
-    if (result.grade !== null) onGrade?.(node.id, result.grade);
     setRun(result.run);
     return result.outcome;
   };
 
   const handleHint = () => {
     const result = runHint(run);
-    if (result.grade !== null) onGrade?.(node.id, result.grade);
+    if (node && result.grade !== null) onGrade?.(node.id, result.grade);
     setRun(result.run);
   };
 
-  const move = correctMove(node);
+  const guideMove = runGuide(tree, scenario, run);
+  const showGuide =
+    run.phase === "miss" || (run.phase === "move" && (run.hinted || (newNode && !run.engine)));
   const guide =
-    run.phase === "move" && (newNode || run.hinted) || run.phase === "miss"
+    showGuide && guideMove
       ? {
           markers: [
-            { square: move.from, kind: "danger" as const },
-            { square: move.to, kind: "target" as const },
+            { square: guideMove.from, kind: "danger" as const },
+            { square: guideMove.to, kind: "target" as const },
           ],
-          arrows: [{ from: move.from, to: move.to, kind: "warning" as const }],
+          arrows: [{ from: guideMove.from, to: guideMove.to, kind: "warning" as const }],
         }
       : { markers: [], arrows: [] };
 
-  const blackSan = run.step === 0 ? scenario.firstReply : (scenario.secondReply ?? "");
-  const pattern = patternForNode(patterns, node);
+  const blackSan = run.engine
+    ? (run.lastMove?.san ?? "")
+    : (scenario.replies[Math.min(run.step, scenario.replies.length - 1)] ?? "");
+  const endNode = tree.nodes[scenario.nodes[scenario.nodes.length - 1]];
+  const pattern = patternForNode(patterns, node ?? endNode);
+  const offBook = run.engine ? <Pill tone="neutral">{branchCopy.offBook}</Pill> : undefined;
   let coach: CoachBubbleProps;
   if (run.phase === "done") {
-    coach = {
-      heading: pattern?.name ?? branchCopy.title,
-      tone: "success",
-      tall: true,
-      children: pattern?.response ?? branchCopy.doneFallback,
-      note: pattern?.cue ? { text: pattern.cue, tone: "muted" } : undefined,
-    };
-  } else if (run.phase === "reply") {
+    coach = run.engineError
+      ? { heading: branchCopy.title, tone: "warning", tall: true, children: branchCopy.engineFailed }
+      : {
+          heading: pattern?.name ?? branchCopy.title,
+          tone: "success",
+          tall: true,
+          children: pattern?.response ?? branchCopy.doneFallback,
+          note: pattern?.cue ? { text: pattern.cue, tone: "muted" } : undefined,
+        };
+  } else if (run.phase === "reply" || run.phase === "think") {
     coach = {
       heading: branchCopy.title,
       tone: "muted",
       tall: true,
-      children: branchCopy.replying,
+      badge: offBook,
+      children: run.phase === "think" ? branchCopy.thinking : branchCopy.replying,
     };
   } else if (run.phase === "miss") {
     coach = {
       heading: branchCopy.blackPlayed(blackSan),
       tone: "warning",
       tall: true,
-      children: missMessage(node, run.missPlayed),
+      badge: offBook,
+      children: node
+        ? missMessage(node, run.missPlayed)
+        : branchCopy.offBookMiss(guideMove?.san ?? ""),
     };
   } else {
     coach = {
       heading: branchCopy.blackPlayed(blackSan),
       tone: "muted",
       tall: true,
-      children: newNode ? node.why : node.prompt || branchCopy.yourMove,
+      badge: offBook,
+      children: node
+        ? newNode
+          ? node.why
+          : node.prompt || branchCopy.yourMove
+        : branchCopy.offBookMove,
     };
   }
 
@@ -238,31 +362,13 @@ export function BranchDrillView({
   const actions =
     run.phase === "done" ? (
       <>
-        <Button
-          variant="secondary"
-          size="md"
-          block
-          className="px-2!"
-          onClick={() => startScenario(scenario.id)}
-        >
+        <Button variant="secondary" size="md" block className="px-2!" onClick={() => startScenario(scenario.id)}>
           {branchCopy.again}
         </Button>
-        <Button
-          variant="primary"
-          size="md"
-          block
-          className="px-2!"
-          onClick={handleNext}
-        >
+        <Button variant="primary" size="md" block className="px-2!" onClick={handleNext}>
           {branchCopy.next}
         </Button>
-        <Button
-          variant="secondary"
-          size="md"
-          block
-          className="px-2!"
-          onClick={() => setListOpen(true)}
-        >
+        <Button variant="secondary" size="md" block className="px-2!" onClick={() => setListOpen(true)}>
           {branchCopy.pick}
         </Button>
       </>
@@ -282,17 +388,36 @@ export function BranchDrillView({
         <Button variant="secondary" size="sm" stacked block onClick={handleNext}>
           {branchCopy.skip}
         </Button>
-        <Button
-          variant="secondary"
-          size="sm"
-          stacked
-          block
-          onClick={() => setListOpen(true)}
-        >
+        <Button variant="secondary" size="sm" stacked block onClick={() => setListOpen(true)}>
           {branchCopy.pick}
         </Button>
       </>
     );
+
+  const depthIndex = BRANCH_DEPTHS.indexOf(depth as (typeof BRANCH_DEPTHS)[number]);
+  const stepper = (
+    <div role="group" aria-label={branchCopy.depthGroup} className="flex shrink-0 items-center">
+      <IconButton
+        variant="secondary"
+        aria-label={branchCopy.fewerMoves}
+        disabled={depthIndex <= 0}
+        onClick={() => changeDepth(-1)}
+      >
+        −
+      </IconButton>
+      <span className="min-w-[5.5rem] text-center text-sm font-semibold leading-tight text-ink">
+        {branchCopy.depthLabel(depth)}
+      </span>
+      <IconButton
+        variant="secondary"
+        aria-label={branchCopy.moreMoves}
+        disabled={depthIndex >= BRANCH_DEPTHS.length - 1}
+        onClick={() => changeDepth(1)}
+      >
+        +
+      </IconButton>
+    </div>
+  );
 
   return (
     <div className="player-screen">
@@ -308,6 +433,7 @@ export function BranchDrillView({
           max: Math.max(1, all.length),
           label: branchCopy.progress(index + 1, all.length),
           count: branchCopy.count(index + 1, all.length),
+          trailing: stepper,
         }}
         actionColumns={3}
         actions={actions}

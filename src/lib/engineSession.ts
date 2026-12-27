@@ -37,6 +37,26 @@ export interface AnalysisResult {
   depth: number;
 }
 
+export interface LinesOptions {
+  /** Number of candidate lines (UCI MultiPV). */
+  multiPv?: number;
+  /** Fixed search depth; gives the same answer on slow and fast phones. */
+  depth?: number;
+  signal?: AbortSignal;
+}
+
+export interface EngineLineResult {
+  uci: string;
+  /** White's point of view. */
+  score: EngineScore;
+}
+
+export interface LinesResult {
+  /** Best line first. */
+  lines: EngineLineResult[];
+  depth: number;
+}
+
 export interface EngineTransport {
   send(command: string): void;
   onLine: ((line: string) => void) | null;
@@ -124,13 +144,17 @@ function searchTimeoutMs(movetimeMs: number): number {
   return Math.max(5_000, movetimeMs * 4 + 2_000);
 }
 
-type JobKind = "analyse" | "play";
+type JobKind = "analyse" | "play" | "lines";
 
 interface Job {
   id: number;
   kind: JobKind;
   fen: string;
   movetimeMs: number;
+  multiPv: number;
+  /** null = use movetimeMs. */
+  goDepth: number | null;
+  pvLines: Map<number, EngineLineResult>;
   /** null = full strength; a number enables UCI_LimitStrength at that Elo. */
   elo: number | null;
   signal?: AbortSignal;
@@ -141,7 +165,7 @@ interface Job {
   bestMoveUci: string | null;
   timer: ReturnType<typeof setTimeout> | null;
   abortListener: (() => void) | null;
-  resolve: (value: AnalysisResult | string) => void;
+  resolve: (value: AnalysisResult | string | LinesResult) => void;
   reject: (error: Error) => void;
 }
 
@@ -163,6 +187,7 @@ export class EngineSession {
   private syncPromise: Promise<void> | null = null;
   private strengthLimited = false;
   private limitedElo: number | null = null;
+  private multiPvSet = 1;
 
   constructor(
     private readonly transportFactory: EngineTransportFactory = createWorkerTransport,
@@ -189,6 +214,21 @@ export class EngineSession {
     }) as Promise<string>;
   }
 
+  /** Top candidate lines at a fixed depth, full strength, White's point of view. */
+  analyseLines(fen: string, options: LinesOptions = {}): Promise<LinesResult> {
+    const depth = Number.isFinite(options.depth) ? Math.max(1, Math.round(options.depth as number)) : 12;
+    const multiPv = Number.isFinite(options.multiPv)
+      ? Math.max(1, Math.min(10, Math.round(options.multiPv as number)))
+      : 6;
+    return this.request("lines", fen, {
+      movetimeMs: DEFAULT_MOVETIME_MS,
+      elo: null,
+      multiPv,
+      goDepth: depth,
+      signal: options.signal,
+    }) as Promise<LinesResult>;
+  }
+
   /** Terminates the worker (if one was ever started) and cancels pending work. */
   dispose(): void {
     this.startGeneration += 1;
@@ -204,6 +244,7 @@ export class EngineSession {
     this.transport = null;
     this.strengthLimited = false;
     this.limitedElo = null;
+    this.multiPvSet = 1;
     if (transport) {
       try {
         transport.send("quit");
@@ -221,8 +262,14 @@ export class EngineSession {
   private request(
     kind: JobKind,
     fen: string,
-    options: { movetimeMs: number; elo: number | null; signal?: AbortSignal },
-  ): Promise<AnalysisResult | string> {
+    options: {
+      movetimeMs: number;
+      elo: number | null;
+      multiPv?: number;
+      goDepth?: number;
+      signal?: AbortSignal;
+    },
+  ): Promise<AnalysisResult | string | LinesResult> {
     return new Promise((resolve, reject) => {
       if (options.signal?.aborted) {
         reject(makeAbortError());
@@ -235,6 +282,9 @@ export class EngineSession {
         kind,
         fen,
         movetimeMs: options.movetimeMs,
+        multiPv: options.multiPv ?? 1,
+        goDepth: options.goDepth ?? null,
+        pvLines: new Map(),
         elo: options.elo,
         signal: options.signal,
         started: false,
@@ -266,15 +316,26 @@ export class EngineSession {
       await this.ensureSynced();
       if (job.settled || this.current !== job) return;
       this.configureStrength(transport, job.elo);
+      if (this.multiPvSet !== job.multiPv) {
+        transport.send(`setoption name MultiPV value ${job.multiPv}`);
+        this.multiPvSet = job.multiPv;
+      }
       transport.send(`position fen ${job.fen}`);
       job.started = true;
       this.searching = job;
-      job.timer = setTimeout(() => {
-        if (this.current === job) {
-          this.cancelJob(job, new Error("Engine timed out."));
-        }
-      }, searchTimeoutMs(job.movetimeMs));
-      transport.send(`go movetime ${job.movetimeMs}`);
+      job.timer = setTimeout(
+        () => {
+          if (this.current === job) {
+            this.cancelJob(job, new Error("Engine timed out."));
+          }
+        },
+        job.goDepth !== null ? 20_000 : searchTimeoutMs(job.movetimeMs),
+      );
+      transport.send(
+        job.goDepth !== null
+          ? `go depth ${job.goDepth}`
+          : `go movetime ${job.movetimeMs}`,
+      );
     } catch (error) {
       if (!job.settled) {
         this.finishJob(
@@ -332,11 +393,19 @@ export class EngineSession {
     }
     if (!text.startsWith("info ")) return;
     const tokens = text.split(/\s+/);
+    let lineIndex = 1;
+    let lineScore: EngineScore | null = null;
+    let pvFirst: string | null = null;
     for (let i = 0; i < tokens.length; i += 1) {
       const token = tokens[i];
       if (token === "depth" && i + 1 < tokens.length) {
         const depth = Number(tokens[i + 1]);
         if (Number.isFinite(depth) && depth >= 0) job.depth = depth;
+      } else if (token === "multipv" && i + 1 < tokens.length) {
+        const index = Number(tokens[i + 1]);
+        if (Number.isFinite(index) && index >= 1) lineIndex = index;
+      } else if (token === "pv" && i + 1 < tokens.length && !pvFirst) {
+        pvFirst = tokens[i + 1];
       } else if (token === "score" && i + 2 < tokens.length) {
         const type = tokens[i + 1];
         const value = Number(tokens[i + 2]);
@@ -347,9 +416,13 @@ export class EngineSession {
           bound !== "lowerbound" &&
           bound !== "upperbound"
         ) {
-          job.score = { type, value };
+          lineScore = { type, value };
+          if (lineIndex === 1) job.score = lineScore;
         }
       }
+    }
+    if (job.kind === "lines" && lineScore && pvFirst) {
+      job.pvLines.set(lineIndex, { uci: pvFirst, score: lineScore });
     }
   }
 
@@ -368,6 +441,17 @@ export class EngineSession {
     if (this.searching === job) this.searching = null;
     if (error) {
       job.reject(error);
+      return;
+    }
+    if (job.kind === "lines") {
+      const side = sideToMoveFromFen(job.fen);
+      const lines = [...job.pvLines.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([, line]) => ({
+          uci: line.uci,
+          score: toWhitePerspective(line.score, side),
+        }));
+      job.resolve({ lines, depth: job.depth });
       return;
     }
     if (job.kind === "analyse") {
@@ -456,6 +540,7 @@ export class EngineSession {
     this.transport = transport;
     this.strengthLimited = false;
     this.limitedElo = null;
+    this.multiPvSet = 1;
     return transport;
   }
 
@@ -670,6 +755,13 @@ export function playMove(
   options: PlayMoveOptions = {},
 ): Promise<string> {
   return engineSession.playMove(fen, options);
+}
+
+export function analyseLines(
+  fen: string,
+  options: LinesOptions = {},
+): Promise<LinesResult> {
+  return engineSession.analyseLines(fen, options);
 }
 
 export function dispose(): void {

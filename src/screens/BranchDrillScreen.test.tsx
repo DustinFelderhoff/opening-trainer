@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { Chess } from "chess.js";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -13,7 +14,16 @@ vi.mock("../components/ChessBoard", () => ({
 
 import { BranchDrillView } from "./BranchDrillScreen";
 import { branchCopy } from "../copy/branchDrill";
-import { branchScenarios, startRun } from "../lib/branchDrill";
+import {
+  branchScenarios,
+  runAttempt,
+  runEngineLines,
+  runEngineReply,
+  runNode,
+  runReply,
+  startRun,
+  type BranchRun,
+} from "../lib/branchDrill";
 import { parseLondonContent, type LondonContent } from "../lib/londonContent";
 
 const content = parseLondonContent(
@@ -24,114 +34,184 @@ const content = parseLondonContent(
     readFileSync(new URL("../../content/london/patterns.json", import.meta.url), "utf8"),
   ),
 ) as LondonContent;
+const { tree } = content;
+const scenarios = branchScenarios(tree, 3);
+const BANNED = /engine|Stockfish|\[CONFIRM|centipawn|\bcp\b/i;
+
+function view(props: Partial<Parameters<typeof BranchDrillView>[0]> = {}) {
+  return renderToStaticMarkup(
+    <BranchDrillView
+      content={content}
+      initialDepth={3}
+      initialOwn={{}}
+      onExit={() => {}}
+      {...props}
+    />,
+  );
+}
+
+/** A run that finished the book and is waiting for the learner past it. */
+function engineRun(): { run: BranchRun; best: string } {
+  const book = branchScenarios(tree, 0).sort((a, b) => a.nodes.length - b.nodes.length)[0];
+  let run = startRun(tree, book, 0);
+  for (let i = 0; i < book.nodes.length; i += 1) {
+    const node = runNode(tree, book, run)!;
+    run = runAttempt(tree, book, run, node.correctUci.slice(0, 2), node.correctUci.slice(2, 4)).run;
+    if (i < book.nodes.length - 1) run = runReply(tree, book, run);
+  }
+  const reply = new Chess(run.fen).moves({ verbose: true })[0];
+  run = runEngineReply(run, `${reply.from}${reply.to}`);
+  const white = new Chess(run.fen).moves({ verbose: true });
+  const best = white[0];
+  run = runEngineLines(run, [
+    { uci: `${best.from}${best.to}`, score: { type: "cp", value: 20 } },
+    { uci: `${white[1].from}${white[1].to}`, score: { type: "cp", value: 10 } },
+  ]);
+  return { run: { ...run, scenarioId: book.id }, best: best.san };
+}
 
 describe("BranchDrillView", () => {
-  it("renders the drill shell with one board, Black's reply and Hint/Skip", () => {
-    const first = branchScenarios(content.tree)[0];
-    const out = renderToStaticMarkup(
-      <BranchDrillView content={content} onExit={() => {}} />,
-    );
+  it("renders the drill shell with Black's reply, Hint, Skip, Replies and the depth stepper", () => {
+    const first = scenarios[0];
+    const out = view();
     expect(out).toContain("Practice replies");
-    expect(out).toContain(`Black played ${first.firstReply}`);
+    expect(out).toContain(`Black played ${first.replies[0]}`);
     expect(out).toContain("Hint");
     expect(out).toContain("Skip");
-    const node = content.tree.nodes[first.move2];
-    expect(boardProps.current?.fen).toBe(node.fen);
+    expect(out).toContain(">Replies<");
+    expect(out).toContain("Up to move 3");
+    expect(out).toContain('aria-label="Fewer moves"');
+    expect(out).toContain('aria-label="More moves"');
+    expect(boardProps.current?.fen).toBe(tree.nodes[first.nodes[0]].fen);
     expect(boardProps.current?.interactiveColor).toBe("white");
     expect(typeof boardProps.current?.onAttempt).toBe("function");
-    expect(out).not.toMatch(/engine|Stockfish|\[CONFIRM|centipawn/i);
+    expect(out).not.toMatch(BANNED);
     expect(out).not.toContain("Try again");
   });
 
-  it("shows the pattern card with pinned Again and Next when a scenario ends", () => {
-    const scenarios = branchScenarios(content.tree);
-    const s = scenarios.find((x) => x.move3)!;
-    const run = {
-      ...startRun(content.tree, s),
-      step: 1,
-      phase: "done" as const,
-    };
-    const end = content.tree.nodes[s.move3!];
+  it("shows the chosen depth, with Play on at the end", () => {
+    expect(view({ initialDepth: 6 })).toContain("Up to move 6");
+    const out = view({ initialDepth: 0 });
+    expect(out).toContain("Play on");
+    expect(out).toMatch(/aria-label="More moves"[^>]*disabled/);
+    expect(view({ initialDepth: 3 })).toMatch(/aria-label="Fewer moves"[^>]*disabled/);
+  });
+
+  it("starts with the replies your opponents play when your games are known", () => {
+    const last = scenarios[scenarios.length - 1];
+    const out = view({ initialOwn: { [last.nodes[0]]: 4 } });
+    expect(out).toContain(`Black played ${last.replies[0]}`);
+    expect(boardProps.current?.fen).toBe(tree.nodes[last.nodes[0]].fen);
+  });
+
+  it("starts a chosen scenario", () => {
+    const target = scenarios[scenarios.length - 1];
+    expect(view({ scenarioId: target.id })).toContain(`Black played ${target.replies[0]}`);
+  });
+
+  it("shows the pattern card with pinned Again, Next and Replies when a scenario ends", () => {
+    const s = scenarios.find((x) => x.nodes.length === 2)!;
+    const run = { ...startRun(tree, s, 3), step: 1, phase: "done" as const };
+    const end = tree.nodes[s.nodes[1]];
     const pattern = content.patterns.patterns.find((p) => p.id === end.pattern)!;
-    const out = renderToStaticMarkup(
-      <BranchDrillView content={content} initialRun={run} onExit={() => {}} />,
-    );
+    const out = view({ initialRun: run });
     expect(out).toContain(pattern.name);
     expect(out).toContain(pattern.response);
     expect(out).toContain(pattern.cue);
     expect(out).toContain(">Again<");
     expect(out).toContain(">Next<");
+    expect(out).toContain(">Replies<");
     expect(boardProps.current?.interactiveColor).toBeUndefined();
   });
 
-  it("shows the reply wait and the miss message without a Try again button", () => {
-    const s = branchScenarios(content.tree).find((x) => x.move3)!;
-    const base = startRun(content.tree, s);
-    const reply = renderToStaticMarkup(
-      <BranchDrillView content={content} initialRun={{ ...base, phase: "reply" }} onExit={() => {}} />,
-    );
-    expect(reply).toContain("Black replies");
+  it("shows the reply wait and the book miss message without a Try again button", () => {
+    const base = startRun(tree, scenarios.find((x) => x.nodes.length === 2)!);
+    expect(view({ initialRun: { ...base, phase: "reply" } })).toContain("Black replies");
     expect(boardProps.current?.interactiveColor).toBeUndefined();
-    const miss = renderToStaticMarkup(
-      <BranchDrillView
-        content={content}
-        initialRun={{ ...base, phase: "miss", missPlayed: "a3" }}
-        onExit={() => {}}
-      />,
-    );
+    const miss = view({ initialRun: { ...base, phase: "miss", missPlayed: "a3" } });
     expect(miss).toContain("try ");
     expect(miss).not.toContain("Try again");
     expect(boardProps.current?.interactiveColor).toBe("white");
     expect((boardProps.current?.arrows as unknown[]).length).toBe(1);
   });
 
+  it("plays on past the book: engine moves are marked off book and use plain wording", () => {
+    const { run, best } = engineRun();
+    const ready = view({ initialRun: run, initialDepth: 0 });
+    expect(ready).toContain("Off book");
+    expect(ready).toContain(branchCopy.offBookMove);
+    expect(boardProps.current?.interactiveColor).toBe("white");
+    expect(ready).not.toMatch(BANNED);
+
+    const miss = view({ initialRun: { ...run, phase: "miss", missPlayed: "a3" }, initialDepth: 0 });
+    expect(miss).toContain(`Not this move — try ${best}.`);
+    expect(miss).not.toMatch(BANNED);
+    expect((boardProps.current?.arrows as unknown[]).length).toBe(1);
+
+    const wait = view({ initialRun: { ...run, phase: "think", lines: null }, initialDepth: 0 });
+    expect(wait).toContain(branchCopy.thinking);
+    expect(boardProps.current?.interactiveColor).toBeUndefined();
+  });
+
+  it("tells you plainly when the opponent cannot continue", () => {
+    const { run } = engineRun();
+    const out = view({ initialRun: { ...run, phase: "done", engineError: true }, initialDepth: 0 });
+    expect(out).toContain(branchCopy.engineFailed);
+    expect(out).toContain(">Again<");
+  });
+
   it("keeps every scenario's end text short and free of internal wording", () => {
-    for (const s of branchScenarios(content.tree)) {
-      const end = content.tree.nodes[s.move3 ?? s.move2];
+    for (const s of branchScenarios(tree, 0)) {
+      const end = tree.nodes[s.nodes[s.nodes.length - 1]];
       const p = content.patterns.patterns.find((x) => x.id === end.pattern)!;
       for (const text of [p.name, p.response, p.cue]) {
         expect(text.length).toBeLessThanOrEqual(110);
-        expect(text).not.toMatch(/engine|Stockfish|\[CONFIRM|centipawn|\bcp\b/i);
+        expect(text).not.toMatch(BANNED);
       }
     }
     const texts: string[] = [];
     for (const value of Object.values(branchCopy)) {
       if (typeof value === "function") {
-        texts.push((value as (...args: string[]) => string)("Nf6", "17", "3", "17"));
+        texts.push((value as (...args: unknown[]) => string)("Nf6", 17, 3, 17));
       } else if (typeof value === "string") {
         texts.push(value);
       } else {
         texts.push(...Object.values(value));
       }
     }
-    for (const text of texts) expect(text.length).toBeLessThanOrEqual(110);
+    for (const text of texts) {
+      expect(text.length).toBeLessThanOrEqual(110);
+      expect(text).not.toMatch(BANNED);
+    }
   });
+});
 
+describe("BranchDrillView reply list", () => {
   it("lists every reply with a status chip and a summary line", () => {
-    const scenarios = branchScenarios(content.tree);
-    const out = renderToStaticMarkup(
-      <BranchDrillView content={content} initialList onExit={() => {}} />,
-    );
+    const out = view({ initialList: true });
     expect(out).toContain("All replies");
     expect(out).toContain(`0 of ${scenarios.length} mastered · 0 due · ${scenarios.length} new`);
     expect(out.match(/data-branch-scenario=/g)).toHaveLength(scenarios.length);
     expect(out).toContain("New");
     expect(out).toContain("Back to drill");
+    expect(out).not.toContain(branchCopy.sectionMine);
   });
 
-  it("offers a Replies button in the drill and at the end card", () => {
-    const out = renderToStaticMarkup(
-      <BranchDrillView content={content} onExit={() => {}} />,
-    );
-    expect(out).toContain(">Replies<");
+  it("splits replies played against you from book replies, with game counts", () => {
+    const mine = scenarios[scenarios.length - 1];
+    const out = view({ initialList: true, initialOwn: { [mine.nodes[0]]: 3 } });
+    expect(out).toContain(branchCopy.sectionMine);
+    expect(out).toContain(branchCopy.sectionBook);
+    expect(out).toContain("3 games");
+    const at = out.indexOf(`data-branch-scenario="${mine.id.replaceAll(">", "&gt;")}"`);
+    expect(at).toBeGreaterThan(-1);
+    expect(out.indexOf(branchCopy.sectionMine)).toBeLessThan(at);
+    expect(at).toBeLessThan(out.indexOf(branchCopy.sectionBook));
   });
 
-  it("starts a chosen scenario", () => {
-    const scenarios = branchScenarios(content.tree);
-    const target = scenarios[scenarios.length - 1];
-    const out = renderToStaticMarkup(
-      <BranchDrillView content={content} scenarioId={target.id} onExit={() => {}} />,
-    );
-    expect(out).toContain(`Black played ${target.firstReply}`);
+  it("lists longer lines at a deeper depth", () => {
+    const deep = branchScenarios(tree, 6);
+    const out = view({ initialList: true, initialDepth: 6 });
+    expect(out.match(/data-branch-scenario=/g)).toHaveLength(deep.length);
   });
 });

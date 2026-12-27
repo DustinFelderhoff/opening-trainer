@@ -1,11 +1,32 @@
 import { Chess } from "chess.js";
 import type { LondonNode, LondonTree } from "./londonContent";
-import { fenAfterMove, judgeMove } from "./londonTree";
+import { correctMove, fenAfterMove, judgeMove } from "./londonTree";
 import { londonCardId } from "./londonSrs";
 import type { ProgressData } from "./types";
 
+/**
+ * Reply drill: after White's first move the opponent replies, then the learner
+ * plays move 2, 3 ... up to a chosen depth. A scenario is one path of tree
+ * nodes. When the book ends before the chosen depth, Stockfish takes over.
+ * Pure logic, no UI, lazy-only.
+ */
+
 /** `nodeId` value that routes the London trainer screen to the reply drill. */
 export const BRANCH_ROUTE = "branch";
+
+/** Last move number practised. 0 = play on (book, then the engine) without a limit. */
+export const BRANCH_DEPTHS = [3, 4, 5, 6, 8, 0] as const;
+export const DEFAULT_BRANCH_DEPTH = 3;
+/** Hard stop for play-on so a game cannot run forever. */
+export const PLAY_ON_LAST_MOVE = 40;
+/** An off-book move within this many centipawns of the engine's best counts as correct. */
+export const ENGINE_TOLERANCE_CP = 15;
+
+export function normalizeDepth(value: unknown): number {
+  return (BRANCH_DEPTHS as readonly unknown[]).includes(value)
+    ? (value as number)
+    : DEFAULT_BRANCH_DEPTH;
+}
 
 export interface BoardMove {
   from: string;
@@ -28,211 +49,118 @@ export function lastMoveOfPath(path: string[]): BoardMove | null {
   }
 }
 
-export interface BranchRun {
-  scenarioId: string;
-  /** 0 = move 2, 1 = move 3. */
-  step: number;
-  fen: string;
-  lastMove: BoardMove | null;
-  phase: "move" | "miss" | "reply" | "done";
-  missPlayed: string | null;
-  hinted: boolean;
-  /** The current node has already been graded (first attempt or hint). */
-  graded: boolean;
-}
-
-export function startRun(
-  tree: LondonTree,
-  scenario: BranchScenario,
-): BranchRun {
-  const node = tree.nodes[scenario.move2];
-  return {
-    scenarioId: scenario.id,
-    step: 0,
-    fen: node.fen,
-    lastMove: lastMoveOfPath(node.path),
-    phase: "move",
-    missPlayed: null,
-    hinted: false,
-    graded: false,
-  };
-}
-
-export function runNode(
-  tree: LondonTree,
-  scenario: BranchScenario,
-  run: BranchRun,
-): LondonNode {
-  const id = run.step === 0 || !scenario.move3 ? scenario.move2 : scenario.move3;
-  return tree.nodes[id];
-}
-
-export interface RunAttempt {
-  outcome: "correct" | "wrong" | "ignored";
-  run: BranchRun;
-  /** First graded result for this node, or null when already graded. */
-  grade: boolean | null;
-}
-
-/** One board attempt. A miss keeps the board live so the learner just moves the right piece. */
-export function runAttempt(
-  tree: LondonTree,
-  scenario: BranchScenario,
-  run: BranchRun,
-  from: string,
-  to: string,
-): RunAttempt {
-  if (run.phase !== "move" && run.phase !== "miss") {
-    return { outcome: "ignored", run, grade: null };
-  }
-  const node = runNode(tree, scenario, run);
-  const result = judgeMove(node, from, to);
-  if (result.outcome === "wrong") {
-    return {
-      outcome: "wrong",
-      run: {
-        ...run,
-        phase: "miss",
-        missPlayed: result.san ?? "not this move",
-        graded: true,
-      },
-      grade: run.graded ? null : false,
-    };
-  }
-  if (result.outcome !== "correct") return { outcome: "ignored", run, grade: null };
-  const fen = fenAfterMove(node.fen, node.correct);
-  const lastMove = result.uci
-    ? { from: result.uci.slice(0, 2), to: result.uci.slice(2, 4), san: node.correct }
-    : null;
-  const more = run.step === 0 && scenario.move3 !== null;
-  return {
-    outcome: "correct",
-    run: {
-      ...run,
-      fen,
-      lastMove,
-      phase: more ? "reply" : "done",
-      missPlayed: null,
-      graded: true,
-    },
-    grade: run.graded ? null : true,
-  };
-}
-
-/** Hint counts as a failed first attempt and shows the taught move. */
-export function runHint(run: BranchRun): { run: BranchRun; grade: boolean | null } {
-  if (run.phase !== "move") return { run, grade: null };
-  return {
-    run: { ...run, hinted: true, graded: true },
-    grade: run.graded ? null : false,
-  };
-}
-
-/** Opponent's second reply: plays it on the board and starts move 3. */
-export function runReply(
-  tree: LondonTree,
-  scenario: BranchScenario,
-  run: BranchRun,
-): BranchRun {
-  if (run.phase !== "reply" || !scenario.move3 || !scenario.secondReply) return run;
-  const next = tree.nodes[scenario.move3];
-  let lastMove: BoardMove | null = null;
-  try {
-    const chess = new Chess(run.fen);
-    const move = chess.move(scenario.secondReply);
-    lastMove = { from: move.from, to: move.to, san: move.san };
-  } catch {
-    lastMove = null;
-  }
-  return {
-    scenarioId: run.scenarioId,
-    step: 1,
-    fen: next.fen,
-    lastMove,
-    phase: "move",
-    missPlayed: null,
-    hinted: false,
-    graded: false,
-  };
-}
-
-/**
- * Branch drill: after White's first move the opponent replies, then the learner
- * plays move 2 and move 3. A scenario is one (reply, reply) path through the
- * London tree. Pure logic, no UI, lazy-only.
- */
 export interface BranchScenario {
-  /** Stable id: `<move2NodeId>` or `<move2NodeId>><move3NodeId>`. */
+  /** `node>node>...` (one node = move 2 only). Stable across depths. */
   id: string;
-  /** Opponent's reply to move 1 and the node where the learner plays move 2. */
-  firstReply: string;
-  move2: string;
-  /** Opponent's reply to move 2 and the node where the learner plays move 3. */
-  secondReply: string | null;
-  move3: string | null;
+  /** Learner's nodes: nodes[0] is move 2, nodes[1] is move 3 ... */
+  nodes: string[];
+  /** Black's reply played before each node: replies[0] answers move 1. */
+  replies: string[];
   familyId: string | null;
 }
 
 export type BranchStatus = "new" | "missed" | "due" | "learning" | "mastered";
 
-/** Every (reply, reply) path from the root: move 2 node, then move 3 node. */
-export function branchScenarios(tree: LondonTree): BranchScenario[] {
+/** Opponent games that reached each node, keyed by node id. */
+export type OwnCounts = Record<string, number>;
+
+function maxNodesFor(depth: number): number {
+  return depth === 0 ? Infinity : Math.max(1, depth - 1);
+}
+
+function makeScenario(
+  tree: LondonTree,
+  nodes: string[],
+  replies: string[],
+): BranchScenario {
+  const first = tree.nodes[nodes[0]];
+  return {
+    id: nodes.join(">"),
+    nodes,
+    replies,
+    familyId: first?.family ?? first?.families?.[0] ?? null,
+  };
+}
+
+/** Every book path from the root, `depth` moves deep (3 = moves 2 and 3). */
+export function branchScenarios(
+  tree: LondonTree,
+  depth = DEFAULT_BRANCH_DEPTH,
+): BranchScenario[] {
   const root = tree.nodes[tree.root];
   if (!root) return [];
+  const limit = maxNodesFor(depth);
   const out: BranchScenario[] = [];
   const seen = new Set<string>();
-  const push = (scenario: BranchScenario) => {
-    if (seen.has(scenario.id)) return;
-    seen.add(scenario.id);
-    out.push(scenario);
+  const walk = (nodeId: string, nodes: string[], replies: string[]) => {
+    const node = tree.nodes[nodeId];
+    const next = node.replies.filter(
+      (reply) => tree.nodes[reply.child] && !nodes.includes(reply.child),
+    );
+    if (nodes.length >= limit || next.length === 0) {
+      const scenario = makeScenario(tree, nodes, replies);
+      if (!seen.has(scenario.id)) {
+        seen.add(scenario.id);
+        out.push(scenario);
+      }
+      return;
+    }
+    for (const reply of next) {
+      walk(reply.child, [...nodes, reply.child], [...replies, reply.san]);
+    }
   };
   for (const first of root.replies) {
-    const move2 = tree.nodes[first.child];
-    if (!move2) continue;
-    const familyId = move2.family ?? move2.families[0] ?? null;
-    const seconds = move2.replies.filter((reply) => tree.nodes[reply.child]);
-    if (seconds.length === 0) {
-      push({
-        id: move2.id,
-        firstReply: first.san,
-        move2: move2.id,
-        secondReply: null,
-        move3: null,
-        familyId,
-      });
-      continue;
-    }
-    for (const second of seconds) {
-      push({
-        id: `${move2.id}>${second.child}`,
-        firstReply: first.san,
-        move2: move2.id,
-        secondReply: second.san,
-        move3: second.child,
-        familyId,
-      });
-    }
+    if (tree.nodes[first.child]) walk(first.child, [first.child], [first.san]);
   }
   return out;
 }
 
-export function scenarioNodeIds(scenario: BranchScenario): string[] {
-  return scenario.move3 ? [scenario.move2, scenario.move3] : [scenario.move2];
-}
-
+/**
+ * Rebuilds a scenario from its id at the given depth. A shorter id is extended
+ * along the main reply; a longer one is cut.
+ */
 export function scenarioById(
   tree: LondonTree,
   id: string,
+  depth = DEFAULT_BRANCH_DEPTH,
 ): BranchScenario | null {
-  return branchScenarios(tree).find((scenario) => scenario.id === id) ?? null;
+  const root = tree.nodes[tree.root];
+  const ids = id.split(">");
+  if (!root || ids.some((part) => !tree.nodes[part])) return null;
+  const limit = maxNodesFor(depth);
+  const first = root.replies.find((reply) => reply.child === ids[0]);
+  if (!first) return null;
+  const nodes = [ids[0]];
+  const replies = [first.san];
+  for (let i = 1; i < ids.length; i += 1) {
+    const link = tree.nodes[nodes[i - 1]].replies.find(
+      (reply) => reply.child === ids[i],
+    );
+    if (!link) return null;
+    nodes.push(ids[i]);
+    replies.push(link.san);
+  }
+  while (nodes.length < limit) {
+    const link = tree.nodes[nodes[nodes.length - 1]].replies.find(
+      (reply) => tree.nodes[reply.child] && !nodes.includes(reply.child),
+    );
+    if (!link) break;
+    nodes.push(link.child);
+    replies.push(link.san);
+  }
+  return makeScenario(tree, nodes.slice(0, limit), replies.slice(0, limit));
 }
 
-/** The learner's moves for a scenario as nodes (move 2, then move 3 if any). */
+export function scenarioNodeIds(scenario: BranchScenario): string[] {
+  return scenario.nodes;
+}
+
+/** The learner's moves for a scenario as nodes. */
 export function scenarioNodes(
   tree: LondonTree,
   scenario: BranchScenario,
 ): LondonNode[] {
-  return scenarioNodeIds(scenario)
+  return scenario.nodes
     .map((id) => tree.nodes[id])
     .filter((node): node is LondonNode => Boolean(node));
 }
@@ -247,7 +175,7 @@ export function scenarioStatus(
   today: string,
   masteredDays: number,
 ): BranchStatus {
-  const statuses = scenarioNodeIds(scenario).map((nodeId) => {
+  const statuses = scenario.nodes.map((nodeId) => {
     const card = progress.cards?.[londonCardId(nodeId)];
     if (!card) return "new" as const;
     if (card.lapses > 0 && card.intervalDays < masteredDays) {
@@ -278,9 +206,10 @@ export function branchSummary(
   progress: ProgressData,
   today: string,
   masteredDays: number,
+  depth = DEFAULT_BRANCH_DEPTH,
 ): BranchSummary {
   const out: BranchSummary = { total: 0, mastered: 0, due: 0, fresh: 0, missed: 0 };
-  for (const scenario of branchScenarios(tree)) {
+  for (const scenario of branchScenarios(tree, depth)) {
     out.total += 1;
     const status = scenarioStatus(progress, scenario, today, masteredDays);
     if (status === "mastered") out.mastered += 1;
@@ -291,37 +220,373 @@ export function branchSummary(
   return out;
 }
 
-const PRIORITY: Record<BranchStatus, number> = {
-  new: 0,
-  missed: 1,
-  due: 2,
-  learning: 3,
-  mastered: 4,
-};
+/** True when opponents in your own games have played into this scenario's first reply. */
+export function isFromYourGames(scenario: BranchScenario, own?: OwnCounts): boolean {
+  return (own?.[scenario.nodes[0]] ?? 0) > 0;
+}
+
+function compareOwn(a: BranchScenario, b: BranchScenario, own?: OwnCounts): number {
+  const length = Math.max(a.nodes.length, b.nodes.length);
+  for (let i = 0; i < length; i += 1) {
+    const diff = (own?.[b.nodes[i]] ?? 0) - (own?.[a.nodes[i]] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
 
 /**
- * Next scenario to play: unseen first, then missed, due, learning, mastered.
- * Ties follow tree order. Never returns the scenario just played unless it is
- * the only one, so "Next" always feels different.
+ * Practice order. Tiers: 0 your games and new/missed/due, 1 book and
+ * new/missed/due, 2 your games still learning, 3 book still learning,
+ * 4 mastered. Inside a tier the replies opponents play most come first, then
+ * tree order.
+ */
+export function orderedScenarios(
+  tree: LondonTree,
+  progress: ProgressData,
+  today: string,
+  masteredDays: number,
+  depth = DEFAULT_BRANCH_DEPTH,
+  own?: OwnCounts,
+): BranchScenario[] {
+  const tier = (scenario: BranchScenario): number => {
+    const status = scenarioStatus(progress, scenario, today, masteredDays);
+    const mine = isFromYourGames(scenario, own);
+    if (status === "mastered") return 4;
+    if (status === "learning") return mine ? 2 : 3;
+    return mine ? 0 : 1;
+  };
+  return branchScenarios(tree, depth)
+    .map((scenario, index) => ({ scenario, index, tier: tier(scenario) }))
+    .sort(
+      (a, b) =>
+        a.tier - b.tier ||
+        compareOwn(a.scenario, b.scenario, own) ||
+        a.index - b.index,
+    )
+    .map((entry) => entry.scenario);
+}
+
+export interface PickOptions {
+  excludeId?: string | null;
+  depth?: number;
+  own?: OwnCounts;
+}
+
+/**
+ * Next scenario to play: your opponents' replies first, then book replies, new
+ * before learned, mastered last. Never returns the scenario just played unless
+ * it is the only one.
  */
 export function pickNextScenario(
   tree: LondonTree,
   progress: ProgressData,
   today: string,
   masteredDays: number,
-  excludeId?: string | null,
+  options: PickOptions = {},
 ): BranchScenario | null {
-  const all = branchScenarios(tree);
-  if (all.length === 0) return null;
-  const pool = all.length > 1 ? all.filter((s) => s.id !== excludeId) : all;
-  let best: BranchScenario | null = null;
-  let bestRank = Infinity;
-  for (const scenario of pool) {
-    const rank = PRIORITY[scenarioStatus(progress, scenario, today, masteredDays)];
-    if (rank < bestRank) {
-      best = scenario;
-      bestRank = rank;
-    }
+  const ordered = orderedScenarios(
+    tree,
+    progress,
+    today,
+    masteredDays,
+    options.depth ?? DEFAULT_BRANCH_DEPTH,
+    options.own,
+  );
+  if (ordered.length === 0) return null;
+  const pool =
+    ordered.length > 1 ? ordered.filter((s) => s.id !== options.excludeId) : ordered;
+  return pool[0] ?? null;
+}
+
+/* ------------------------------ one run ------------------------------ */
+
+export interface EngineLine {
+  uci: string;
+  /** White's point of view. */
+  score: { type: "cp" | "mate"; value: number };
+}
+
+export interface BranchRun {
+  scenarioId: string;
+  /** Index into the scenario's nodes while the book lasts. */
+  step: number;
+  fen: string;
+  lastMove: BoardMove | null;
+  /** think = waiting for the engine's candidate moves. */
+  phase: "move" | "miss" | "reply" | "think" | "done";
+  missPlayed: string | null;
+  hinted: boolean;
+  /** The current node has already been graded (first attempt or hint). */
+  graded: boolean;
+  /** Chosen depth (0 = play on). */
+  depth: number;
+  /** Number of the move the learner is playing now (2 = first practised). */
+  moveNo: number;
+  /** Past the book: the engine replies and grades. */
+  engine: boolean;
+  lines: EngineLine[] | null;
+  engineError?: boolean;
+}
+
+export function startRun(
+  tree: LondonTree,
+  scenario: BranchScenario,
+  depth = DEFAULT_BRANCH_DEPTH,
+): BranchRun {
+  const node = tree.nodes[scenario.nodes[0]];
+  return {
+    scenarioId: scenario.id,
+    step: 0,
+    fen: node.fen,
+    lastMove: lastMoveOfPath(node.path),
+    phase: "move",
+    missPlayed: null,
+    hinted: false,
+    graded: false,
+    depth,
+    moveNo: 2,
+    engine: false,
+    lines: null,
+  };
+}
+
+/** The book node being played, or null once the engine has taken over. */
+export function runNode(
+  tree: LondonTree,
+  scenario: BranchScenario,
+  run: BranchRun,
+): LondonNode | null {
+  if (run.engine) return null;
+  const id = scenario.nodes[Math.min(run.step, scenario.nodes.length - 1)];
+  return tree.nodes[id] ?? null;
+}
+
+export interface RunAttempt {
+  outcome: "correct" | "wrong" | "ignored";
+  run: BranchRun;
+  /** First graded result for this book node, or null (engine moves are never graded). */
+  grade: boolean | null;
+}
+
+/** Score as centipawns for comparisons; a mate counts as a huge advantage. */
+export function lineCp(score: EngineLine["score"]): number {
+  if (score.type === "cp") return score.value;
+  const sign = score.value >= 0 ? 1 : -1;
+  return sign * (10000 - Math.min(Math.abs(score.value), 100));
+}
+
+/** Correct when the move is among the engine's lines and within the tolerance of the best. */
+export function engineJudge(
+  lines: EngineLine[],
+  uci: string,
+  toleranceCp = ENGINE_TOLERANCE_CP,
+): boolean {
+  if (lines.length === 0) return false;
+  if (lines[0].uci === uci) return true;
+  const hit = lines.find((line) => line.uci === uci);
+  return Boolean(hit && lineCp(lines[0].score) - lineCp(hit.score) <= toleranceCp);
+}
+
+function applyUci(
+  fen: string,
+  uci: string,
+): { fen: string; move: BoardMove } | null {
+  try {
+    const chess = new Chess(fen);
+    const move = chess.move({
+      from: uci.slice(0, 2),
+      to: uci.slice(2, 4),
+      ...(uci.length > 4 ? { promotion: uci.slice(4) } : {}),
+    });
+    return { fen: chess.fen(), move: { from: move.from, to: move.to, san: move.san } };
+  } catch {
+    return null;
   }
-  return best;
+}
+
+function attemptUci(fen: string, from: string, to: string): string | null {
+  try {
+    const chess = new Chess(fen);
+    const piece = chess.get(from as never) as { type: string } | undefined;
+    if (!piece) return null;
+    const promotes = piece.type === "p" && (to.endsWith("8") || to.endsWith("1"));
+    const move = chess.move({ from, to, ...(promotes ? { promotion: "q" } : {}) });
+    return `${move.from}${move.to}${move.promotion ?? ""}`;
+  } catch {
+    return null;
+  }
+}
+
+function playsOn(run: BranchRun, fen: string): boolean {
+  const next = run.moveNo + 1;
+  if (run.depth === 0 ? next > PLAY_ON_LAST_MOVE : next > run.depth) return false;
+  try {
+    return !new Chess(fen).isGameOver();
+  } catch {
+    return false;
+  }
+}
+
+/** One board attempt. A miss keeps the board live so the learner just moves the right piece. */
+export function runAttempt(
+  tree: LondonTree,
+  scenario: BranchScenario,
+  run: BranchRun,
+  from: string,
+  to: string,
+): RunAttempt {
+  if (run.phase !== "move" && run.phase !== "miss") {
+    return { outcome: "ignored", run, grade: null };
+  }
+  if (run.engine) return engineAttempt(run, from, to);
+  const node = runNode(tree, scenario, run);
+  if (!node) return { outcome: "ignored", run, grade: null };
+  const result = judgeMove(node, from, to);
+  if (result.outcome === "wrong") {
+    return {
+      outcome: "wrong",
+      run: {
+        ...run,
+        phase: "miss",
+        missPlayed: result.san ?? "not this move",
+        graded: true,
+      },
+      grade: run.graded ? null : false,
+    };
+  }
+  if (result.outcome !== "correct") return { outcome: "ignored", run, grade: null };
+  const fen = fenAfterMove(node.fen, node.correct);
+  const lastMove = result.uci
+    ? { from: result.uci.slice(0, 2), to: result.uci.slice(2, 4), san: node.correct }
+    : null;
+  const hasBook = run.step + 1 < scenario.nodes.length;
+  const moveNo = hasBook ? run.moveNo : run.moveNo + 1;
+  const goesOn = !hasBook && playsOn(run, fen);
+  return {
+    outcome: "correct",
+    run: {
+      ...run,
+      fen,
+      lastMove,
+      phase: hasBook || goesOn ? "reply" : "done",
+      engine: goesOn,
+      moveNo,
+      lines: null,
+      missPlayed: null,
+      graded: true,
+    },
+    grade: run.graded ? null : true,
+  };
+}
+
+function engineAttempt(run: BranchRun, from: string, to: string): RunAttempt {
+  const uci = attemptUci(run.fen, from, to);
+  if (!uci || !run.lines) return { outcome: "ignored", run, grade: null };
+  if (!engineJudge(run.lines, uci)) {
+    const played = applyUci(run.fen, uci);
+    return {
+      outcome: "wrong",
+      run: { ...run, phase: "miss", missPlayed: played?.move.san ?? "not this move" },
+      grade: null,
+    };
+  }
+  const played = applyUci(run.fen, uci);
+  if (!played) return { outcome: "ignored", run, grade: null };
+  const goesOn = playsOn(run, played.fen);
+  return {
+    outcome: "correct",
+    run: {
+      ...run,
+      fen: played.fen,
+      lastMove: played.move,
+      phase: goesOn ? "reply" : "done",
+      moveNo: run.moveNo + 1,
+      lines: null,
+      missPlayed: null,
+    },
+    grade: null,
+  };
+}
+
+/** Hint counts as a failed first attempt (book nodes) and shows the taught move. */
+export function runHint(run: BranchRun): { run: BranchRun; grade: boolean | null } {
+  if (run.phase !== "move") return { run, grade: null };
+  return {
+    run: { ...run, hinted: true, graded: true },
+    grade: run.engine || run.graded ? null : false,
+  };
+}
+
+/** The move to show as a hint or after a miss: the taught move, or the engine's top line. */
+export function runGuide(
+  tree: LondonTree,
+  scenario: BranchScenario,
+  run: BranchRun,
+): BoardMove | null {
+  const node = runNode(tree, scenario, run);
+  if (node) {
+    const move = correctMove(node);
+    return { from: move.from, to: move.to, san: move.san };
+  }
+  const best = run.lines?.[0];
+  if (!best) return null;
+  return applyUci(run.fen, best.uci)?.move ?? null;
+}
+
+/** Book reply: plays Black's next tree reply and starts the next book move. */
+export function runReply(
+  tree: LondonTree,
+  scenario: BranchScenario,
+  run: BranchRun,
+): BranchRun {
+  const nextStep = run.step + 1;
+  if (run.phase !== "reply" || run.engine || nextStep >= scenario.nodes.length) {
+    return run;
+  }
+  const next = tree.nodes[scenario.nodes[nextStep]];
+  let lastMove: BoardMove | null = null;
+  try {
+    const chess = new Chess(run.fen);
+    const move = chess.move(scenario.replies[nextStep]);
+    lastMove = { from: move.from, to: move.to, san: move.san };
+  } catch {
+    lastMove = null;
+  }
+  return {
+    ...run,
+    step: nextStep,
+    fen: next.fen,
+    lastMove,
+    phase: "move",
+    moveNo: run.moveNo + 1,
+    missPlayed: null,
+    hinted: false,
+    graded: false,
+    lines: null,
+  };
+}
+
+/** Engine reply applied to the board; the engine then analyses for the learner's move. */
+export function runEngineReply(run: BranchRun, uci: string): BranchRun {
+  const played = applyUci(run.fen, uci);
+  if (!played) return { ...run, phase: "done" };
+  let over = false;
+  try {
+    over = new Chess(played.fen).isGameOver();
+  } catch {
+    over = true;
+  }
+  return {
+    ...run,
+    fen: played.fen,
+    lastMove: played.move,
+    phase: over ? "done" : "think",
+    hinted: false,
+    lines: null,
+  };
+}
+
+export function runEngineLines(run: BranchRun, lines: EngineLine[]): BranchRun {
+  if (lines.length === 0) return { ...run, phase: "done", engineError: true };
+  return { ...run, phase: "move", lines, hinted: false, missPlayed: null };
 }

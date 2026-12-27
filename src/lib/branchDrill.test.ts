@@ -3,17 +3,30 @@ import { Chess } from "chess.js";
 import { describe, expect, it } from "vitest";
 import {
   BRANCH_ROUTE,
+  ENGINE_TOLERANCE_CP,
+  PLAY_ON_LAST_MOVE,
   branchScenarios,
   branchSummary,
-  runAttempt,
-  runHint,
-  runReply,
-  startRun,
+  engineJudge,
+  isFromYourGames,
+  lineCp,
+  normalizeDepth,
+  orderedScenarios,
   pickNextScenario,
+  runAttempt,
+  runEngineLines,
+  runEngineReply,
+  runGuide,
+  runHint,
+  runNode,
+  runReply,
   scenarioById,
   scenarioNodeIds,
   scenarioNodes,
   scenarioStatus,
+  startRun,
+  type BranchScenario,
+  type EngineLine,
 } from "./branchDrill";
 import { parseLondonContent, type LondonContent } from "./londonContent";
 import { londonCardId } from "./londonSrs";
@@ -48,67 +61,198 @@ function progressWith(
   return { cards: full, introduced: {} } as unknown as ProgressData;
 }
 
-describe("branch scenarios", () => {
-  const scenarios = branchScenarios(tree);
+const uciOf = (node: { correctUci: string }) =>
+  [node.correctUci.slice(0, 2), node.correctUci.slice(2, 4)] as const;
 
-  it("builds one scenario per opponent reply path with unique ids", () => {
-    expect(scenarios.length).toBeGreaterThan(10);
-    expect(new Set(scenarios.map((s) => s.id)).size).toBe(scenarios.length);
+describe("branch scenarios", () => {
+  const three = branchScenarios(tree, 3);
+
+  it("builds one scenario per reply path with unique ids, two moves at depth 3", () => {
+    expect(three.length).toBeGreaterThan(10);
+    expect(new Set(three.map((s) => s.id)).size).toBe(three.length);
+    for (const s of three) {
+      expect(s.nodes.length).toBeLessThanOrEqual(2);
+      expect(s.replies).toHaveLength(s.nodes.length);
+      expect(s.id).toBe(s.nodes.join(">"));
+    }
   });
 
-  it("every scenario resolves to real tree nodes and stops after move 3", () => {
-    for (const scenario of scenarios) {
-      const ids = scenarioNodeIds(scenario);
-      expect(ids.length).toBeLessThanOrEqual(2);
-      expect(scenarioNodes(tree, scenario)).toHaveLength(ids.length);
-      const move2 = tree.nodes[scenario.move2];
-      expect(
-        tree.nodes[tree.root].replies.some((r) => r.child === move2.id),
-      ).toBe(true);
-      if (scenario.move3) {
-        expect(move2.replies.some((r) => r.child === scenario.move3)).toBe(true);
+  it("every scenario follows real tree links at any depth", () => {
+    for (const depth of [3, 5, 8, 0]) {
+      for (const s of branchScenarios(tree, depth)) {
+        expect(scenarioNodes(tree, s)).toHaveLength(s.nodes.length);
+        expect(tree.nodes[tree.root].replies.some((r) => r.child === s.nodes[0])).toBe(true);
+        for (let i = 1; i < s.nodes.length; i += 1) {
+          expect(
+            tree.nodes[s.nodes[i - 1]].replies.some(
+              (r) => r.child === s.nodes[i] && r.san === s.replies[i],
+            ),
+          ).toBe(true);
+        }
       }
     }
   });
 
-  it("finds a scenario by id and returns null for unknown ids", () => {
-    const first = scenarios[0];
-    expect(scenarioById(tree, first.id)?.id).toBe(first.id);
-    expect(scenarioById(tree, "nope")).toBeNull();
+  it("deeper depths lengthen lines, never past the limit; depth 0 reaches the end of the book", () => {
+    const five = branchScenarios(tree, 5);
+    expect(Math.max(...five.map((s) => s.nodes.length))).toBe(4);
+    expect(five.length).toBeGreaterThanOrEqual(three.length);
+    const full = branchScenarios(tree, 0);
+    expect(Math.max(...full.map((s) => s.nodes.length))).toBeGreaterThan(5);
+    for (const s of full) expect(new Set(s.nodes).size).toBe(s.nodes.length);
+  });
+
+  it("rebuilds from an id: shorter ids extend along the main reply, longer ones are cut", () => {
+    const short = three.find((s) => s.nodes.length === 2)!;
+    const cut = scenarioById(tree, short.id, 3)!;
+    expect(cut.id).toBe(short.id);
+    const first = scenarioById(tree, short.nodes[0], 5)!;
+    expect(first.nodes[0]).toBe(short.nodes[0]);
+    expect(first.nodes.length).toBeGreaterThan(1);
+    const longer = branchScenarios(tree, 6).find((s) => s.nodes.length >= 4)!;
+    expect(scenarioById(tree, longer.id, 3)!.nodes).toEqual(longer.nodes.slice(0, 2));
+    expect(scenarioById(tree, "nope", 3)).toBeNull();
+    expect(scenarioById(tree, `${short.nodes[0]}>${short.nodes[0]}`, 3)).toBeNull();
+  });
+
+  it("normalises the depth setting", () => {
+    expect(normalizeDepth(6)).toBe(6);
+    expect(normalizeDepth(0)).toBe(0);
+    expect(normalizeDepth(7)).toBe(3);
+    expect(normalizeDepth("x")).toBe(3);
+    expect(BRANCH_ROUTE).toBe("branch");
   });
 });
 
-describe("branch run", () => {
-  const scenario = branchScenarios(tree).find((s) => s.move3)!;
-  const node2 = tree.nodes[scenario.move2];
-  const node3 = tree.nodes[scenario.move3!];
-  const uci = (n: typeof node2) =>
-    [n.correctUci.slice(0, 2), n.correctUci.slice(2, 4)] as const;
+describe("branch summary, status and ordering", () => {
+  const scenarios = branchScenarios(tree, 3);
+  const empty = progressWith({});
+
+  it("counts each scenario once by status", () => {
+    expect(branchSummary(tree, empty, TODAY, MASTERED)).toEqual({
+      total: scenarios.length,
+      mastered: 0,
+      due: 0,
+      fresh: scenarios.length,
+      missed: 0,
+    });
+    const cards: Record<string, Partial<ProgressData["cards"][string]>> = {};
+    for (const s of scenarios) for (const id of s.nodes) cards[id] = { intervalDays: 30 };
+    const all = branchSummary(tree, progressWith(cards), TODAY, MASTERED);
+    expect(all.mastered).toBe(scenarios.length);
+  });
+
+  it("is new without cards and mastered only when every node is; flags missed and due", () => {
+    const s = scenarios.find((x) => x.nodes.length === 2)!;
+    expect(scenarioStatus(empty, s, TODAY, MASTERED)).toBe("new");
+    const mastered = Object.fromEntries(s.nodes.map((id) => [id, { intervalDays: 30 }]));
+    expect(scenarioStatus(progressWith(mastered), s, TODAY, MASTERED)).toBe("mastered");
+    const partial = progressWith({ [s.nodes[0]]: { intervalDays: 30 } });
+    expect(scenarioStatus(partial, s, TODAY, MASTERED)).toBe("new");
+    const missed = Object.fromEntries(s.nodes.map((id) => [id, { lapses: 1 }]));
+    expect(scenarioStatus(progressWith(missed), s, TODAY, MASTERED)).toBe("missed");
+    const due = Object.fromEntries(s.nodes.map((id) => [id, { due: "2026-12-01" }]));
+    expect(scenarioStatus(progressWith(due), s, TODAY, MASTERED)).toBe("due");
+  });
+
+  it("without your games it follows tree order, new first, and skips the excluded one", () => {
+    expect(pickNextScenario(tree, empty, TODAY, MASTERED)?.id).toBe(scenarios[0].id);
+    const next = pickNextScenario(tree, empty, TODAY, MASTERED, { excludeId: scenarios[0].id });
+    expect(next?.id).toBe(scenarios[1].id);
+  });
+
+  it("puts replies your opponents play first, most played first, then the book", () => {
+    const last = scenarios[scenarios.length - 1];
+    const mid = scenarios[Math.floor(scenarios.length / 2)];
+    const own = { [last.nodes[0]]: 5, [mid.nodes[0]]: 2 };
+    const ordered = orderedScenarios(tree, empty, TODAY, MASTERED, 3, own);
+    const mine = ordered.filter((s) => isFromYourGames(s, own));
+    const firstBook = ordered.findIndex((s) => !isFromYourGames(s, own));
+    expect(ordered.slice(0, mine.length).every((s) => isFromYourGames(s, own))).toBe(true);
+    expect(firstBook).toBe(mine.length);
+    expect(mine[0].nodes[0]).toBe(last.nodes[0]);
+    expect(pickNextScenario(tree, empty, TODAY, MASTERED, { own })?.nodes[0]).toBe(last.nodes[0]);
+  });
+
+  it("orders deeper replies by how often your opponents reached them", () => {
+    const pair = scenarios.filter((s) => s.nodes.length === 2 && s.nodes[0] === scenarios.find((x) => x.nodes.length === 2)!.nodes[0]);
+    if (pair.length < 2) return;
+    const own = { [pair[0].nodes[0]]: 3, [pair[1].nodes[1]]: 2 };
+    const ordered = orderedScenarios(tree, empty, TODAY, MASTERED, 3, own);
+    expect(ordered[0].id).toBe(pair[1].id);
+  });
+
+  it("ranks new/missed/due, then learning, then mastered", () => {
+    const picked: BranchScenario[] = [];
+    for (const s of scenarios) {
+      if (s.nodes.length === 2 && picked.every((p) => p.nodes.every((n) => !s.nodes.includes(n)))) {
+        picked.push(s);
+      }
+    }
+    const [a, b, c] = picked;
+    const cards: Record<string, Partial<ProgressData["cards"][string]>> = {};
+    for (const id of a.nodes) cards[id] = { intervalDays: 30 };
+    for (const id of b.nodes) cards[id] = { intervalDays: 3 };
+    const ordered = orderedScenarios(tree, progressWith(cards), TODAY, MASTERED, 3);
+    const rank = (s: BranchScenario) => ordered.findIndex((x) => x.id === s.id);
+    expect(rank(c)).toBeLessThan(rank(b));
+    expect(rank(b)).toBeLessThan(rank(a));
+    expect(ordered[ordered.length - 1].id).toBe(a.id);
+  });
+});
+
+describe("branch run (book)", () => {
+  const scenario = branchScenarios(tree, 3).find((s) => s.nodes.length === 2)!;
+  const node2 = tree.nodes[scenario.nodes[0]];
+  const node3 = tree.nodes[scenario.nodes[1]];
 
   it("starts on move 2 with Black's reply as the last move", () => {
     const run = startRun(tree, scenario);
     expect(run.fen).toBe(node2.fen);
     expect(run.phase).toBe("move");
-    expect(run.lastMove?.san).toBe(scenario.firstReply);
+    expect(run.moveNo).toBe(2);
+    expect(run.lastMove?.san).toBe(scenario.replies[0]);
   });
 
-  it("plays move 2, the opponent reply as its own step, move 3, then stops", () => {
-    let run = startRun(tree, scenario);
-    const [f2, t2] = uci(node2);
+  it("plays move 2, the reply as its own step, move 3, then stops at depth 3", () => {
+    let run = startRun(tree, scenario, 3);
+    const [f2, t2] = uciOf(node2);
     const first = runAttempt(tree, scenario, run, f2, t2);
     expect(first.outcome).toBe("correct");
     expect(first.grade).toBe(true);
     expect(first.run.phase).toBe("reply");
+    expect(first.run.engine).toBe(false);
     run = runReply(tree, scenario, first.run);
     expect(run.phase).toBe("move");
     expect(run.step).toBe(1);
+    expect(run.moveNo).toBe(3);
     expect(run.fen).toBe(node3.fen);
-    expect(run.lastMove?.san).toBe(scenario.secondReply);
-    const [f3, t3] = uci(node3);
+    expect(run.lastMove?.san).toBe(scenario.replies[1]);
+    const [f3, t3] = uciOf(node3);
     const last = runAttempt(tree, scenario, run, f3, t3);
     expect(last.outcome).toBe("correct");
     expect(last.run.phase).toBe("done");
+    expect(last.run.engine).toBe(false);
     expect(runReply(tree, scenario, last.run).phase).toBe("done");
+  });
+
+  it("plays a longer book line one reply at a time at depth 5", () => {
+    const long = branchScenarios(tree, 5).find((s) => s.nodes.length === 4)!;
+    let run = startRun(tree, long, 5);
+    for (let i = 0; i < long.nodes.length; i += 1) {
+      const node = runNode(tree, long, run)!;
+      expect(node.id).toBe(long.nodes[i]);
+      const [f, t] = uciOf(node);
+      const result = runAttempt(tree, long, run, f, t);
+      expect(result.outcome).toBe("correct");
+      if (i < long.nodes.length - 1) {
+        expect(result.run.phase).toBe("reply");
+        run = runReply(tree, long, result.run);
+        expect(run.moveNo).toBe(i + 3);
+      } else {
+        expect(result.run.phase).toBe("done");
+      }
+    }
   });
 
   it("grades a miss once, keeps the board live and accepts the right move straight away", () => {
@@ -120,9 +264,9 @@ describe("branch run", () => {
     expect(miss.outcome).toBe("wrong");
     expect(miss.grade).toBe(false);
     expect(miss.run.phase).toBe("miss");
-    const again = runAttempt(tree, scenario, miss.run, wrong.from, wrong.to);
-    expect(again.grade).toBeNull();
-    const [f2, t2] = uci(node2);
+    expect(runAttempt(tree, scenario, miss.run, wrong.from, wrong.to).grade).toBeNull();
+    expect(runGuide(tree, scenario, miss.run)?.san).toBe(node2.correct);
+    const [f2, t2] = uciOf(node2);
     const fixed = runAttempt(tree, scenario, miss.run, f2, t2);
     expect(fixed.outcome).toBe("correct");
     expect(fixed.grade).toBeNull();
@@ -133,80 +277,110 @@ describe("branch run", () => {
     const hinted = runHint(startRun(tree, scenario));
     expect(hinted.grade).toBe(false);
     expect(runHint(hinted.run).grade).toBeNull();
-    const [f2, t2] = uci(node2);
+    const [f2, t2] = uciOf(node2);
     const ok = runAttempt(tree, scenario, hinted.run, f2, t2);
     expect(ok.grade).toBeNull();
     expect(runAttempt(tree, scenario, ok.run, f2, t2).outcome).toBe("ignored");
   });
+});
 
-  it("uses the route name the Openings button sends", () => {
-    expect(BRANCH_ROUTE).toBe("branch");
+describe("engine takes over past the book", () => {
+  const book = branchScenarios(tree, 0).sort((a, b) => a.nodes.length - b.nodes.length)[0];
+
+  function lastBookMove(depth: number) {
+    let run = startRun(tree, book, depth);
+    for (let i = 0; i < book.nodes.length; i += 1) {
+      const node = runNode(tree, book, run)!;
+      const [f, t] = uciOf(node);
+      const result = runAttempt(tree, book, run, f, t);
+      run = result.run;
+      if (i < book.nodes.length - 1) run = runReply(tree, book, run);
+    }
+    return run;
+  }
+
+  it("hands over to the engine when the book ends before the depth", () => {
+    const run = lastBookMove(book.nodes.length + 3);
+    expect(run.engine).toBe(true);
+    expect(run.phase).toBe("reply");
+    expect(runNode(tree, book, run)).toBeNull();
+  });
+
+  it("does not hand over at a depth the book already covers", () => {
+    const run = lastBookMove(book.nodes.length + 1);
+    expect(run.phase).toBe("done");
+    expect(run.engine).toBe(false);
+  });
+
+  it("applies the engine reply, then judges your move by the engine's lines", () => {
+    let run = lastBookMove(0);
+    expect(run.engine).toBe(true);
+    const reply = new Chess(run.fen).moves({ verbose: true })[0];
+    run = runEngineReply(run, `${reply.from}${reply.to}${reply.promotion ?? ""}`);
+    expect(run.phase).toBe("think");
+    expect(run.lastMove?.san).toBe(reply.san);
+
+    const moves = new Chess(run.fen).moves({ verbose: true });
+    const uci = (m: (typeof moves)[number]) => `${m.from}${m.to}${m.promotion ?? ""}`;
+    const lines: EngineLine[] = [
+      { uci: uci(moves[0]), score: { type: "cp", value: 30 } },
+      { uci: uci(moves[1]), score: { type: "cp", value: 30 - ENGINE_TOLERANCE_CP } },
+      { uci: uci(moves[2]), score: { type: "cp", value: 30 - ENGINE_TOLERANCE_CP - 1 } },
+    ];
+    run = runEngineLines(run, lines);
+    expect(run.phase).toBe("move");
+
+    const wrongMove = moves[3];
+    const miss = runAttempt(tree, book, run, wrongMove.from, wrongMove.to);
+    expect(miss.outcome).toBe("wrong");
+    expect(miss.grade).toBeNull();
+    expect(miss.run.phase).toBe("miss");
+    expect(runGuide(tree, book, miss.run)?.san).toBe(moves[0].san);
+
+    const tooWeak = runAttempt(tree, book, run, moves[2].from, moves[2].to);
+    expect(tooWeak.outcome).toBe("wrong");
+    const close = runAttempt(tree, book, run, moves[1].from, moves[1].to);
+    expect(close.outcome).toBe("correct");
+    expect(close.grade).toBeNull();
+    expect(close.run.phase).toBe("reply");
+    expect(close.run.engine).toBe(true);
+    expect(close.run.moveNo).toBe(run.moveNo + 1);
+
+    const fixed = runAttempt(tree, book, miss.run, moves[0].from, moves[0].to);
+    expect(fixed.outcome).toBe("correct");
+  });
+
+  it("ignores moves until the engine's lines arrive and ends on no lines", () => {
+    let run = lastBookMove(0);
+    const reply = new Chess(run.fen).moves({ verbose: true })[0];
+    run = runEngineReply(run, `${reply.from}${reply.to}`);
+    const m = new Chess(run.fen).moves({ verbose: true })[0];
+    expect(runAttempt(tree, book, run, m.from, m.to).outcome).toBe("ignored");
+    expect(runEngineLines(run, []).phase).toBe("done");
+    expect(runEngineLines(run, []).engineError).toBe(true);
+  });
+
+  it("scores lines and judges tolerance", () => {
+    expect(lineCp({ type: "cp", value: 40 })).toBe(40);
+    expect(lineCp({ type: "mate", value: 3 })).toBeGreaterThan(9000);
+    expect(lineCp({ type: "mate", value: -3 })).toBeLessThan(-9000);
+    const lines: EngineLine[] = [
+      { uci: "e2e4", score: { type: "cp", value: 50 } },
+      { uci: "d2d4", score: { type: "cp", value: 36 } },
+      { uci: "a2a3", score: { type: "cp", value: 10 } },
+    ];
+    expect(engineJudge(lines, "e2e4")).toBe(true);
+    expect(engineJudge(lines, "d2d4")).toBe(true);
+    expect(engineJudge(lines, "a2a3")).toBe(false);
+    expect(engineJudge(lines, "h2h3")).toBe(false);
+    expect(engineJudge([], "e2e4")).toBe(false);
+    expect(PLAY_ON_LAST_MOVE).toBeGreaterThan(20);
   });
 });
 
-describe("branch summary", () => {
-  it("counts each scenario once by status", () => {
-    const scenarios = branchScenarios(tree);
-    const none = branchSummary(tree, progressWith({}), TODAY, MASTERED);
-    expect(none).toEqual({
-      total: scenarios.length,
-      mastered: 0,
-      due: 0,
-      fresh: scenarios.length,
-      missed: 0,
-    });
-    const cards: Record<string, Partial<ProgressData["cards"][string]>> = {};
-    for (const s of scenarios) {
-      for (const id of scenarioNodeIds(s)) cards[id] = { intervalDays: 30 };
-    }
-    const all = branchSummary(tree, progressWith(cards), TODAY, MASTERED);
-    expect(all.mastered).toBe(scenarios.length);
-    expect(all.fresh + all.due + all.missed).toBe(0);
-  });
-});
-
-describe("scenario status and picking", () => {
-  const scenarios = branchScenarios(tree);
-  const empty = progressWith({});
-
-  it("is new without cards, mastered only when every node is mastered", () => {
-    const s = scenarios.find((x) => x.move3) ?? scenarios[0];
-    expect(scenarioStatus(empty, s, TODAY, MASTERED)).toBe("new");
-    const ids = scenarioNodeIds(s);
-    const all = Object.fromEntries(ids.map((id) => [id, { intervalDays: 30 }]));
-    expect(scenarioStatus(progressWith(all), s, TODAY, MASTERED)).toBe("mastered");
-    if (ids.length > 1) {
-      const partial = progressWith({ [ids[0]]: { intervalDays: 30 } });
-      expect(scenarioStatus(partial, s, TODAY, MASTERED)).toBe("new");
-    }
-  });
-
-  it("flags missed and due cards", () => {
-    const s = scenarios[0];
-    const ids = scenarioNodeIds(s);
-    const cards = Object.fromEntries(ids.map((id) => [id, { lapses: 1 }]));
-    expect(scenarioStatus(progressWith(cards), s, TODAY, MASTERED)).toBe("missed");
-    const due = Object.fromEntries(ids.map((id) => [id, { due: "2026-12-01" }]));
-    expect(scenarioStatus(progressWith(due), s, TODAY, MASTERED)).toBe("due");
-  });
-
-  it("picks unseen first, then missed, and never repeats the excluded one", () => {
-    const first = pickNextScenario(tree, empty, TODAY, MASTERED);
-    expect(first?.id).toBe(scenarios[0].id);
-    const next = pickNextScenario(tree, empty, TODAY, MASTERED, first?.id);
-    expect(next?.id).not.toBe(first?.id);
-
-    // Everything learned and mastered except one missed scenario.
-    const cards: Record<string, Partial<ProgressData["cards"][string]>> = {};
-    for (const s of scenarios) {
-      for (const id of scenarioNodeIds(s)) cards[id] = { intervalDays: 30 };
-    }
-    const target = [...scenarios].reverse().find((s) => s.move3)!;
-    cards[target.move3!] = { intervalDays: 2, lapses: 2 };
-    const picked = pickNextScenario(tree, progressWith(cards), TODAY, MASTERED);
-    expect(scenarioNodeIds(picked!)).toContain(target.move3);
-    expect(
-      scenarioStatus(progressWith(cards), picked!, TODAY, MASTERED),
-    ).toBe("missed");
+describe("misc", () => {
+  it("scenarioNodeIds returns the node path", () => {
+    const s = branchScenarios(tree, 3)[0];
+    expect(scenarioNodeIds(s)).toEqual(s.nodes);
   });
 });

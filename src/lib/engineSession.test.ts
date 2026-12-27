@@ -83,6 +83,50 @@ async function expectAbort(promise: Promise<unknown>): Promise<void> {
   await expect(promise).rejects.toMatchObject({ name: "AbortError" });
 }
 
+describe("engineSession analyseLines", () => {
+  it("asks for MultiPV lines at a fixed depth and returns them best first, White's view", async () => {
+    const h = harness();
+    const pending = h.session.analyseLines(BLACK_TO_MOVE_FEN, { multiPv: 3, depth: 12 });
+    await flush();
+    const t = h.latest();
+    expect(t.sent).toContain("setoption name MultiPV value 3");
+    expect(t.sent).toContain("go depth 12");
+    expect(t.sent.some((c) => c.startsWith("go movetime"))).toBe(false);
+    t.emit("info depth 12 multipv 2 score cp 10 pv d7d5 e4d5");
+    t.emit("info depth 12 multipv 1 score cp 30 pv e7e5 g1f3");
+    t.emit("info depth 12 multipv 3 score mate -2 lowerbound pv a7a6");
+    t.emit("info depth 12 multipv 3 score cp -40 pv h7h6");
+    t.emit("bestmove e7e5");
+    const result = await pending;
+    expect(result.depth).toBe(12);
+    // Black to move: UCI scores are from Black's side, so White's view is negated.
+    expect(result.lines).toEqual([
+      { uci: "e7e5", score: { type: "cp", value: -30 } },
+      { uci: "d7d5", score: { type: "cp", value: -10 } },
+      { uci: "h7h6", score: { type: "cp", value: 40 } },
+    ]);
+  });
+
+  it("resets MultiPV to 1 for later single-line searches", async () => {
+    const h = harness();
+    const lines = h.session.analyseLines(WHITE_FEN, { multiPv: 4 });
+    await flush();
+    h.latest().emit("info depth 12 multipv 1 score cp 20 pv e2e4");
+    h.latest().emit("bestmove e2e4");
+    await lines;
+    const single = h.session.analyse(WHITE_FEN, { movetimeMs: 100 });
+    await flush();
+    expect(h.latest().sent.filter((c) => c.startsWith("setoption name MultiPV"))).toEqual([
+      "setoption name MultiPV value 1",
+      "setoption name MultiPV value 4",
+      "setoption name MultiPV value 1",
+    ]);
+    h.latest().emit("info depth 5 score cp 5 pv d2d4");
+    h.latest().emit("bestmove d2d4");
+    await single;
+  });
+});
+
 describe("engineSession lifecycle", () => {
   it("does not create a worker until first use and reuses it afterwards", async () => {
     const h = harness();

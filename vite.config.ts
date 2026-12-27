@@ -47,8 +47,9 @@ const EXPLAIN_CHUNK_URL_RE =
   /\/assets\/(?:BoardThreat|PuzzleIdea|explainFeatures|explainPrefs)-[^/]*\.mjs$/i;
 // Lazy checkpoint gate and its engine client are runtime-cached .mjs chunks:
 // emit .mjs so Workbox globPatterns and the size check leave them out of precache.
-const GATE_CHUNK_NAME_RE = /^(?:gateRunner|engine)$/;
-const ENGINE_CODE_CHUNK_URL_RE = /\/assets\/(?:engine|gateRunner)-[^/]*\.mjs$/;
+const GATE_CHUNK_NAME_RE = /^(?:gateRunner|engine|engineSession)$/;
+const ENGINE_CODE_CHUNK_URL_RE =
+  /\/assets\/(?:engine|engineSession|gateRunner)-[^/]*\.mjs$/;
 const LONDON_WARMUP_MARKER = "@@LONDON_CHUNK_URLS@@";
 const EXPLAIN_WARMUP_MARKER = "@@EXPLAIN_CHUNK_URLS@@";
 const ENGINE_WARMUP_MARKER = "@@ENGINE_CHUNK_URLS@@";
