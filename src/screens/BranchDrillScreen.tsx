@@ -186,6 +186,14 @@ export function BranchDrillView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefs]);
 
+  // Lines played this session, so Next spreads across different replies.
+  const recentRef = useRef<string[]>([]);
+  useEffect(() => {
+    const id = run?.scenarioId;
+    if (!id || recentRef.current[recentRef.current.length - 1] === id) return;
+    recentRef.current = [...recentRef.current, id].slice(-300);
+  }, [run?.scenarioId]);
+
   // Book replies: the opponent answers one ply at a time.
   useEffect(() => {
     if (!run || run.phase !== "reply" || run.engine) return;
@@ -295,6 +303,7 @@ export function BranchDrillView({
         excludeId: run.scenarioId,
         depth,
         own: prefs.own,
+        recent: recentRef.current,
       })?.id,
     );
   };

@@ -165,6 +165,69 @@ describe("branch summary, status and ordering", () => {
     expect(next?.id).toBe(scenarios[1].id);
   });
 
+  /** Plays `count` picks in a row, remembering each, with the given progress. */
+  const playPicks = (count: number, progress: ProgressData, depth = 3, own?: Record<string, number>) => {
+    const recent: string[] = [];
+    const picks: BranchScenario[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const next = pickNextScenario(tree, progress, TODAY, MASTERED, {
+        excludeId: recent[recent.length - 1],
+        depth,
+        own,
+        recent,
+      });
+      if (!next) break;
+      picks.push(next);
+      recent.push(next.id);
+    }
+    return picks;
+  };
+
+  it("shows every different first reply before any reply comes round again", () => {
+    const firsts = new Set(scenarios.map((s) => s.nodes[0]));
+    expect(firsts.size).toBeGreaterThan(5);
+    const picks = playPicks(firsts.size, empty);
+    expect(new Set(picks.map((s) => s.nodes[0])).size).toBe(firsts.size);
+  });
+
+  it("does not repeat a line until every line has had a turn, at any depth", () => {
+    for (const depth of [3, 6]) {
+      const all = branchScenarios(tree, depth);
+      const picks = playPicks(all.length, empty, depth);
+      expect(new Set(picks.map((s) => s.id)).size).toBe(all.length);
+    }
+  });
+
+  it("two missed lines no longer swap forever: other lines come between them", () => {
+    const [a, b] = scenarios.filter((s) => s.nodes[0] !== scenarios[0].nodes[0]).slice(0, 2);
+    const cards = Object.fromEntries(
+      [a, b].flatMap((s) => s.nodes.map((id) => [id, { lapses: 1, intervalDays: 0, due: TODAY }])),
+    );
+    const picks = playPicks(8, progressWith(cards));
+    expect(new Set(picks.map((s) => s.id)).size).toBe(8);
+    const gaps = picks
+      .map((s, i) => ((s.id === a.id || s.id === b.id) ? i : -1))
+      .filter((i) => i >= 0);
+    // each missed line appears at most once in the first 8 picks of a fresh session
+    expect(gaps.length).toBeLessThanOrEqual(2);
+  });
+
+  it("starts with the replies your opponents play, then spreads across the rest", () => {
+    const firsts = [...new Set(scenarios.map((s) => s.nodes[0]))];
+    const own = { [firsts[firsts.length - 1]]: 5, [firsts[3]]: 2 };
+    const picks = playPicks(firsts.length, empty, 3, own);
+    expect(picks[0].nodes[0]).toBe(firsts[firsts.length - 1]);
+    expect(picks[1].nodes[0]).toBe(firsts[3]);
+    expect(new Set(picks.map((s) => s.nodes[0])).size).toBe(firsts.length);
+  });
+
+  it("skips mastered lines while any line is still open", () => {
+    const cards: Record<string, Partial<ProgressData["cards"][string]>> = {};
+    for (const id of scenarios[0].nodes) cards[id] = { intervalDays: 30 };
+    const picks = playPicks(scenarios.length - 1, progressWith(cards));
+    expect(picks.some((s) => s.id === scenarios[0].id)).toBe(false);
+  });
+
   it("puts replies your opponents play first, most played first, then the book", () => {
     const last = scenarios[scenarios.length - 1];
     const mid = scenarios[Math.floor(scenarios.length / 2)];

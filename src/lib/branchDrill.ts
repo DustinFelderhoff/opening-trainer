@@ -271,12 +271,27 @@ export interface PickOptions {
   excludeId?: string | null;
   depth?: number;
   own?: OwnCounts;
+  /** Scenario ids played this session, oldest first. Drives the variety below. */
+  recent?: string[];
+}
+
+/** Path prefixes of a scenario id (`a`, `a>b`, ...) keyed to the last time each was played. */
+function lastSeenByPrefix(recent: string[]): Map<string, number> {
+  const seen = new Map<string, number>();
+  recent.forEach((id, at) => {
+    const parts = id.split(">");
+    for (let k = 1; k <= parts.length; k += 1) seen.set(parts.slice(0, k).join(">"), at);
+  });
+  return seen;
 }
 
 /**
- * Next scenario to play: your opponents' replies first, then book replies, new
- * before learned, mastered last. Never returns the scenario just played unless
- * it is the only one.
+ * Next scenario to play. Your opponents' replies and new/missed lines rank
+ * first, but the pick spreads across *different* replies: it takes the reply
+ * (then the sub-reply, and so on) you have seen least recently, so every reply
+ * your opponents use gets a turn before any comes round again. A missed line
+ * comes back after the others, not straight away. Mastered lines are last. Never
+ * returns the scenario just played unless it is the only one.
  */
 export function pickNextScenario(
   tree: LondonTree,
@@ -294,9 +309,47 @@ export function pickNextScenario(
     options.own,
   );
   if (ordered.length === 0) return null;
-  const pool =
+  let pool =
     ordered.length > 1 ? ordered.filter((s) => s.id !== options.excludeId) : ordered;
-  return pool[0] ?? null;
+  const open = pool.filter(
+    (s) => scenarioStatus(progress, s, today, masteredDays) !== "mastered",
+  );
+  if (open.length > 0) pool = open;
+  const recent = options.recent ?? [];
+  if (recent.length === 0 || pool.length <= 1) return pool[0] ?? null;
+
+  // A line already played this session waits until every other line has had its turn.
+  const played = new Set(recent);
+  const unplayed = pool.filter((s) => !played.has(s.id));
+  if (unplayed.length > 0) pool = unplayed;
+  if (pool.length <= 1) return pool[0] ?? null;
+
+  const seen = lastSeenByPrefix(recent);
+  const exact = new Map(recent.map((id, at) => [id, at]));
+  const width = Math.max(...pool.map((s) => s.nodes.length));
+  // Least recently seen reply first, then sub-reply, and so on; the line itself last.
+  const keyOf = (s: BranchScenario): number[] => [
+    ...s.nodes.map((_, k) => seen.get(s.nodes.slice(0, k + 1).join(">")) ?? -1),
+    ...Array<number>(width - s.nodes.length).fill(-1),
+    exact.get(s.id) ?? -1,
+  ];
+  let best = pool[0];
+  let bestKey = keyOf(best);
+  for (const candidate of pool.slice(1)) {
+    const key = keyOf(candidate);
+    for (let i = 0; i <= width; i += 1) {
+      const a = key[i] ?? -1;
+      const b = bestKey[i] ?? -1;
+      if (a !== b) {
+        if (a < b) {
+          best = candidate;
+          bestKey = key;
+        }
+        break;
+      }
+    }
+  }
+  return best;
 }
 
 /* ------------------------------ one run ------------------------------ */
