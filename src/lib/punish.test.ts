@@ -29,6 +29,22 @@ describe("explainPunish", () => {
     expect(facts.win).toBe("In the main line you win a piece.");
   });
 
+  it("works from the position after the mistake and does not claim a cause", () => {
+    const after = "rnb1kbnr/pppp1ppp/4p3/8/3P3q/5N2/PPP1PPPP/RNBQKB1R w KQkq - 2 3";
+    const facts = explainPunish({ fenAfter: after, opponentMove: "d8h4", line: ["f3h4"] });
+    expect(facts.slip).toBe("Black's queen on h4 is unprotected.");
+    expect(facts.how).toBe("Take the queen with Nxh4.");
+    expect(facts.win).toBe("In the main line you win a queen.");
+    expect(facts.idea).toBe(IDEA_FREE_PIECE);
+    expect(explainPunish({ opponentMove: "e4", line: [] })).toEqual({
+      idea: "",
+      slip: null,
+      how: null,
+      win: null,
+      after: [],
+    });
+  });
+
   it("accepts UCI for the opponent's move and reports a mating line", () => {
     const facts = explainPunish({
       fenBefore: "rnbqkbnr/ppppp1pp/5p2/8/3PP3/8/PPP2PPP/RNBQKBNR b KQkq - 0 2",

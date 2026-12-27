@@ -39,6 +39,13 @@ import {
   loadEngineApi,
   type EngineApi,
 } from "../lib/branchEngine";
+import {
+  isMistakeId,
+  loadMistakes,
+  mistakeById,
+  mistakeRun,
+  type MistakeScenario,
+} from "../lib/branchMistakes";
 import { loadOwnCounts } from "../lib/branchOwn";
 import {
   normalizeOpponent,
@@ -68,6 +75,7 @@ interface Prefs {
   depth: number;
   own: OwnCounts;
   opponent: BranchOpponent;
+  mistakes: MistakeScenario[];
 }
 
 /** Punish lines as one bubble text: all of them when they fit, else the most useful. */
@@ -91,6 +99,7 @@ export interface BranchDrillViewProps {
   initialDepth?: number;
   initialOwn?: OwnCounts;
   initialOpponent?: BranchOpponent;
+  initialMistakes?: MistakeScenario[];
   initialList?: boolean;
   onIntroduce?: (nodeId: string) => void;
   onGrade?: (nodeId: string, passed: boolean) => void;
@@ -111,6 +120,7 @@ export function BranchDrillView({
   initialDepth,
   initialOwn,
   initialOpponent,
+  initialMistakes,
   initialList = false,
   onIntroduce,
   onGrade,
@@ -123,6 +133,7 @@ export function BranchDrillView({
           depth: initialDepth ?? initialRun?.depth ?? DEFAULT_BRANCH_DEPTH,
           own: initialOwn ?? {},
           opponent: initialOpponent ?? "club",
+          mistakes: initialMistakes ?? [],
         }
       : null;
   const [prefs, setPrefs] = useState<Prefs | null>(seed);
@@ -150,12 +161,20 @@ export function BranchDrillView({
   useEffect(() => {
     if (prefs) return;
     let alive = true;
-    Promise.all([readBranchDepth(), loadOwnCounts(tree), readBranchOpponent()])
-      .then(([depth, own, opponent]) => alive && setPrefs({ depth, own, opponent }))
+    Promise.all([
+      readBranchDepth(),
+      loadOwnCounts(tree),
+      readBranchOpponent(),
+      loadMistakes(),
+    ])
+      .then(
+        ([depth, own, opponent, mistakes]) =>
+          alive && setPrefs({ depth, own, opponent, mistakes }),
+      )
       .catch(
         () =>
           alive &&
-          setPrefs({ depth: DEFAULT_BRANCH_DEPTH, own: {}, opponent: "club" }),
+          setPrefs({ depth: DEFAULT_BRANCH_DEPTH, own: {}, opponent: "club", mistakes: [] }),
       );
     return () => {
       alive = false;
@@ -246,17 +265,31 @@ export function BranchDrillView({
   }
 
   const depth = prefs.depth;
-  const scenario = scenarioById(tree, run.scenarioId, run.depth);
+  const onMistake = isMistakeId(run.scenarioId);
+  // A mistake run has no tree path; an empty one lets the shared engine code run.
+  const scenario = onMistake
+    ? { id: run.scenarioId, nodes: [], replies: [], familyId: null }
+    : scenarioById(tree, run.scenarioId, run.depth);
   const all = branchScenarios(tree, depth);
   const today = todayISO();
   const state = progress ?? ({} as ProgressData);
 
   const startScenario = (id: string | null | undefined) => {
-    const next = id ? scenarioById(tree, id, depth) : null;
-    if (next) setRun(startRun(tree, next, depth));
+    if (id && isMistakeId(id)) {
+      const mistake = mistakeById(prefs.mistakes, id);
+      if (mistake) setRun(mistakeRun(mistake, depth));
+    } else {
+      const next = id ? scenarioById(tree, id, depth) : null;
+      if (next) setRun(startRun(tree, next, depth));
+    }
     setListOpen(false);
   };
-  const handleNext = () =>
+  const handleNext = () => {
+    if (onMistake && prefs.mistakes.length > 0) {
+      const at = prefs.mistakes.findIndex((item) => item.id === run.scenarioId);
+      startScenario(prefs.mistakes[(at + 1) % prefs.mistakes.length].id);
+      return;
+    }
     startScenario(
       pickNextScenario(tree, progressRef.current ?? ({} as ProgressData), todayISO(), MASTERED_INTERVAL_DAYS, {
         excludeId: run.scenarioId,
@@ -264,6 +297,7 @@ export function BranchDrillView({
         own: prefs.own,
       })?.id,
     );
+  };
   const changeDepth = (step: number) => {
     const index = BRANCH_DEPTHS.indexOf(depth as (typeof BRANCH_DEPTHS)[number]);
     const next = BRANCH_DEPTHS[Math.max(0, Math.min(BRANCH_DEPTHS.length - 1, index + step))];
@@ -322,6 +356,28 @@ export function BranchDrillView({
             />
           </div>
         </section>
+        {prefs.mistakes.length > 0 ? (
+          <section data-branch-mistakes>
+            <Eyebrow tone="accent">{branchCopy.sectionMistakes}</Eyebrow>
+            <ul className="mt-2 space-y-2">
+              {prefs.mistakes.map((mistake) => (
+                <li key={mistake.id} data-branch-mistake={mistake.id}>
+                  <Button
+                    variant="secondary"
+                    block
+                    className="justify-between gap-3 text-left"
+                    onClick={() => startScenario(mistake.id)}
+                  >
+                    <span className="min-w-0 flex-1 truncate">
+                      {branchCopy.mistakeName(mistake.moveNumber, mistake.opponentSan)}
+                    </span>
+                    <Pill tone="warning">{branchCopy.mistakeChip}</Pill>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         {mine.length > 0 ? (
           <section>
             <Eyebrow tone="accent">{branchCopy.sectionMine}</Eyebrow>
@@ -380,7 +436,8 @@ export function BranchDrillView({
     ? (run.lastMove?.san ?? "")
     : (scenario.replies[Math.min(run.step, scenario.replies.length - 1)] ?? "");
   const endNode = tree.nodes[scenario.nodes[scenario.nodes.length - 1]];
-  const pattern = patternForNode(patterns, node ?? endNode);
+  const patternSource = node ?? endNode;
+  const pattern = patternSource ? patternForNode(patterns, patternSource) : null;
   const offBook = run.engine ? <Pill tone="neutral">{branchCopy.offBook}</Pill> : undefined;
   let coach: CoachBubbleProps;
   const punished = run.punish && run.punish.length > 0 ? punishText(run.punish) : null;
@@ -520,13 +577,23 @@ export function BranchDrillView({
         back={{ label: branchCopy.back, onClick: onExit }}
         title={branchCopy.title}
         coach={coach}
-        meter={{
-          value: index + 1,
-          max: Math.max(1, all.length),
-          label: branchCopy.progress(index + 1, all.length),
-          count: branchCopy.count(index + 1, all.length),
-          trailing: stepper,
-        }}
+        meter={
+          onMistake
+            ? {
+                value: 1,
+                max: 1,
+                label: branchCopy.mistakeLabel,
+                count: branchCopy.mistakeCount,
+                trailing: stepper,
+              }
+            : {
+                value: index + 1,
+                max: Math.max(1, all.length),
+                label: branchCopy.progress(index + 1, all.length),
+                count: branchCopy.count(index + 1, all.length),
+                trailing: stepper,
+              }
+        }
         actionColumns={3}
         actions={actions}
       >

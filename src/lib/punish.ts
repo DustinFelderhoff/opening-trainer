@@ -10,7 +10,12 @@ import { computeThreatModel } from "./threats";
  */
 export interface PunishInput {
   /** Position with the opponent to move, before their move. */
-  fenBefore: string;
+  fenBefore?: string;
+  /**
+   * Position after their move, when the earlier one is not known. The slip
+   * line then names any unprotected piece without claiming what caused it.
+   */
+  fenAfter?: string;
   /** The opponent's move, SAN or UCI. */
   opponentMove: string;
   /** The winning line after that move, UCI, the learner's move first. */
@@ -98,12 +103,27 @@ function fit(text: string | null): string | null {
 /** Plain facts about an opponent's mistake and how to take advantage of it. Never throws. */
 export function explainPunish(input: PunishInput): PunishFacts {
   try {
-    const before = new Chess(input.fenBefore);
-    const mover = before.turn();
+    let mover: Color;
+    let looseBefore: Array<{ square: Square; type: PieceSymbol }> = [];
+    let playedTo: string;
+    let afterFen: string;
+    if (input.fenBefore) {
+      const before = new Chess(input.fenBefore);
+      mover = before.turn();
+      looseBefore = loosePieces(before, mover);
+      playedTo = playMove(before, input.opponentMove).to;
+      afterFen = before.fen();
+    } else if (input.fenAfter) {
+      const given = new Chess(input.fenAfter);
+      mover = other(given.turn());
+      afterFen = given.fen();
+      playedTo = /^[a-h][1-8][a-h][1-8]/.test(input.opponentMove)
+        ? input.opponentMove.slice(2, 4)
+        : "";
+    } else {
+      return { ...EMPTY };
+    }
     const learner = other(mover);
-    const looseBefore = loosePieces(before, mover);
-    const played = playMove(before, input.opponentMove);
-    const afterFen = before.fen();
     const afterBlack = new Chess(afterFen);
 
     // What the opponent's move left open: a piece that is now attacked with no defender.
@@ -113,8 +133,9 @@ export function explainPunish(input: PunishInput): PunishFacts {
       .sort((a, b) => VALUE[b.type] - VALUE[a.type] || (a.square < b.square ? -1 : 1))[0];
     let slip: string | null = null;
     if (fresh) {
+      const known = Boolean(input.fenBefore);
       slip =
-        fresh.square === played.to
+        fresh.square === playedTo || !known
           ? `Black's ${NAME[fresh.type]} on ${fresh.square} is unprotected.`
           : `Black's move left the ${NAME[fresh.type]} on ${fresh.square} unprotected.`;
     }

@@ -313,8 +313,10 @@ export interface EngineLine {
 export interface Slip {
   /** The opponent's move, UCI. */
   uci: string;
-  /** Position before it (opponent to move). */
+  /** Position before it (opponent to move), or "" when only the position after is known. */
   fenBefore: string;
+  /** Position after it, used when the earlier one is unknown (mistakes from your games). */
+  fenAfter?: string;
   /** Pre-move hint that never names a move or square. */
   idea: string;
 }
@@ -546,7 +548,8 @@ function engineAttempt(run: BranchRun, from: string, to: string): RunAttempt {
   if (run.slip) {
     const entry = run.lines.find((line) => line.uci === uci);
     punish = explainPunish({
-      fenBefore: run.slip.fenBefore,
+      fenBefore: run.slip.fenBefore || undefined,
+      fenAfter: run.slip.fenAfter,
       opponentMove: run.slip.uci,
       line: entry?.pv && entry.pv.length > 0 ? entry.pv : [uci],
     }).after;

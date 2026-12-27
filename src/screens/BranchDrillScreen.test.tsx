@@ -14,6 +14,7 @@ vi.mock("../components/ChessBoard", () => ({
 
 import { BranchDrillView } from "./BranchDrillScreen";
 import { branchCopy } from "../copy/branchDrill";
+import { mistakeRun } from "../lib/branchMistakes";
 import {
   branchScenarios,
   runAttempt,
@@ -228,6 +229,43 @@ describe("BranchDrillView reply list", () => {
     expect(out).toContain("New");
     expect(out).toContain("Back to drill");
     expect(out).not.toContain(branchCopy.sectionMine);
+  });
+
+  it("lists mistakes played against you and starts one on the position after the mistake", () => {
+    const after = (() => {
+      const c = new Chess("rnbqkbnr/pppp1ppp/4p3/8/3P4/5N2/PPP1PPPP/RNBQKB1R b KQkq - 1 2");
+      c.move("Qh4");
+      return c.fen();
+    })();
+    const mistake = {
+      id: "mistake:cr-1",
+      fen: after,
+      solutionUci: ["f3h4"],
+      opponentSan: "Qh4",
+      opponentUci: "d8h4",
+      moveNumber: 3,
+      idea: "Look for a free piece.",
+    };
+    const list = view({ initialList: true, initialMistakes: [mistake] });
+    expect(list).toContain(branchCopy.sectionMistakes);
+    expect(list).toContain("Move 3: Black played Qh4");
+    expect(list).toContain(branchCopy.mistakeChip);
+    expect(list.indexOf(branchCopy.opponentGroup)).toBeLessThan(
+      list.indexOf(branchCopy.sectionMistakes),
+    );
+    expect(list.indexOf(branchCopy.sectionMistakes)).toBeLessThan(
+      list.indexOf("data-branch-scenario="),
+    );
+    expect(view({ initialList: true })).not.toContain(branchCopy.sectionMistakes);
+
+    const run = mistakeRun(mistake, 3);
+    const out = view({ initialRun: run, initialMistakes: [mistake] });
+    expect(out).toContain(branchCopy.slipHeading);
+    expect(out).toContain("Look for a free piece.");
+    expect(out).toContain(branchCopy.mistakeCount);
+    expect(boardProps.current?.fen).toBe(after);
+    expect(boardProps.current?.interactiveColor).toBe("white");
+    expect(out).not.toMatch(BANNED);
   });
 
   it("lets you choose how strong the opponent is after the book", () => {
