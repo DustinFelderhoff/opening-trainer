@@ -3,10 +3,18 @@ import {
   analyseGame,
 } from "./coach/analyze";
 import {
-  fetchLatestGames,
+  fetchNewGames,
   CoachFetchError,
-  resolvePerColorQuota,
+  GAMES_PER_PRESS,
+  MAX_STORED_GAMES,
 } from "./coach/fetch";
+import {
+  MAX_STORED_PUZZLES_PER_LIST,
+  mergeAnalyses,
+  mergeById,
+  oldestEpoch,
+  retiredGameUrls,
+} from "./coachMerge";
 import { parsePgn } from "./coach/pgn";
 import { buildCrushPuzzles, buildPuzzles } from "./coach/puzzles";
 import {
@@ -43,19 +51,30 @@ export {
 
 export const PACK_SCHEMA_VERSION = 1;
 
+/**
+ * Adds the next batch of games (at most 50 not yet stored, newest first) to what
+ * is already on the phone and rebuilds the pack from the merged set (at most 100
+ * games). Only the new games are analysed with the engine. Returns
+ * `{ upToDate: true }` when there is nothing new.
+ *
+ * `storedPack` / `storedAnalyses` are the saved pack and the saved per-game
+ * analyses; both may be missing on a first run or after an import.
+ */
 export async function runCoachAnalysis(options) {
   const {
     username,
     repertoire,
-    gamesPerColor,
-    requestedGames,
+    storedPack = null,
+    storedAnalyses: storedAnalysesInput = [],
     signal = null,
     onProgress = null,
   } = options || {};
-  // `requestedGames` is kept for older callers as the TOTAL number of games
-  // (split evenly across White and Black); new callers pass `gamesPerColor`.
-  const perColorQuota = resolvePerColorQuota({ gamesPerColor, requestedGames });
-  const totalRequested = perColorQuota * 2;
+  const storedAnalyses = Array.isArray(storedAnalysesInput) ? storedAnalysesInput : [];
+  const have = new Set();
+  for (const analysis of storedAnalyses) {
+    if (analysis?.id) have.add(analysis.id);
+    if (analysis?.url) have.add(analysis.url);
+  }
   let session = null;
   const abortListener = () => {
     if (session) session.dispose();
@@ -65,31 +84,24 @@ export async function runCoachAnalysis(options) {
     onProgress?.({ phase: "checking", text: "Checking Chess.com…", percent: 0 });
     let fetched;
     try {
-      fetched = await fetchLatestGames({
+      const downloading = (month, found) => {
+        onProgress?.({
+          phase: "downloading",
+          text: `Downloading games — month ${month}: ${found} new so far`,
+          percent: 0,
+        });
+      };
+      fetched = await fetchNewGames({
         username,
-        games: perColorQuota,
+        have,
+        storedCount: storedAnalyses.length,
+        oldestEpoch: oldestEpoch(storedAnalyses),
         signal,
         onPhase: () => {
           onProgress?.({ phase: "checking", text: "Checking Chess.com…", percent: 0 });
         },
-        onArchiveStart: (month, _found, _requested, counts) => {
-          const white = counts?.white ?? 0;
-          const black = counts?.black ?? 0;
-          onProgress?.({
-            phase: "downloading",
-            text: `Downloading games — month ${month}: White ${white}/${perColorQuota}, Black ${black}/${perColorQuota}`,
-            percent: 0,
-          });
-        },
-        onArchiveDone: (month, _found, _requested, counts) => {
-          const white = counts?.white ?? 0;
-          const black = counts?.black ?? 0;
-          onProgress?.({
-            phase: "downloading",
-            text: `Downloading games — month ${month}: White ${white}/${perColorQuota}, Black ${black}/${perColorQuota}`,
-            percent: 0,
-          });
-        },
+        onArchiveStart: (month, found) => downloading(month, found),
+        onArchiveDone: (month, found) => downloading(month, found),
       });
     } catch (error) {
       if (signal?.aborted || error?.name === "AbortError") {
@@ -116,10 +128,13 @@ export async function runCoachAnalysis(options) {
       throw new CoachRunError("fetch", fetchFailedMessage());
     }
     if (!fetched.games || fetched.games.length === 0) {
+      if (storedAnalyses.length > 0 || (storedPack?.games?.length ?? 0) > 0) {
+        return { upToDate: true, pack: storedPack, summary: null, analyses: storedAnalyses, added: 0 };
+      }
       throw new CoachRunError("empty", noGamesMessage(username));
     }
 
-    const analyses = [];
+    const newAnalyses = [];
     const totalGames = fetched.games.length;
     const ensureSession = async () => {
       if (!session) {
@@ -165,7 +180,7 @@ export async function runCoachAnalysis(options) {
         }
         throw new CoachRunError("worker-failed", workerFailedMessage());
       }
-      analyses.push(analysis);
+      newAnalyses.push(analysis);
       onProgress?.({
         phase: "analyzing",
         text: `Analysing game ${i + 1} of ${totalGames} — move ${analysis.plyCount} of ${totalMoves}`,
@@ -179,9 +194,17 @@ export async function runCoachAnalysis(options) {
       text: "Building puzzles, opening cards and your plan…",
       percent: 90,
     });
+    // Everything on the phone plus the new games (newest 100), so totals are exact.
+    const analyses = mergeAnalyses(storedAnalyses, newAnalyses, MAX_STORED_GAMES);
     const tries = buildRepertoireTries(repertoire);
     const checks = analyses.map((analysis) => checkRepertoire(analysis, tries));
-    const openingCards = buildOpeningDeviationCards(analyses, checks);
+    // Cards are rebuilt from all kept games; cards from games that dropped out stay.
+    const rebuiltCards = buildOpeningDeviationCards(analyses, checks);
+    const rebuiltCardIds = new Set(rebuiltCards.map((card) => card.id));
+    const openingCards = [
+      ...rebuiltCards,
+      ...(storedPack?.openingCards ?? []).filter((card) => !rebuiltCardIds.has(card.id)),
+    ];
 
     const cacheEngine = {
       async analyse(fen, opts = {}) {
@@ -194,15 +217,26 @@ export async function runCoachAnalysis(options) {
     let puzzleSkipped;
     let crushPuzzles;
     try {
-      const built = await buildPuzzles(cacheEngine, username, analyses, {
+      // Only the new games need the engine; earlier puzzles are kept as they are.
+      const built = await buildPuzzles(cacheEngine, username, newAnalyses, {
         log: () => undefined,
       });
-      puzzles = built.puzzles;
+      puzzles = mergeById(
+        storedPack?.puzzles ?? [],
+        built.puzzles,
+        (puzzle) => puzzle.source?.gameDate,
+        MAX_STORED_PUZZLES_PER_LIST,
+      );
       puzzleSkipped = built.skipped;
-      const builtCrush = await buildCrushPuzzles(cacheEngine, username, analyses, {
+      const builtCrush = await buildCrushPuzzles(cacheEngine, username, newAnalyses, {
         log: () => undefined,
       });
-      crushPuzzles = builtCrush.puzzles;
+      crushPuzzles = mergeById(
+        storedPack?.crushPuzzles ?? [],
+        builtCrush.puzzles,
+        (puzzle) => puzzle.source?.gameDate,
+        MAX_STORED_PUZZLES_PER_LIST,
+      );
     } catch (error) {
       if (signal?.aborted || error instanceof CoachCancelledError || error?.name === "AbortError") {
         throw new CoachCancelledError();
@@ -212,7 +246,7 @@ export async function runCoachAnalysis(options) {
 
     const summary = buildSummary({
       username,
-      requestedGames: totalRequested,
+      requestedGames: analyses.length,
       months: fetched.months,
       fetchedArchives: fetched.fetchedArchives,
       cachedArchives: fetched.cachedArchives,
@@ -271,6 +305,15 @@ export async function runCoachAnalysis(options) {
       review: buildGameReview(analysis),
     }));
 
+    // Games from an older pack that were never saved with analyses stay listed while there is room.
+    const analysedIds = new Set(analyses.map((analysis) => analysis.id));
+    const olderGames = (storedPack?.games ?? [])
+      .filter((game) => !analysedIds.has(game.id))
+      .sort((a, b) => Date.parse(b.date ?? "") - Date.parse(a.date ?? ""))
+      .slice(0, Math.max(0, MAX_STORED_GAMES - packGames.length));
+    const allPackGames = [...packGames, ...olderGames];
+    const keptUrls = new Set(allPackGames.map((game) => game.url));
+
     const pack = {
       schema: "coach-pack",
       schemaVersion: PACK_SCHEMA_VERSION,
@@ -279,19 +322,20 @@ export async function runCoachAnalysis(options) {
       visibility: ["private", "personal", "data"].join(String.fromCharCode(45)),
       source: {
         api: "Chess.com Published-Data API (public games, no login)",
-        gamesAnalysed: analyses.length,
-        requestedGames: totalRequested,
-        requestedPerColor: perColorQuota,
+        gamesAnalysed: allPackGames.length,
+        requestedGames: allPackGames.length,
+        requestedPerColor: GAMES_PER_PRESS,
         months: fetched.months,
         sampleNote:
           "Personal pack generated from the user's own public games. Patterns describe this sample only; do not merge into the public app repo without explicit user approval.",
       },
       analysisSettings: ANALYSIS_SETTINGS,
       planPath: null,
-      games: packGames,
+      games: allPackGames,
       puzzles,
       crushPuzzles,
       openingCards,
+      retiredGameUrls: retiredGameUrls(keptUrls, puzzles, crushPuzzles, openingCards),
       repertoireDeviations: {
         user: summary.repertoire.userDeviationGroups,
         opponent: summary.repertoire.opponentDeviationGroups,
@@ -320,10 +364,10 @@ export async function runCoachAnalysis(options) {
     if (signal?.aborted) throw new CoachCancelledError();
     onProgress?.({
       phase: "done",
-      text: `Analysed ${analyses.length} games: ${puzzles.length} puzzles, ${crushPuzzles.length} crush puzzles, ${openingCards.length} opening cards.`,
+      text: `Added ${newAnalyses.length} games: ${puzzles.length} puzzles, ${crushPuzzles.length} crush puzzles, ${openingCards.length} opening cards.`,
       percent: 100,
     });
-    return { pack, summary };
+    return { pack, summary, analyses, added: newAnalyses.length, upToDate: false };
   } finally {
     signal?.removeEventListener("abort", abortListener);
     if (session) {

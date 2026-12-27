@@ -199,6 +199,11 @@ export interface CoachPack {
     [key: string]: unknown;
   };
   planPath?: string | null;
+  /**
+   * URLs of games that dropped out of the 100-game window but whose puzzles or
+   * opening cards are still kept. Lets a puzzle point at a game the pack no longer lists.
+   */
+  retiredGameUrls?: string[];
   games: CoachGame[];
   puzzles: CoachPuzzle[];
   crushPuzzles?: CoachPuzzle[];

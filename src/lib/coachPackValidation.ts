@@ -389,6 +389,12 @@ export function validateCoachPack(
     }
     gameUrls.add(game.url);
   }
+  // Games that left the 100-game window but whose puzzles/cards are kept.
+  if (Array.isArray(value.retiredGameUrls)) {
+    for (const url of value.retiredGameUrls) {
+      if (typeof url === "string" && url) gameUrls.add(url);
+    }
+  }
   if (
     !Array.isArray(value.puzzles) ||
     !Array.isArray(value.openingCards) ||

@@ -193,6 +193,22 @@ describe("coach pack validation and mapping", () => {
     });
   });
 
+  it("keeps puzzles whose game left the 100-game window, but only when the pack lists it as retired", () => {
+    const pack = syntheticPack();
+    const oldUrl = "https://example.test/game/retired";
+    const kept = {
+      ...pack,
+      puzzles: [
+        ...pack.puzzles,
+        { ...pack.puzzles[0], id: "pz-retired", source: { ...pack.puzzles[0].source, gameUrl: oldUrl } },
+      ],
+    };
+    expect(validateCoachPack(kept).ok).toBe(false);
+    expect(validateCoachPack({ ...kept, retiredGameUrls: [oldUrl] }).ok).toBe(true);
+    // The retired list does not let an unrelated URL through.
+    expect(validateCoachPack({ ...kept, retiredGameUrls: ["https://example.test/other"] }).ok).toBe(false);
+  });
+
   it("rejects invalid motif tags, FENs and acceptable moves", () => {
     const pack = syntheticPack();
     const badMotif = {

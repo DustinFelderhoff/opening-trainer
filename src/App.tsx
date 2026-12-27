@@ -190,7 +190,6 @@ function loadLearningStart(ref: {
   });
 }
 
-const GAMES_PER_COLOR = 50;
 
 type View =
   | { kind: "tabs"; tab: Tab }
@@ -1168,10 +1167,13 @@ export default function App() {
     });
     try {
       const { runCoachAnalysis } = await import("./lib/coachRun");
-      const { pack, summary } = (await runCoachAnalysis({
+      const { loadStoredAnalyses, saveStoredAnalyses } = await import("./lib/coachAnalyses");
+      const storedAnalyses = await loadStoredAnalyses();
+      const result = (await runCoachAnalysis({
         username,
         repertoire,
-        gamesPerColor: GAMES_PER_COLOR,
+        storedPack: coachPack,
+        storedAnalyses,
         signal: controller.signal,
         onProgress: (progress: { text?: string; percent?: number }) => {
           if (controller.signal.aborted) return;
@@ -1189,28 +1191,42 @@ export default function App() {
           );
         },
       })) as {
+        upToDate: boolean;
+        added: number;
+        analyses: unknown[];
         pack: CoachPack;
         summary: {
           generatedAt?: string;
           totals?: unknown;
           byMotif?: unknown;
           repertoire?: unknown;
-        };
+        } | null;
       };
       if (controller.signal.aborted) {
         throw new CoachCancelledError();
       }
+      if (result.upToDate || !result.summary) {
+        finishCoachRun("success", "You already have your latest games. Nothing new to add.");
+        return;
+      }
+      const { pack, summary } = result;
       const { saveStoredCoachPack, appendCoachHistory, buildCoachHistoryEntry } =
         await import("./lib/coachHistory");
+      // Pack first: if saving the analyses fails, the next update just re-analyses those games.
       await saveStoredCoachPack(pack);
+      try {
+        await saveStoredAnalyses(result.analyses);
+      } catch {
+        // Totals can be rebuilt on the next update; the pack itself is saved.
+      }
       try {
         await appendCoachHistory(buildCoachHistoryEntry(pack, summary));
       } catch {
         // The pack itself is saved; history is best-effort bookkeeping.
       }
       setCoachPack(pack);
-      const crushCount = pack.crushPuzzles?.length ?? 0;
-      const message = `Analysed ${pack.source.gamesAnalysed} games: ${pack.puzzles.length} puzzles, ${crushCount} crush puzzles, ${pack.openingCards.length} opening cards.`;
+      const total = pack.games.length;
+      const message = `Added ${result.added} new ${result.added === 1 ? "game" : "games"} (${total} saved): ${pack.puzzles.length} puzzles, ${pack.crushPuzzles?.length ?? 0} crush puzzles, ${pack.openingCards.length} opening cards.`;
       finishCoachRun("success", message);
     } catch (error: unknown) {
       if (error instanceof CoachCancelledError || controller.signal.aborted) {

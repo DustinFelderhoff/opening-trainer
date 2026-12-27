@@ -199,7 +199,11 @@ export function ChesscomGames({
         {effectiveUsername && onAnalyseGames && (
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" size="sm" disabled={running} onClick={onAnalyseGames}>
-              {running ? "Analysing latest games…" : "Get latest games"}
+              {running
+                ? "Analysing games…"
+                : games.length > 0
+                  ? "Get new games"
+                  : "Get latest games"}
             </Button>
             {crushCount > 0 && onOpenCrush && (
               <Button variant="secondary" size="sm" onClick={onOpenCrush}>
@@ -305,7 +309,7 @@ export function ChesscomGames({
         ) : effectiveUsername ? (
           <p className="rounded-xl bg-paper p-3 text-sm leading-relaxed text-ink-soft">
             No games evaluated yet. Tap Get latest games to fetch and evaluate your
-            latest 50 games as White and 50 as Black on Chess.com.
+            latest 50 games on Chess.com. Tap again later to add more, up to 100.
           </p>
         ) : null}
       </div>
