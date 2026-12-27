@@ -26,6 +26,7 @@ import {
   runHint,
   runNode,
   runReply,
+  runWithDepth,
   scenarioById,
   scenarioStatus,
   startRun,
@@ -312,6 +313,8 @@ export function BranchDrillView({
     const next = BRANCH_DEPTHS[Math.max(0, Math.min(BRANCH_DEPTHS.length - 1, index + step))];
     if (next === depth) return;
     setPrefs({ ...prefs, depth: next });
+    // The line in progress takes the new depth too (and carries on if it had ended).
+    setRun((current) => (current ? runWithDepth(tree, current, next) : current));
     void writeBranchDepth(next).catch(() => undefined);
   };
 

@@ -531,6 +531,29 @@ function playsOn(run: BranchRun, fen: string): boolean {
   }
 }
 
+/**
+ * Applies a new depth to the run in progress. A run still being played just takes
+ * the new limit. A run that already ended at the old limit carries on: the
+ * opponent plays the next book reply, or the engine takes over when the book is
+ * out. Lowering the depth never cuts below where the learner already is.
+ */
+export function runWithDepth(tree: LondonTree, run: BranchRun, depth: number): BranchRun {
+  if (run.depth === depth) return run;
+  const base: BranchRun = { ...run, depth };
+  const scenario = scenarioById(tree, run.scenarioId, depth);
+  if (!run.engine && scenario && run.step >= scenario.nodes.length) return run;
+  if (run.phase !== "done" || run.engineError) return base;
+  if (!run.engine && scenario && run.step + 1 < scenario.nodes.length) {
+    // More book to play: undo the move-number step taken when the run ended.
+    return { ...base, phase: "reply", engine: false, moveNo: run.moveNo - 1, lines: null };
+  }
+  // `moveNo` was already advanced when the run ended; the check uses the move just played.
+  if (playsOn({ ...base, moveNo: run.moveNo - 1 }, run.fen)) {
+    return { ...base, phase: "reply", engine: true, lines: null, punish: null };
+  }
+  return base;
+}
+
 /** One board attempt. A miss keeps the board live so the learner just moves the right piece. */
 export function runAttempt(
   tree: LondonTree,

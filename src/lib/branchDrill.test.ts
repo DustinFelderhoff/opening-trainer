@@ -22,6 +22,7 @@ import {
   runHint,
   runNode,
   runReply,
+  runWithDepth,
   scenarioById,
   scenarioNodeIds,
   scenarioNodes,
@@ -320,6 +321,72 @@ describe("branch run (book)", () => {
         expect(result.run.phase).toBe("done");
       }
     }
+  });
+
+  describe("changing the depth while a line is open", () => {
+    const finish = (s: BranchScenario, depth: number) => {
+      let run = startRun(tree, s, depth);
+      for (let i = 0; i < s.nodes.length; i += 1) {
+        const node = runNode(tree, s, run)!;
+        const [f, t] = uciOf(node);
+        const result = runAttempt(tree, s, run, f, t);
+        run = i < s.nodes.length - 1 ? runReply(tree, s, result.run) : result.run;
+      }
+      return run;
+    };
+
+    it("a line that ended at depth 3 carries on with the next book reply at depth 6", () => {
+      const s3 = branchScenarios(tree, 3).find(
+        (s) => s.nodes.length === 2 && scenarioById(tree, s.id, 6)!.nodes.length > 2,
+      )!;
+      const ended = finish(s3, 3);
+      expect(ended.phase).toBe("done");
+      const raised = runWithDepth(tree, ended, 6);
+      expect(raised.depth).toBe(6);
+      expect(raised.phase).toBe("reply");
+      expect(raised.engine).toBe(false);
+      const s6 = scenarioById(tree, s3.id, 6)!;
+      const next = runReply(tree, s6, raised);
+      expect(next.phase).toBe("move");
+      expect(next.step).toBe(2);
+      expect(next.moveNo).toBe(4);
+      expect(next.fen).toBe(tree.nodes[s6.nodes[2]].fen);
+    });
+
+    it("a line whose book ended hands over to the engine when the depth allows more", () => {
+      const leaf = branchScenarios(tree, 3).find(
+        (s) => s.nodes.length === 2 && scenarioById(tree, s.id, 6)!.nodes.length === 2,
+      );
+      if (!leaf) return;
+      const ended = finish(leaf, 3);
+      const raised = runWithDepth(tree, ended, 6);
+      expect(raised.phase).toBe("reply");
+      expect(raised.engine).toBe(true);
+      expect(raised.moveNo).toBe(ended.moveNo);
+      // Not enough room left: it simply stays done.
+      expect(runWithDepth(tree, ended, 4).phase).toBe("reply");
+      const same = runWithDepth(tree, ended, 3);
+      expect(same).toBe(ended);
+    });
+
+    it("a line still in play just takes the new limit, keeping its position", () => {
+      const s = branchScenarios(tree, 3).find((x) => x.nodes.length === 2)!;
+      const run = startRun(tree, s, 3);
+      const raised = runWithDepth(tree, run, 6);
+      expect(raised).toEqual({ ...run, depth: 6 });
+    });
+
+    it("lowering the depth never cuts below the position already reached", () => {
+      const long = branchScenarios(tree, 6).find((s) => s.nodes.length >= 4)!;
+      let run = startRun(tree, long, 6);
+      for (let i = 0; i < 3; i += 1) {
+        const node = runNode(tree, long, run)!;
+        const [f, t] = uciOf(node);
+        run = runReply(tree, long, runAttempt(tree, long, run, f, t).run);
+      }
+      expect(run.step).toBe(3);
+      expect(runWithDepth(tree, run, 3)).toBe(run);
+    });
   });
 
   it("grades a miss once, keeps the board live and accepts the right move straight away", () => {
