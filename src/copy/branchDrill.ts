@@ -14,6 +14,7 @@ export const branchCopy = {
   loading: "Loading replies…",
   offBook: "Off book",
   sectionMistakes: "Mistakes played against you",
+  sectionCommon: "Common mistakes",
   mistakeName: (moveNumber: number, san: string) => `Move ${moveNumber}: Black played ${san}`,
   mistakeChip: "Punish it",
   mistakeLabel: "Mistake from your games",

@@ -445,7 +445,7 @@ function contentAssetsPlugin(): Plugin {
       });
       // London tree/patterns are runtime-cached static assets (never precached),
       // emitted extensionless like explanations so the Workbox glob excludes them.
-      for (const name of ["tree", "patterns"]) {
+      for (const name of ["tree", "patterns", "mistakes"]) {
         const source = join(CONTENT_ROOT, "london", `${name}.json`);
         if (!existsSync(source)) continue;
         this.emitFile({
@@ -578,7 +578,7 @@ export default defineConfig({
           },
           {
             urlPattern:
-              /\/assets\/[^/]*london[^/]*\.mjs$|\/content\/london\/(?:tree|patterns)(?:\.json)?$/i,
+              /\/assets\/[^/]*london[^/]*\.mjs$|\/content\/london\/(?:tree|patterns|mistakes)(?:\.json)?$/i,
             handler: "CacheFirst",
             options: {
               cacheName: LONDON_CACHE_NAME,

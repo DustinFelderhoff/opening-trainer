@@ -1,6 +1,9 @@
 import { Chess } from "chess.js";
 import type { BranchRun } from "./branchDrill";
 import type { CoachPack } from "./coachPack";
+import type { LondonTree } from "./londonContent";
+import { resolveLondonNodeId } from "./londonAliases";
+import { fenAfterMove } from "./londonTree";
 import { generatePuzzleIdea } from "./puzzleIdea";
 
 /** Prefix of scenario ids that are real opponent mistakes, not tree paths. */
@@ -8,8 +11,12 @@ export const MISTAKE_PREFIX = "mistake:";
 
 /** A mistake an opponent made against you in an opening, ready to punish. */
 export interface MistakeScenario {
-  /** `mistake:<puzzle id>` */
+  /** `mistake:<puzzle id>` for your games, `mistake:book:<node>:<move>` for common ones. */
   id: string;
+  /** From your own games, or a common mistake at a book position. */
+  kind: "game" | "book";
+  /** Position before their move, when known (common mistakes). */
+  fenBefore?: string;
   /** Position after their mistake, you to move. */
   fen: string;
   /** Your winning line, then their replies, UCI. */
@@ -55,6 +62,7 @@ export function mistakesFromPack(pack: CoachPack | null | undefined): MistakeSce
       }
       out.push({
         id: `${MISTAKE_PREFIX}${puzzle.id}`,
+        kind: "game",
         fen: puzzle.fen,
         solutionUci: [...line],
         opponentSan,
@@ -64,6 +72,75 @@ export function mistakesFromPack(pack: CoachPack | null | undefined): MistakeSce
       });
     } catch {
       // Skip a puzzle that does not replay.
+    }
+  }
+  return out;
+}
+
+/** Shape of content/london/mistakes: [node id, Black's mistake UCI, winning line UCI, win% given up]. */
+export interface BookMistakeData {
+  items?: unknown;
+}
+
+/**
+ * Common mistakes at book positions from the shipped list. Entries whose node
+ * is missing from the tree, or whose moves do not replay, are skipped.
+ */
+export function bookMistakes(tree: LondonTree, data: BookMistakeData | null | undefined): MistakeScenario[] {
+  const out: MistakeScenario[] = [];
+  const items = Array.isArray(data?.items) ? (data!.items as unknown[]) : [];
+  for (const item of items) {
+    try {
+      if (!Array.isArray(item)) continue;
+      const [nodeId, blackUci, line, , whiteSan] = item as [
+        unknown,
+        unknown,
+        unknown,
+        unknown,
+        unknown,
+      ];
+      if (typeof nodeId !== "string" || typeof blackUci !== "string" || typeof line !== "string") {
+        continue;
+      }
+      // Older ids resolve through the alias table, or by the `<id>~<move>` rename.
+      const liveId =
+        [nodeId, resolveLondonNodeId(nodeId) ?? nodeId].find((id) => tree.nodes[id]) ??
+        Object.keys(tree.nodes).find((id) => id.startsWith(`${nodeId}~`)) ??
+        nodeId;
+      const node = tree.nodes[liveId];
+      if (!node || !UCI_RE.test(blackUci)) continue;
+      // The position must still be the one the entry was built for.
+      if (typeof whiteSan === "string" && node.correct !== whiteSan) continue;
+      const solution = line.split(" ").filter(Boolean);
+      if (solution.length === 0 || !solution.every((m) => UCI_RE.test(m))) continue;
+      const fenBefore = fenAfterMove(node.fen, node.correct);
+      const chess = new Chess(fenBefore);
+      const played = chess.move({
+        from: blackUci.slice(0, 2),
+        to: blackUci.slice(2, 4),
+        ...(blackUci.length > 4 ? { promotion: blackUci[4] } : {}),
+      });
+      const fen = chess.fen();
+      for (const uci of solution) {
+        chess.move({
+          from: uci.slice(0, 2),
+          to: uci.slice(2, 4),
+          ...(uci.length > 4 ? { promotion: uci[4] } : {}),
+        });
+      }
+      out.push({
+        id: `${MISTAKE_PREFIX}book:${liveId}:${blackUci}`,
+        kind: "book",
+        fenBefore,
+        fen,
+        solutionUci: solution,
+        opponentSan: played.san,
+        opponentUci: blackUci,
+        moveNumber: Math.floor(node.path.length / 2) + 1,
+        idea: generatePuzzleIdea({ fen, solverColor: "white", solution }),
+      });
+    } catch {
+      // Skip an entry that does not replay.
     }
   }
   return out;
@@ -92,7 +169,8 @@ export function mistakeRun(mistake: MistakeScenario, depth: number): BranchRun {
     hinted: false,
     graded: true,
     depth,
-    moveNo: mistake.moveNumber,
+    // Their move number plus one: the move you are about to play.
+    moveNo: mistake.moveNumber + 1,
     engine: true,
     lines: [
       {
@@ -103,7 +181,7 @@ export function mistakeRun(mistake: MistakeScenario, depth: number): BranchRun {
     ],
     slip: {
       uci: mistake.opponentUci,
-      fenBefore: "",
+      fenBefore: mistake.fenBefore ?? "",
       fenAfter: mistake.fen,
       idea: mistake.idea,
     },
@@ -111,12 +189,22 @@ export function mistakeRun(mistake: MistakeScenario, depth: number): BranchRun {
   };
 }
 
-/** Loads your opening mistakes from the stored games; never throws. */
-export async function loadMistakes(): Promise<MistakeScenario[]> {
+/** Your opening mistakes from the stored games, then the common ones; never throws. */
+export async function loadMistakes(tree: LondonTree): Promise<MistakeScenario[]> {
+  let own: MistakeScenario[] = [];
+  let common: MistakeScenario[] = [];
   try {
     const { loadStoredCoachPack } = await import("./coachHistory");
-    return mistakesFromPack(await loadStoredCoachPack());
+    own = mistakesFromPack(await loadStoredCoachPack());
   } catch {
-    return [];
+    own = [];
   }
+  try {
+    const base = typeof document !== "undefined" ? document.baseURI : "http://localhost/";
+    const response = await fetch(new URL("content/london/mistakes", base).href);
+    if (response.ok) common = bookMistakes(tree, (await response.json()) as BookMistakeData);
+  } catch {
+    common = [];
+  }
+  return [...own, ...common];
 }

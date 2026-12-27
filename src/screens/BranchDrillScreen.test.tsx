@@ -239,6 +239,7 @@ describe("BranchDrillView reply list", () => {
     })();
     const mistake = {
       id: "mistake:cr-1",
+      kind: "game" as const,
       fen: after,
       solutionUci: ["f3h4"],
       opponentSan: "Qh4",
@@ -257,6 +258,17 @@ describe("BranchDrillView reply list", () => {
       list.indexOf("data-branch-scenario="),
     );
     expect(view({ initialList: true })).not.toContain(branchCopy.sectionMistakes);
+
+    const common = { ...mistake, id: "mistake:book:x:d8h4", kind: "book" as const };
+    const both = view({ initialList: true, initialMistakes: [mistake, common] });
+    expect(both).toContain(branchCopy.sectionMistakes);
+    expect(both).toContain(branchCopy.sectionCommon);
+    expect(both.indexOf(branchCopy.sectionMistakes)).toBeLessThan(
+      both.indexOf(branchCopy.sectionCommon),
+    );
+    const onlyCommon = view({ initialList: true, initialMistakes: [common] });
+    expect(onlyCommon).toContain(branchCopy.sectionCommon);
+    expect(onlyCommon).not.toContain(branchCopy.sectionMistakes);
 
     const run = mistakeRun(mistake, 3);
     const out = view({ initialRun: run, initialMistakes: [mistake] });

@@ -165,7 +165,7 @@ export function BranchDrillView({
       readBranchDepth(),
       loadOwnCounts(tree),
       readBranchOpponent(),
-      loadMistakes(),
+      loadMistakes(tree),
     ])
       .then(
         ([depth, own, opponent, mistakes]) =>
@@ -356,28 +356,33 @@ export function BranchDrillView({
             />
           </div>
         </section>
-        {prefs.mistakes.length > 0 ? (
-          <section data-branch-mistakes>
-            <Eyebrow tone="accent">{branchCopy.sectionMistakes}</Eyebrow>
-            <ul className="mt-2 space-y-2">
-              {prefs.mistakes.map((mistake) => (
-                <li key={mistake.id} data-branch-mistake={mistake.id}>
-                  <Button
-                    variant="secondary"
-                    block
-                    className="justify-between gap-3 text-left"
-                    onClick={() => startScenario(mistake.id)}
-                  >
-                    <span className="min-w-0 flex-1 truncate">
-                      {branchCopy.mistakeName(mistake.moveNumber, mistake.opponentSan)}
-                    </span>
-                    <Pill tone="warning">{branchCopy.mistakeChip}</Pill>
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
+        {(["game", "book"] as const).map((kind) => {
+          const group = prefs.mistakes.filter((mistake) => mistake.kind === kind);
+          return group.length > 0 ? (
+            <section key={kind} data-branch-mistakes={kind}>
+              <Eyebrow tone="accent">
+                {kind === "game" ? branchCopy.sectionMistakes : branchCopy.sectionCommon}
+              </Eyebrow>
+              <ul className="mt-2 space-y-2">
+                {group.map((mistake) => (
+                  <li key={mistake.id} data-branch-mistake={mistake.id}>
+                    <Button
+                      variant="secondary"
+                      block
+                      className="justify-between gap-3 text-left"
+                      onClick={() => startScenario(mistake.id)}
+                    >
+                      <span className="min-w-0 flex-1 truncate">
+                        {branchCopy.mistakeName(mistake.moveNumber, mistake.opponentSan)}
+                      </span>
+                      <Pill tone="warning">{branchCopy.mistakeChip}</Pill>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null;
+        })}
         {mine.length > 0 ? (
           <section>
             <Eyebrow tone="accent">{branchCopy.sectionMine}</Eyebrow>

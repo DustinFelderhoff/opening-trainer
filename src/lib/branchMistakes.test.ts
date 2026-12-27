@@ -3,6 +3,7 @@ import { Chess } from "chess.js";
 import { describe, expect, it } from "vitest";
 import { branchScenarios, runAttempt, runEngineLines, startRun } from "./branchDrill";
 import {
+  bookMistakes,
   isMistakeId,
   mistakeById,
   mistakeRun,
@@ -68,6 +69,56 @@ describe("mistakesFromPack", () => {
     expect(mistakesFromPack(pack(list)).map((m) => m.id)).toEqual([`${MISTAKE_PREFIX}ok`]);
     expect(mistakesFromPack(null)).toEqual([]);
     expect(mistakesFromPack({} as CoachPack)).toEqual([]);
+  });
+});
+
+describe("common mistakes at book positions (shipped data)", () => {
+  const data = JSON.parse(
+    readFileSync(new URL("../../content/london/mistakes.json", import.meta.url), "utf8"),
+  ) as { items: unknown[] };
+  const common = bookMistakes(tree, data);
+
+  it("every shipped entry replays on the live tree and is kept", () => {
+    expect(data.items.length).toBeGreaterThanOrEqual(10);
+    expect(common).toHaveLength(data.items.length);
+    expect(new Set(common.map((m) => m.id)).size).toBe(common.length);
+    for (const m of common) {
+      expect(m.kind).toBe("book");
+      expect(m.fenBefore).toBeTruthy();
+      expect(m.idea.length).toBeGreaterThan(0);
+      expect(m.idea).not.toMatch(/[a-h][1-8]/);
+    }
+  });
+
+  it("each one is a real position where the punishing move is accepted and explained plainly", () => {
+    const book = branchScenarios(tree, 3)[0];
+    for (const m of common) {
+      const run = mistakeRun(m, 3);
+      const first = m.solutionUci[0];
+      const result = runAttempt(tree, book, run, first.slice(0, 2), first.slice(2, 4));
+      expect(result.outcome).toBe("correct");
+      const lines = result.run.punish ?? [];
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        expect(line.length).toBeLessThanOrEqual(110);
+        expect(line).not.toMatch(/engine|Stockfish|\[CONFIRM|centipawn|\bcp\b/i);
+      }
+    }
+  });
+
+  it("skips malformed or unknown entries without throwing", () => {
+    const bad = {
+      items: [
+        ["no-such-node", "e7e5", "e2e4"],
+        [common[0] ? "d5" : "d5", "zz", "e2e4"],
+        ["d5", "a7a6", ""],
+        "nope",
+        [1, 2, 3],
+      ],
+    };
+    expect(bookMistakes(tree, bad)).toEqual([]);
+    expect(bookMistakes(tree, null)).toEqual([]);
+    expect(bookMistakes(tree, {})).toEqual([]);
   });
 });
 
