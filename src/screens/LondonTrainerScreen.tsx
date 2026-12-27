@@ -24,6 +24,13 @@ import { fenAfterMoves } from "../lib/drill";
 import { BRANCH_ROUTE } from "../lib/branchDrill";
 import { BranchDrillView } from "./BranchDrillScreen";
 import {
+  LONDON_SPEC,
+  colorName,
+  learnerToMove,
+  opponentPlayed,
+  type OpeningSpec,
+} from "../lib/openingSpec";
+import {
   LONDON_OFFLINE_MESSAGE,
   loadLondonContent,
   type LondonContent,
@@ -108,6 +115,8 @@ export interface TrainerState {
 }
 
 export interface LondonTrainerScreenProps {
+  /** Which opening and side to train. Defaults to London (White). */
+  spec?: OpeningSpec;
   nodeId?: string;
   familyId?: string;
   patternId?: string;
@@ -126,6 +135,8 @@ export interface LondonTrainerScreenProps {
 
 export interface LondonTrainerViewProps {
   content: LondonContent;
+  /** Which opening and side this trainer is for. Defaults to London (White). */
+  spec?: OpeningSpec;
   nodeId?: string;
   progress?: ProgressData;
   initialState?: TrainerState;
@@ -340,6 +351,7 @@ function correctMarkers(node: LondonNode) {
 /** Presentational trainer view; exported for unit tests with injected state. */
 export function LondonTrainerView({
   content,
+  spec = LONDON_SPEC,
   nodeId,
   progress,
   initialState,
@@ -386,16 +398,17 @@ export function LondonTrainerView({
   const badge = node.engine.exception ? (
     <Pill tone="danger">Exception</Pill>
   ) : node.engine.londonChoice ? (
-    <Pill tone="warning">London choice</Pill>
+    <Pill tone="warning">{spec.choiceBadge}</Pill>
   ) : isEngineSays(node) ? (
     <Pill tone="accent" uppercase>
       Computer says
     </Pill>
   ) : undefined;
 
+  // `lastBlackMove` is the stored name of the opponent's last move (London data format).
   const liveHeading = node.lastBlackMove
-    ? `Black played ${node.lastBlackMove}`
-    : "White to move";
+    ? opponentPlayed(spec, node.lastBlackMove)
+    : learnerToMove(spec);
 
   const displayFen = sideActive
     ? (sideLesson?.sharedPosition ?? sideNode?.fen ?? node.fen)
@@ -452,7 +465,7 @@ export function LondonTrainerView({
       state.mode === "recall" ||
       state.mode === "walkthrough" ||
       state.mode === "miss")
-      ? ("white" as const)
+      ? spec.side
       : undefined;
 
   const sequence = teachingSequence(tree);
@@ -571,7 +584,7 @@ export function LondonTrainerView({
     bodyText = browseText ?? "";
     coach = {
       heading: liveHeading,
-      side: "white",
+      side: spec.side,
       tone: "muted",
       children: browseText,
     };
@@ -579,7 +592,7 @@ export function LondonTrainerView({
     bodyText = state.explain || node.engine.exception ? node.why : node.prompt;
     coach = {
       heading: liveHeading,
-      side: "white",
+      side: spec.side,
       tone: engineLabel ? "warning" : "muted",
       badge,
       children: bodyText,
@@ -588,7 +601,7 @@ export function LondonTrainerView({
     bodyText = missMessage(node, state.missPlayed);
     coach = {
       heading: `Miss — ${state.missPlayed ?? "not the best"}`,
-      side: "white",
+      side: spec.side,
       tone: "warning",
       badge,
       children: bodyText,
@@ -624,7 +637,7 @@ export function LondonTrainerView({
     bodyText = `Play ${move.san} (${move.from} → ${move.to})`;
     coach = {
       heading: liveHeading,
-      side: "white",
+      side: spec.side,
       tone: "warning",
       badge,
       children: bodyText,
@@ -633,7 +646,7 @@ export function LondonTrainerView({
     bodyText = node.prompt;
     coach = {
       heading: liveHeading,
-      side: "white",
+      side: spec.side,
       tone: "muted",
       badge,
       children: bodyText,
@@ -680,14 +693,15 @@ export function LondonTrainerView({
     announcement = `${liveHeading}. ${bodyText}`;
   }
 
+  const me = colorName(spec.side);
   const boardLabel = `${sideActive ? "Side lesson board" : `Chessboard for ${node.id}`}. ${displayFen.split(" ")[1] === "b" ? "Black" : "White"} to move.`;
   const activeEngineLabel = sideActive ? sideEngineLabel : engineLabel;
   const enginePart = activeEngineLabel
     ? ` Best: ${activeEngineLabel}.`
     : "";
   const boardDescription = sideActive
-    ? `London side lesson. Play White. Accepted only inside this side drill.${enginePart}`
-    : `London trainer.${interactiveColor ? " Interactive." : ""} You play White. ${
+    ? `${spec.title} side lesson. Play ${me}. Accepted only inside this side drill.${enginePart}`
+    : `${spec.title} trainer.${interactiveColor ? " Interactive." : ""} You play ${me}. ${
         browsing && browseText
           ? browseText
           : state.mode === "walkthrough"
@@ -698,7 +712,7 @@ export function LondonTrainerView({
                 ? "Branch complete."
                 : state.hintShown
                   ? `Hint. Play ${move.san} from ${move.from} to ${move.to}.`
-                  : "Find the best move for White."
+                  : `Find the best move for ${me}.`
       }${enginePart}`;
 
   const handleAttempt = (from: string, to: string): AttemptOutcome => {
@@ -793,7 +807,7 @@ export function LondonTrainerView({
 
   const boardProps = {
     fen: displayFen,
-    orientation: "white" as const,
+    orientation: spec.side,
     interactiveColor,
     markers: guide.markers,
     arrows: guide.arrows,
@@ -929,6 +943,7 @@ type LoadState =
 
 /** Lazy London node trainer; scheduled/practice grading uses existing commitGrade. */
 export function LondonTrainerScreen({
+  spec = LONDON_SPEC,
   nodeId,
   progress,
   scheduled = false,
@@ -972,6 +987,7 @@ export function LondonTrainerScreen({
       return (
         <BranchDrillView
           content={load.content}
+          spec={spec}
           progress={progress}
           scenarioId={nodeId.slice(BRANCH_ROUTE.length + 1) || undefined}
           onIntroduce={(id) => onIntroduce?.(`london:${id}`)}
@@ -983,6 +999,7 @@ export function LondonTrainerScreen({
     return (
       <LondonTrainerView
         content={load.content}
+        spec={spec}
         nodeId={nodeId}
         progress={progress}
         onIntroduce={(id) => onIntroduce?.(`london:${id}`)}

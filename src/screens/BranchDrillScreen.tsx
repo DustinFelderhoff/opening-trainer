@@ -12,7 +12,7 @@ import {
   type CoachBubbleProps,
   type PillTone,
 } from "../components/ui";
-import { branchCopy } from "../copy/branchDrill";
+import { branchCopy, sideCopy } from "../copy/branchDrill";
 import {
   BRANCH_DEPTHS,
   DEFAULT_BRANCH_DEPTH,
@@ -57,6 +57,7 @@ import {
   type BranchOpponent,
 } from "../lib/branchPrefs";
 import type { LondonContent } from "../lib/londonContent";
+import { LONDON_SPEC, type OpeningSpec } from "../lib/openingSpec";
 import { londonCardId } from "../lib/londonSrs";
 import { missMessage, patternForNode } from "../lib/londonTree";
 import { MASTERED_INTERVAL_DAYS, todayISO } from "../lib/srs";
@@ -92,6 +93,8 @@ const PUNISH_READ_MS = 2600;
 
 export interface BranchDrillViewProps {
   content: LondonContent;
+  /** Which opening and side this drill is for. Defaults to London (White). */
+  spec?: OpeningSpec;
   progress?: ProgressData;
   /** Scenario id to start with; defaults to the picker's first choice. */
   scenarioId?: string;
@@ -115,6 +118,7 @@ function known(nodeId: string, progress?: ProgressData): boolean {
 /** Reply drill: answer Black's replies up to a chosen move, then keep going against the engine. */
 export function BranchDrillView({
   content,
+  spec = LONDON_SPEC,
   progress,
   scenarioId,
   initialRun,
@@ -128,6 +132,7 @@ export function BranchDrillView({
   onExit,
 }: BranchDrillViewProps) {
   const { tree, patterns } = content;
+  const text = sideCopy(spec);
   const seed: Prefs | null =
     initialRun || initialDepth !== undefined || initialOwn
       ? {
@@ -335,7 +340,7 @@ export function BranchDrillView({
             onClick={() => startScenario(item.id)}
           >
             <span className="min-w-0 flex-1 truncate">
-              {branchCopy.scenarioName(item.replies)}
+              {text.scenarioName(item.replies)}
             </span>
             {games > 0 ? <Pill tone="neutral">{branchCopy.games(games)}</Pill> : null}
             <Pill tone={STATUS_TONE[status]}>{branchCopy.status[status]}</Pill>
@@ -385,7 +390,7 @@ export function BranchDrillView({
                       onClick={() => startScenario(mistake.id)}
                     >
                       <span className="min-w-0 flex-1 truncate">
-                        {branchCopy.mistakeName(mistake.moveNumber, mistake.opponentSan)}
+                        {text.mistakeName(mistake.moveNumber, mistake.opponentSan)}
                       </span>
                       <Pill tone="warning">{branchCopy.mistakeChip}</Pill>
                     </Button>
@@ -490,11 +495,11 @@ export function BranchDrillView({
           tone: "muted",
           tall: true,
           badge: offBook,
-          children: run.phase === "think" ? branchCopy.thinking : branchCopy.replying,
+          children: run.phase === "think" ? branchCopy.thinking : text.replying,
         };
   } else if (run.phase === "move" && run.engine && run.slip) {
     coach = {
-      heading: branchCopy.slipHeading,
+      heading: text.slipHeading,
       tone: "warning",
       tall: true,
       badge: offBook,
@@ -502,7 +507,7 @@ export function BranchDrillView({
     };
   } else if (run.phase === "miss") {
     coach = {
-      heading: branchCopy.blackPlayed(blackSan),
+      heading: text.opponentPlayed(blackSan),
       tone: "warning",
       tall: true,
       badge: offBook,
@@ -512,15 +517,15 @@ export function BranchDrillView({
     };
   } else {
     coach = {
-      heading: branchCopy.blackPlayed(blackSan),
+      heading: text.opponentPlayed(blackSan),
       tone: "muted",
       tall: true,
       badge: offBook,
       children: node
         ? newNode
           ? node.why
-          : node.prompt || branchCopy.yourMove
-        : branchCopy.offBookMove,
+          : node.prompt || text.yourMove
+        : text.offBookMove,
     };
   }
 
@@ -616,12 +621,12 @@ export function BranchDrillView({
       >
         <ChessBoard
           fen={run.fen}
-          orientation="white"
-          interactiveColor={live ? "white" : undefined}
+          orientation={spec.side}
+          interactiveColor={live ? spec.side : undefined}
           markers={guide.markers}
           arrows={guide.arrows}
           onAttempt={handleAttempt}
-          ariaLabel={branchCopy.boardLabel(blackSan)}
+          ariaLabel={text.boardLabel(blackSan)}
         />
       </PracticeShell>
     </div>

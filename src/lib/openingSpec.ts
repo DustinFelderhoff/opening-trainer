@@ -1,0 +1,46 @@
+/**
+ * One description per trainable opening. The trainer, the reply drill and the entry card read it
+ * instead of assuming the learner plays White, so every opening gets the same experience.
+ */
+export type OpeningSide = "white" | "black";
+
+export interface OpeningSpec {
+  id: string;
+  /** Short name shown in headings, for example "London". */
+  title: string;
+  /** The colour the learner plays. */
+  side: OpeningSide;
+  /** Prefix of spaced-repetition card ids. London keeps its existing ids. */
+  cardPrefix: string;
+  /** Folder under `content/` that holds the tree, patterns and mistakes. */
+  contentFolder: string;
+  /** Badge text for a node where the opening's own move beats the engine's top choice. */
+  choiceBadge: string;
+}
+
+export const LONDON_SPEC: OpeningSpec = {
+  id: "london",
+  title: "London",
+  side: "white",
+  cardPrefix: "london",
+  contentFolder: "london",
+  choiceBadge: "London choice",
+};
+
+export function opponentSide(side: OpeningSide): OpeningSide {
+  return side === "white" ? "black" : "white";
+}
+
+export function colorName(side: OpeningSide): "White" | "Black" {
+  return side === "white" ? "White" : "Black";
+}
+
+/** "Black played d5", from the learner's point of view. */
+export function opponentPlayed(spec: OpeningSpec, san: string): string {
+  return `${colorName(opponentSide(spec.side))} played ${san}`;
+}
+
+/** "White to move" when no opponent move has been played yet (the learner's first move). */
+export function learnerToMove(spec: OpeningSpec): string {
+  return `${colorName(spec.side)} to move`;
+}
