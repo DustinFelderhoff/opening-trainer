@@ -21,6 +21,8 @@ import {
   type CoachBubbleProps,
 } from "../components/ui";
 import { fenAfterMoves } from "../lib/drill";
+import { BRANCH_ROUTE } from "../lib/branchDrill";
+import { BranchDrillView } from "./BranchDrillScreen";
 import {
   LONDON_OFFLINE_MESSAGE,
   loadLondonContent,
@@ -962,16 +964,29 @@ export function LondonTrainerScreen({
   }, [retryNonce]);
 
   if (load.status === "ready") {
+    const grade = (id: string, passed: boolean) => {
+      const target = londonGradeTarget(id, passed, scheduled);
+      onGrade?.(target.lineId, target.passed, target.mode, target.advance);
+    };
+    if (nodeId === BRANCH_ROUTE || nodeId?.startsWith(`${BRANCH_ROUTE}:`)) {
+      return (
+        <BranchDrillView
+          content={load.content}
+          progress={progress}
+          scenarioId={nodeId.slice(BRANCH_ROUTE.length + 1) || undefined}
+          onIntroduce={(id) => onIntroduce?.(`london:${id}`)}
+          onGrade={grade}
+          onExit={onExit}
+        />
+      );
+    }
     return (
       <LondonTrainerView
         content={load.content}
         nodeId={nodeId}
         progress={progress}
         onIntroduce={(id) => onIntroduce?.(`london:${id}`)}
-        onGrade={(id, passed) => {
-          const target = londonGradeTarget(id, passed, scheduled);
-          onGrade?.(target.lineId, target.passed, target.mode, target.advance);
-        }}
+        onGrade={grade}
         onExit={onExit}
       />
     );

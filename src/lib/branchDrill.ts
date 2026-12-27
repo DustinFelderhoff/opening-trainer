@@ -1,6 +1,160 @@
+import { Chess } from "chess.js";
 import type { LondonNode, LondonTree } from "./londonContent";
+import { fenAfterMove, judgeMove } from "./londonTree";
 import { londonCardId } from "./londonSrs";
 import type { ProgressData } from "./types";
+
+/** `nodeId` value that routes the London trainer screen to the reply drill. */
+export const BRANCH_ROUTE = "branch";
+
+export interface BoardMove {
+  from: string;
+  to: string;
+  san: string;
+}
+
+/** The last move of a SAN path (null for an empty or unplayable path). */
+export function lastMoveOfPath(path: string[]): BoardMove | null {
+  try {
+    const chess = new Chess();
+    let last: BoardMove | null = null;
+    for (const san of path) {
+      const move = chess.move(san);
+      last = { from: move.from, to: move.to, san: move.san };
+    }
+    return last;
+  } catch {
+    return null;
+  }
+}
+
+export interface BranchRun {
+  scenarioId: string;
+  /** 0 = move 2, 1 = move 3. */
+  step: number;
+  fen: string;
+  lastMove: BoardMove | null;
+  phase: "move" | "miss" | "reply" | "done";
+  missPlayed: string | null;
+  hinted: boolean;
+  /** The current node has already been graded (first attempt or hint). */
+  graded: boolean;
+}
+
+export function startRun(
+  tree: LondonTree,
+  scenario: BranchScenario,
+): BranchRun {
+  const node = tree.nodes[scenario.move2];
+  return {
+    scenarioId: scenario.id,
+    step: 0,
+    fen: node.fen,
+    lastMove: lastMoveOfPath(node.path),
+    phase: "move",
+    missPlayed: null,
+    hinted: false,
+    graded: false,
+  };
+}
+
+export function runNode(
+  tree: LondonTree,
+  scenario: BranchScenario,
+  run: BranchRun,
+): LondonNode {
+  const id = run.step === 0 || !scenario.move3 ? scenario.move2 : scenario.move3;
+  return tree.nodes[id];
+}
+
+export interface RunAttempt {
+  outcome: "correct" | "wrong" | "ignored";
+  run: BranchRun;
+  /** First graded result for this node, or null when already graded. */
+  grade: boolean | null;
+}
+
+/** One board attempt. A miss keeps the board live so the learner just moves the right piece. */
+export function runAttempt(
+  tree: LondonTree,
+  scenario: BranchScenario,
+  run: BranchRun,
+  from: string,
+  to: string,
+): RunAttempt {
+  if (run.phase !== "move" && run.phase !== "miss") {
+    return { outcome: "ignored", run, grade: null };
+  }
+  const node = runNode(tree, scenario, run);
+  const result = judgeMove(node, from, to);
+  if (result.outcome === "wrong") {
+    return {
+      outcome: "wrong",
+      run: {
+        ...run,
+        phase: "miss",
+        missPlayed: result.san ?? "not this move",
+        graded: true,
+      },
+      grade: run.graded ? null : false,
+    };
+  }
+  if (result.outcome !== "correct") return { outcome: "ignored", run, grade: null };
+  const fen = fenAfterMove(node.fen, node.correct);
+  const lastMove = result.uci
+    ? { from: result.uci.slice(0, 2), to: result.uci.slice(2, 4), san: node.correct }
+    : null;
+  const more = run.step === 0 && scenario.move3 !== null;
+  return {
+    outcome: "correct",
+    run: {
+      ...run,
+      fen,
+      lastMove,
+      phase: more ? "reply" : "done",
+      missPlayed: null,
+      graded: true,
+    },
+    grade: run.graded ? null : true,
+  };
+}
+
+/** Hint counts as a failed first attempt and shows the taught move. */
+export function runHint(run: BranchRun): { run: BranchRun; grade: boolean | null } {
+  if (run.phase !== "move") return { run, grade: null };
+  return {
+    run: { ...run, hinted: true, graded: true },
+    grade: run.graded ? null : false,
+  };
+}
+
+/** Opponent's second reply: plays it on the board and starts move 3. */
+export function runReply(
+  tree: LondonTree,
+  scenario: BranchScenario,
+  run: BranchRun,
+): BranchRun {
+  if (run.phase !== "reply" || !scenario.move3 || !scenario.secondReply) return run;
+  const next = tree.nodes[scenario.move3];
+  let lastMove: BoardMove | null = null;
+  try {
+    const chess = new Chess(run.fen);
+    const move = chess.move(scenario.secondReply);
+    lastMove = { from: move.from, to: move.to, san: move.san };
+  } catch {
+    lastMove = null;
+  }
+  return {
+    scenarioId: run.scenarioId,
+    step: 1,
+    fen: next.fen,
+    lastMove,
+    phase: "move",
+    missPlayed: null,
+    hinted: false,
+    graded: false,
+  };
+}
 
 /**
  * Branch drill: after White's first move the opponent replies, then the learner

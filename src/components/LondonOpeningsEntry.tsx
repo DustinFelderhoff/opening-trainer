@@ -219,6 +219,18 @@ export function LondonOpeningsEntry({
         </div>
       )}
       <div>
+        {!isSearching && (
+          <div className="px-4 py-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              block
+              onClick={() => onOpenNode("branch")}
+            >
+              Practice replies
+            </Button>
+          </div>
+        )}
         <ul>
           {families.map((family) => {
             const mastered = masteredIn(family.nodes);

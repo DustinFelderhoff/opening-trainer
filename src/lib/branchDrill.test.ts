@@ -1,7 +1,13 @@
 import { readFileSync } from "node:fs";
+import { Chess } from "chess.js";
 import { describe, expect, it } from "vitest";
 import {
+  BRANCH_ROUTE,
   branchScenarios,
+  runAttempt,
+  runHint,
+  runReply,
+  startRun,
   pickNextScenario,
   scenarioById,
   scenarioNodeIds,
@@ -68,6 +74,72 @@ describe("branch scenarios", () => {
     const first = scenarios[0];
     expect(scenarioById(tree, first.id)?.id).toBe(first.id);
     expect(scenarioById(tree, "nope")).toBeNull();
+  });
+});
+
+describe("branch run", () => {
+  const scenario = branchScenarios(tree).find((s) => s.move3)!;
+  const node2 = tree.nodes[scenario.move2];
+  const node3 = tree.nodes[scenario.move3!];
+  const uci = (n: typeof node2) =>
+    [n.correctUci.slice(0, 2), n.correctUci.slice(2, 4)] as const;
+
+  it("starts on move 2 with Black's reply as the last move", () => {
+    const run = startRun(tree, scenario);
+    expect(run.fen).toBe(node2.fen);
+    expect(run.phase).toBe("move");
+    expect(run.lastMove?.san).toBe(scenario.firstReply);
+  });
+
+  it("plays move 2, the opponent reply as its own step, move 3, then stops", () => {
+    let run = startRun(tree, scenario);
+    const [f2, t2] = uci(node2);
+    const first = runAttempt(tree, scenario, run, f2, t2);
+    expect(first.outcome).toBe("correct");
+    expect(first.grade).toBe(true);
+    expect(first.run.phase).toBe("reply");
+    run = runReply(tree, scenario, first.run);
+    expect(run.phase).toBe("move");
+    expect(run.step).toBe(1);
+    expect(run.fen).toBe(node3.fen);
+    expect(run.lastMove?.san).toBe(scenario.secondReply);
+    const [f3, t3] = uci(node3);
+    const last = runAttempt(tree, scenario, run, f3, t3);
+    expect(last.outcome).toBe("correct");
+    expect(last.run.phase).toBe("done");
+    expect(runReply(tree, scenario, last.run).phase).toBe("done");
+  });
+
+  it("grades a miss once, keeps the board live and accepts the right move straight away", () => {
+    const run = startRun(tree, scenario);
+    const wrong = new Chess(node2.fen)
+      .moves({ verbose: true })
+      .find((m) => m.san !== node2.correct)!;
+    const miss = runAttempt(tree, scenario, run, wrong.from, wrong.to);
+    expect(miss.outcome).toBe("wrong");
+    expect(miss.grade).toBe(false);
+    expect(miss.run.phase).toBe("miss");
+    const again = runAttempt(tree, scenario, miss.run, wrong.from, wrong.to);
+    expect(again.grade).toBeNull();
+    const [f2, t2] = uci(node2);
+    const fixed = runAttempt(tree, scenario, miss.run, f2, t2);
+    expect(fixed.outcome).toBe("correct");
+    expect(fixed.grade).toBeNull();
+    expect(fixed.run.phase).toBe("reply");
+  });
+
+  it("counts a hint as a failed first attempt and ignores moves during the reply", () => {
+    const hinted = runHint(startRun(tree, scenario));
+    expect(hinted.grade).toBe(false);
+    expect(runHint(hinted.run).grade).toBeNull();
+    const [f2, t2] = uci(node2);
+    const ok = runAttempt(tree, scenario, hinted.run, f2, t2);
+    expect(ok.grade).toBeNull();
+    expect(runAttempt(tree, scenario, ok.run, f2, t2).outcome).toBe("ignored");
+  });
+
+  it("uses the route name the Openings button sends", () => {
+    expect(BRANCH_ROUTE).toBe("branch");
   });
 });
 
