@@ -268,7 +268,7 @@ export function applyTrainerAttempt(
   progress?: ProgressData,
 ): TrainerAttemptResult {
   if (
-    (state.mode !== "recall" && state.mode !== "walkthrough") ||
+    (state.mode !== "recall" && state.mode !== "walkthrough" && state.mode !== "miss") ||
     state.browsePly !== null
   ) {
     return { outcome: "ignored", next: state, introduce: false, grade: null };
@@ -448,7 +448,10 @@ export function LondonTrainerView({
   const guide = showCorrect ? correctMarkers(node) : { markers: [], arrows: [] };
   const interactiveColor =
     !browsing &&
-    (sideActive || state.mode === "recall" || state.mode === "walkthrough")
+    (sideActive ||
+      state.mode === "recall" ||
+      state.mode === "walkthrough" ||
+      state.mode === "miss")
       ? ("white" as const)
       : undefined;
 
@@ -764,8 +767,6 @@ export function LondonTrainerView({
     gradeOnce(false);
     setState((current) => applyTrainerHint(current));
   };
-  const handleTryAgain = () =>
-    setState((current) => applyTrainerRetry(current));
   const handleNextPosition = () =>
     setState((current) => {
       const next = nextPosition(tree, current.nodeId);
@@ -846,9 +847,7 @@ export function LondonTrainerView({
     ) : state.mode === "miss" ? (
       <>
         {activeButton("Back", ChevronLeftIcon, !canBack, handleBack)}
-        <Button variant="primary" size="sm" stacked block onClick={handleTryAgain}>
-          Try again
-        </Button>
+        {activeButton("Forward", ChevronRightIcon, !canForward, handleForward)}
       </>
     ) : (
       <>

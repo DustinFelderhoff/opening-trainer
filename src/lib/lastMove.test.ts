@@ -29,6 +29,13 @@ describe("lastMoveBetween", () => {
     expect(lastMoveBetween(b2, x.fen())).toEqual({ from: "e4", to: "d5" });
   });
 
+  it("shows the later move when your move and the reply arrive together", () => {
+    const c = new Chess();
+    c.move("e4");
+    c.move("e5");
+    expect(lastMoveBetween(start, c.fen())).toEqual({ from: "e7", to: "e5" });
+  });
+
   it("returns null for a jump, a reset, no change or bad input", () => {
     const c = new Chess();
     c.move("e4");

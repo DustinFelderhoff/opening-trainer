@@ -257,8 +257,11 @@ describe("London trainer state transitions", () => {
 
     const missState = applyTrainerMiss(recall, alt.san);
     const missAttempt = applyTrainerAttempt(tree, missState, from, to);
-    expect(missAttempt.outcome).toBe("ignored");
-    expect(missAttempt.next).toBe(missState);
+    // A miss no longer blocks the board: the right move goes through, still graded as failed.
+    expect(missAttempt.outcome).toBe("correct");
+    expect(missAttempt.grade).toBe(false);
+    const leafLeftAfter = applyTrainerAttempt(tree, { ...missState, mode: "leaf" }, from, to);
+    expect(leafLeftAfter.outcome).toBe("ignored");
 
     const illegal = applyTrainerAttempt(tree, walkthrough, "e7", "e5");
     expect(illegal.outcome).toBe("ignored");
@@ -478,9 +481,10 @@ describe("LondonTrainerView", () => {
     }
     expect(actionButtons(out).map((button) => button.text)).toEqual([
       "Back",
-      "Try again",
+      "Forward",
     ]);
-    expect(boardProps.current?.interactiveColor).toBeUndefined();
+    expect(out).not.toContain("Try again");
+    expect(boardProps.current?.interactiveColor).toBe("white");
     expect(boardProps.current?.fen).toBe(node.fen);
     expect(boardProps.current?.markers).toContainEqual({
       square: node.correctUci.slice(0, 2),
@@ -1004,7 +1008,35 @@ describe("LondonTrainerView", () => {
     ]);
   });
 
-  it("turns a wrong walkthrough move into miss with Try again back to recall", () => {
+  it("after a miss the board stays live: the right move is accepted at once, no Try again", () => {
+    const d5 = tree.nodes["d5~Bf4"];
+    const alt = d5.alternatives[0];
+    const missed = applyTrainerAttempt(
+      tree,
+      initialTrainerState(tree, "d5~Bf4"),
+      alt.uci.slice(0, 2),
+      alt.uci.slice(2, 4),
+    ).next;
+    expect(missed.mode).toBe("miss");
+    const onGrade = vi.fn();
+    renderView(missed, content, { onGrade });
+    const attempt = boardProps.current?.onAttempt as (f: string, t: string) => string;
+    // A second wrong move stays a miss and is not graded again.
+    expect(attempt(alt.uci.slice(0, 2), alt.uci.slice(2, 4))).toBe("wrong");
+    // The correct move is accepted straight away.
+    const right = applyTrainerAttempt(
+      tree,
+      missed,
+      d5.correctUci.slice(0, 2),
+      d5.correctUci.slice(2, 4),
+    );
+    expect(right.outcome).toBe("correct");
+    expect(right.next.mode).not.toBe("miss");
+    expect(right.grade).toBe(false);
+    expect(onGrade).not.toHaveBeenCalledWith("d5~Bf4", true);
+  });
+
+  it("turns a wrong walkthrough move into a miss shown with Back and Forward", () => {
     const d5 = tree.nodes["d5~Bf4"];
     const alt = d5.alternatives[0];
     const onGrade = vi.fn();
@@ -1032,9 +1064,9 @@ describe("LondonTrainerView", () => {
     expect(missOut).toContain(`Miss — ${alt.san}`);
     expect(actionButtons(missOut).map((button) => button.text)).toEqual([
       "Back",
-      "Try again",
+      "Forward",
     ]);
-    expect(boardProps.current?.interactiveColor).toBeUndefined();
+    expect(boardProps.current?.interactiveColor).toBe("white");
 
     const retryOut = renderView(applyTrainerRetry(missed.next));
     expect(actionButtons(retryOut).map((button) => button.text)).toEqual([
