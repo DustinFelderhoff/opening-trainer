@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   BRANCH_ROUTE,
   branchScenarios,
+  branchSummary,
   runAttempt,
   runHint,
   runReply,
@@ -140,6 +141,27 @@ describe("branch run", () => {
 
   it("uses the route name the Openings button sends", () => {
     expect(BRANCH_ROUTE).toBe("branch");
+  });
+});
+
+describe("branch summary", () => {
+  it("counts each scenario once by status", () => {
+    const scenarios = branchScenarios(tree);
+    const none = branchSummary(tree, progressWith({}), TODAY, MASTERED);
+    expect(none).toEqual({
+      total: scenarios.length,
+      mastered: 0,
+      due: 0,
+      fresh: scenarios.length,
+      missed: 0,
+    });
+    const cards: Record<string, Partial<ProgressData["cards"][string]>> = {};
+    for (const s of scenarios) {
+      for (const id of scenarioNodeIds(s)) cards[id] = { intervalDays: 30 };
+    }
+    const all = branchSummary(tree, progressWith(cards), TODAY, MASTERED);
+    expect(all.mastered).toBe(scenarios.length);
+    expect(all.fresh + all.due + all.missed).toBe(0);
   });
 });
 

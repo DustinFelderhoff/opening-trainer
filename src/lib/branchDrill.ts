@@ -264,6 +264,33 @@ export function scenarioStatus(
   return "mastered";
 }
 
+export interface BranchSummary {
+  total: number;
+  mastered: number;
+  due: number;
+  fresh: number;
+  missed: number;
+}
+
+/** Counts per status for the list header. Each scenario counts once. */
+export function branchSummary(
+  tree: LondonTree,
+  progress: ProgressData,
+  today: string,
+  masteredDays: number,
+): BranchSummary {
+  const out: BranchSummary = { total: 0, mastered: 0, due: 0, fresh: 0, missed: 0 };
+  for (const scenario of branchScenarios(tree)) {
+    out.total += 1;
+    const status = scenarioStatus(progress, scenario, today, masteredDays);
+    if (status === "mastered") out.mastered += 1;
+    else if (status === "due") out.due += 1;
+    else if (status === "new") out.fresh += 1;
+    else if (status === "missed") out.missed += 1;
+  }
+  return out;
+}
+
 const PRIORITY: Record<BranchStatus, number> = {
   new: 0,
   missed: 1,

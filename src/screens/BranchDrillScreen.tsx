@@ -1,11 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { ChessBoard, type AttemptOutcome } from "../components/ChessBoard";
 import { HintIcon } from "../components/Icons";
-import { Button, PracticeShell, type CoachBubbleProps } from "../components/ui";
+import {
+  Button,
+  Pill,
+  PracticeShell,
+  ScreenHeader,
+  type CoachBubbleProps,
+  type PillTone,
+} from "../components/ui";
 import { branchCopy } from "../copy/branchDrill";
 import {
   branchScenarios,
+  branchSummary,
   pickNextScenario,
+  scenarioStatus,
+  type BranchStatus,
   runAttempt,
   runHint,
   runNode,
@@ -22,6 +32,14 @@ import type { ProgressData } from "../lib/types";
 
 const REPLY_DELAY_MS = 450;
 
+const STATUS_TONE: Record<BranchStatus, PillTone> = {
+  new: "neutral",
+  missed: "danger",
+  due: "warning",
+  learning: "accent",
+  mastered: "success",
+};
+
 export interface BranchDrillViewProps {
   content: LondonContent;
   progress?: ProgressData;
@@ -29,6 +47,8 @@ export interface BranchDrillViewProps {
   scenarioId?: string;
   /** Test seam: start from an existing run state. */
   initialRun?: BranchRun;
+  /** Test seam: open the reply list first. */
+  initialList?: boolean;
   onIntroduce?: (nodeId: string) => void;
   onGrade?: (nodeId: string, passed: boolean) => void;
   onExit: () => void;
@@ -45,12 +65,14 @@ export function BranchDrillView({
   progress,
   scenarioId,
   initialRun,
+  initialList = false,
   onIntroduce,
   onGrade,
   onExit,
 }: BranchDrillViewProps) {
   const { tree, patterns } = content;
   const all = branchScenarios(tree);
+  const [listOpen, setListOpen] = useState(initialList);
   const [run, setRun] = useState<BranchRun | null>(() => {
     if (initialRun) return initialRun;
     const first =
@@ -95,7 +117,48 @@ export function BranchDrillView({
   const startScenario = (id: string | null | undefined) => {
     const next = id ? scenarioById(tree, id) : null;
     if (next) setRun(startRun(tree, next));
+    setListOpen(false);
   };
+
+  if (listOpen) {
+    const state = progress ?? ({} as ProgressData);
+    const today = todayISO();
+    const summary = branchSummary(tree, state, today, MASTERED_INTERVAL_DAYS);
+    return (
+      <div className="space-y-3 pb-20">
+        <ScreenHeader
+          title={branchCopy.listTitle}
+          subtitle={branchCopy.summary(
+            summary.mastered,
+            summary.due,
+            summary.fresh,
+            summary.total,
+          )}
+          back={{ label: branchCopy.listBack, onClick: () => setListOpen(false) }}
+        />
+        <ul className="space-y-2">
+          {all.map((item) => {
+            const status = scenarioStatus(state, item, today, MASTERED_INTERVAL_DAYS);
+            return (
+              <li key={item.id} data-branch-scenario={item.id}>
+                <Button
+                  variant="secondary"
+                  block
+                  className="justify-between gap-3 text-left"
+                  onClick={() => startScenario(item.id)}
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {branchCopy.scenarioName(item.firstReply, item.secondReply)}
+                  </span>
+                  <Pill tone={STATUS_TONE[status]}>{branchCopy.status[status]}</Pill>
+                </Button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
+  }
   const handleNext = () =>
     startScenario(
       pickNextScenario(
@@ -193,6 +256,15 @@ export function BranchDrillView({
         >
           {branchCopy.next}
         </Button>
+        <Button
+          variant="secondary"
+          size="md"
+          block
+          className="px-2!"
+          onClick={() => setListOpen(true)}
+        >
+          {branchCopy.pick}
+        </Button>
       </>
     ) : (
       <>
@@ -209,6 +281,15 @@ export function BranchDrillView({
         </Button>
         <Button variant="secondary" size="sm" stacked block onClick={handleNext}>
           {branchCopy.skip}
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          stacked
+          block
+          onClick={() => setListOpen(true)}
+        >
+          {branchCopy.pick}
         </Button>
       </>
     );
@@ -228,7 +309,7 @@ export function BranchDrillView({
           label: branchCopy.progress(index + 1, all.length),
           count: branchCopy.count(index + 1, all.length),
         }}
-        actionColumns={2}
+        actionColumns={3}
         actions={actions}
       >
         <ChessBoard

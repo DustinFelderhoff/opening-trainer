@@ -94,13 +94,36 @@ describe("BranchDrillView", () => {
         expect(text).not.toMatch(/engine|Stockfish|\[CONFIRM|centipawn|\bcp\b/i);
       }
     }
+    const texts: string[] = [];
     for (const value of Object.values(branchCopy)) {
-      const text =
-        typeof value === "function"
-          ? (value as (...args: string[]) => string)("Nf6", "17")
-          : value;
-      expect(text.length).toBeLessThanOrEqual(110);
+      if (typeof value === "function") {
+        texts.push((value as (...args: string[]) => string)("Nf6", "17", "3", "17"));
+      } else if (typeof value === "string") {
+        texts.push(value);
+      } else {
+        texts.push(...Object.values(value));
+      }
     }
+    for (const text of texts) expect(text.length).toBeLessThanOrEqual(110);
+  });
+
+  it("lists every reply with a status chip and a summary line", () => {
+    const scenarios = branchScenarios(content.tree);
+    const out = renderToStaticMarkup(
+      <BranchDrillView content={content} initialList onExit={() => {}} />,
+    );
+    expect(out).toContain("All replies");
+    expect(out).toContain(`0 of ${scenarios.length} mastered · 0 due · ${scenarios.length} new`);
+    expect(out.match(/data-branch-scenario=/g)).toHaveLength(scenarios.length);
+    expect(out).toContain("New");
+    expect(out).toContain("Back to drill");
+  });
+
+  it("offers a Replies button in the drill and at the end card", () => {
+    const out = renderToStaticMarkup(
+      <BranchDrillView content={content} onExit={() => {}} />,
+    );
+    expect(out).toContain(">Replies<");
   });
 
   it("starts a chosen scenario", () => {
