@@ -894,6 +894,7 @@ export function LondonTrainerView({
           trailing:
             state.mode === "walkthrough" && !browsing ? (
               <Toggle
+                inline
                 checked={state.explain}
                 onChange={(next) =>
                   setState((current) => ({ ...current, explain: next }))

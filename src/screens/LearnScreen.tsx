@@ -192,7 +192,7 @@ export function LearnScreen({
           label: `Learn progress, step ${step} of ${total}`,
           count: `Step ${step} of ${total}`,
           trailing: (
-            <Toggle checked={explain} onChange={toggleExplain} label="Explain" />
+            <Toggle inline checked={explain} onChange={toggleExplain} label="Explain" />
           ),
         }}
         actionColumns={2}

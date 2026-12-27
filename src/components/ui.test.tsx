@@ -788,6 +788,8 @@ describe("Toggle", () => {
     expect(off).toContain("Why each move");
     expect(off).toContain("bg-ink-soft/60");
     expect(off).toContain("translate-x-0.5");
+    // Anchored to the left edge: a button centres its contents, so an unanchored knob drifts.
+    expect(off).toContain("absolute left-0 top-0.5");
     expect(off).not.toContain("bg-pine-light");
     expect(off).toContain('aria-hidden="true"');
 
@@ -799,6 +801,23 @@ describe("Toggle", () => {
     expect(on).not.toContain("bg-ink-soft/60");
     expect(on).not.toContain("transition-transform bg-ink");
     expect(on).not.toMatch(/#[0-9a-f]{3}/i);
+  });
+
+  it("inline variant sits in a small row: label next to the switch, never stretched", () => {
+    const inline = html(<Toggle inline checked onChange={() => {}} label="Explain" />);
+    expect(inline).toContain('data-toggle="inline"');
+    expect(inline).toContain("shrink-0 items-center gap-2");
+    expect(inline).toContain("h-11");
+    expect(inline).not.toContain("w-full");
+    expect(inline).not.toContain("justify-between");
+    expect(inline).not.toContain("min-h-12");
+    expect(inline).toContain('role="switch"');
+    expect(inline).toContain('aria-checked="true"');
+    expect(inline).toContain("Explain");
+    // The default is still the full-width row used on the Settings screen.
+    const row = html(<Toggle checked onChange={() => {}} label="Explain" />);
+    expect(row).toContain('data-toggle="row"');
+    expect(row).toContain("w-full");
   });
 });
 

@@ -290,11 +290,14 @@ export function Toggle({
   onChange,
   label,
   description,
+  inline = false,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
   description?: string;
+  /** Sits in a small row (such as the practice meter): label and switch side by side, no stretching. */
+  inline?: boolean;
 }) {
   return (
     <button
@@ -302,7 +305,12 @@ export function Toggle({
       role="switch"
       aria-checked={checked}
       onClick={() => onChange(!checked)}
-      className="flex min-h-12 w-full items-center justify-between gap-3 rounded-control text-body font-semibold text-ink transition-colors hover:bg-paper"
+      data-toggle={inline ? "inline" : "row"}
+      className={
+        inline
+          ? "flex h-11 shrink-0 items-center gap-2 rounded-control text-body font-semibold text-ink transition-colors hover:bg-paper"
+          : "flex min-h-12 w-full items-center justify-between gap-3 rounded-control text-body font-semibold text-ink transition-colors hover:bg-paper"
+      }
     >
       <span className="flex min-w-0 flex-1 flex-col text-left">
         {label}
@@ -319,7 +327,7 @@ export function Toggle({
         }`}
       >
         <span
-          className={`absolute top-0.5 h-5 w-5 rounded-full bg-ink transition-transform ${
+          className={`absolute left-0 top-0.5 h-5 w-5 rounded-full bg-ink transition-transform ${
             checked ? "translate-x-5" : "translate-x-0.5"
           }`}
         />
