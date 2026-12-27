@@ -222,6 +222,17 @@ export function teachingSequence(tree: LondonTree): LondonNode[] {
     seen.add(tree.root);
     out.push(tree.nodes[tree.root]);
   }
+  // Positions before the first point where the opponent can choose belong to no family
+  // (an opening whose first moves are fixed, such as the Italian): teach them first.
+  const familyRoots = new Set(tree.families.map((family) => family.rootNode));
+  let cursor: LondonNode | undefined = tree.nodes[tree.root];
+  while (cursor && cursor.replies.length === 1) {
+    const next: LondonNode | undefined = tree.nodes[cursor.replies[0].child];
+    if (!next || seen.has(next.id) || familyRoots.has(next.id)) break;
+    seen.add(next.id);
+    out.push(next);
+    cursor = next;
+  }
   for (const family of orderedFamilies(tree)) {
     visit(family.rootNode);
   }

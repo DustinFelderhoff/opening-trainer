@@ -112,9 +112,11 @@ for (const row of dataset) {
     // A dataset row that does not replay is ignored for naming.
   }
 }
+// Very deep dataset lines are cut at maxLinePlies so big families stay a sensible size.
+const LINE_CAP = SPEC.maxLinePlies ?? 99;
 for (const row of lines) {
   const chess = new Chess();
-  for (const san of row.moves) {
+  for (const san of row.moves.slice(0, LINE_CAP)) {
     const key = positionKey(chess);
     const bucket = nextByPos.get(key) ?? new Map();
     bucket.set(san, (bucket.get(san) ?? 0) + 1);
@@ -439,6 +441,9 @@ async function processNode(item) {
   );
   const out = [];
   for (const [san] of ordered) {
+    // Inside the opening's defining moves the opponent's reply is fixed (Italian: 1...e5 2...Nc6).
+    const replyIndex = item.moves.length + 1;
+    if (replyIndex < SPEC.startMoves.length && san !== SPEC.startMoves[replyIndex]) continue;
     let next;
     try {
       next = new Chess(after.fen());
@@ -488,14 +493,17 @@ async function main() {
   }
   nodes.get("root").p = null;
 
-  // Families: one per opponent reply at the root, most played first.
-  const root = nodes.get("root");
-  const fullmove = rootChess.moveNumber();
-  const dotted = SPEC.side === "white" ? `${fullmove}...` : `${fullmove + 1}.`;
-  const rootGames = root._replyGames;
-  const rootTotal = root._opp || 0;
-  const families = root.r.map(([san, child], index) => {
-    const board = replay([...SPEC.rootMoves, forced.get(positionKey(rootChess)), san]);
+  // Families: one per opponent reply at the first position where the opponent can choose
+  // (the "hub"), most played first. Before the hub the opening's defining moves are fixed.
+  let hub = nodes.get("root");
+  while (hub.r.length === 1 && nodes.get(hub.r[0][1])) hub = nodes.get(hub.r[0][1]);
+  const rootGames = hub._replyGames;
+  const rootTotal = hub._opp || 0;
+  const hubBoard = replay([...hub.m, hub.c]);
+  const dotted =
+    SPEC.side === "white" ? `${hubBoard.moveNumber()}...` : `${hubBoard.moveNumber()}.`;
+  const families = hub.r.map(([san, child], index) => {
+    const board = replay([...hub.m, hub.c, san]);
     const named = nameByPos.get(positionKey(board));
     const name = named && named.includes(": ") ? named : null;
     const games = rootGames[san] ?? 0;
@@ -526,8 +534,9 @@ async function main() {
     let nodeId = null;
     let matched = 0;
     let status = "exact";
-    for (let index = 0; index < row.moves.length; index += 1) {
-      const san = row.moves[index];
+    const lineMoves = row.moves.slice(0, LINE_CAP);
+    for (let index = 0; index < lineMoves.length; index += 1) {
+      const san = lineMoves[index];
       const learnerTurn = board.turn() === LEARNER;
       if (index >= SPEC.rootMoves.length && status === "exact") {
         if (learnerTurn) {
@@ -559,10 +568,10 @@ async function main() {
       id: row.name,
       source: "lichess-chess-openings",
       section: row.eco,
-      moves: row.moves,
+      moves: lineMoves,
       status,
       matchedPlies: matched,
-      totalPlies: row.moves.length,
+      totalPlies: lineMoves.length,
       reachedNode: nodeId,
     });
   }
