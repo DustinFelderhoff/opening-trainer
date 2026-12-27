@@ -50,7 +50,44 @@ export const ITALIAN_SPEC: OpeningSpec = {
   legacyFamily: "Italian Game",
 };
 
-export const OPENING_SPECS: readonly OpeningSpec[] = [LONDON_SPEC, ITALIAN_SPEC, CARO_KANN_SPEC];
+export const QUEENS_GAMBIT_SPEC: OpeningSpec = {
+  id: "queens-gambit",
+  title: "Queen's Gambit",
+  side: "white",
+  cardPrefix: "queens-gambit",
+  contentFolder: "openings/queens-gambit",
+  choiceBadge: "Gambit choice",
+  legacyFamily: "Queen's Gambit",
+};
+
+export const FRENCH_SPEC: OpeningSpec = {
+  id: "french",
+  title: "French",
+  side: "black",
+  cardPrefix: "french",
+  contentFolder: "openings/french",
+  choiceBadge: "French choice",
+  legacyFamily: "French Defense",
+};
+
+export const SCANDINAVIAN_SPEC: OpeningSpec = {
+  id: "scandinavian",
+  title: "Scandinavian",
+  side: "black",
+  cardPrefix: "scandinavian",
+  contentFolder: "openings/scandinavian",
+  choiceBadge: "Scandinavian choice",
+  legacyFamily: "Scandinavian Defense",
+};
+
+export const OPENING_SPECS: readonly OpeningSpec[] = [
+  LONDON_SPEC,
+  ITALIAN_SPEC,
+  QUEENS_GAMBIT_SPEC,
+  CARO_KANN_SPEC,
+  FRENCH_SPEC,
+  SCANDINAVIAN_SPEC,
+];
 
 export function specById(id: string | null | undefined): OpeningSpec {
   return OPENING_SPECS.find((spec) => spec.id === id) ?? LONDON_SPEC;

@@ -1,0 +1,18 @@
+{
+  "id": "french",
+  "title": "French Defense",
+  "shortTitle": "French",
+  "side": "black",
+  "startMoves": ["e4", "e6"],
+  "rootMoves": ["e4"],
+  "extPlies": 14,
+  "maxNodes": 400,
+  "depthEarly": 16,
+  "depthLate": 13,
+  "earlyPlies": 10,
+  "multiPv": 8,
+  "toleranceCp": 15,
+  "minShare": 0.06,
+  "minGames": 300,
+  "maxLinePlies": 16
+}

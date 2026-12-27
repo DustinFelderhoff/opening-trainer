@@ -108,7 +108,7 @@ describe.each(loaded.filter((entry) => entry.content).map((entry) => [entry.spec
       const out = trainer();
       expect(out).toContain('data-toggle="inline"');
       expect(out).toContain("Explain");
-      expect(out).toContain(`${spec.title} progress`);
+      expect(out).toContain(`${spec.title.replace(/'/g, "&#x27;")} progress`);
     });
 
     it("trainer: a miss keeps the board live and offers no Try again", () => {
