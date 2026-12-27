@@ -5,6 +5,7 @@ import {
   type BoardArrow,
   type BoardMarker,
 } from "../components/ChessBoard";
+import { CrushPunish } from "../components/CrushPunish";
 import { Button, Eyebrow, PlayerHeader } from "../components/ui";
 import type { PuzzleRecord } from "../lib/codec";
 import type { CoachPuzzle } from "../lib/coachPack";
@@ -388,6 +389,13 @@ export function PuzzlePlayer({
                   vs {coachPuzzle.source.opponent} · move{" "}
                   {coachPuzzle.source.moveNumber} · {coachPuzzle.source.playedSan}
                 </p>
+              )}
+              {isCrush && coachPuzzle && (
+                <CrushPunish
+                  fen={coachPuzzle.fen}
+                  playedUci={coachPuzzle.source.playedUci}
+                  line={coachPuzzle.solutionUci}
+                />
               )}
               {result.x === 0 && (
                 <p>
