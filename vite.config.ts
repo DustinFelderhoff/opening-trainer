@@ -320,9 +320,10 @@ function contentAssetsPlugin(): Plugin {
     );
     if (!file.startsWith(CONTENT_ROOT)) return next();
     const rel = relative(CONTENT_ROOT, file).replace(/\\/g, "/");
-    const londonBase = rel.startsWith("london/") ? rel.replace(/\.json$/, "") : null;
+    const londonBase =
+      rel.startsWith("london/") || rel.startsWith("openings/") ? rel.replace(/\.json$/, "") : null;
     const londonAllowed =
-      londonBase === "london/tree" || londonBase === "london/patterns";
+      londonBase !== null && /^(london|openings\/[a-z0-9-]+)\/(tree|patterns|mistakes)$/.test(londonBase);
     const sourceFile = londonAllowed
       ? resolve(CONTENT_ROOT, `${londonBase}.json`)
       : file;
@@ -339,7 +340,7 @@ function contentAssetsPlugin(): Plugin {
     );
     res.setHeader(
       "Cache-Control",
-      rel.startsWith("lessons/") || rel.startsWith("london/")
+      rel.startsWith("lessons/") || rel.startsWith("london/") || rel.startsWith("openings/")
         ? "no-cache"
         : "public, max-age=31536000, immutable",
     );
@@ -446,14 +447,26 @@ function contentAssetsPlugin(): Plugin {
       });
       // London tree/patterns are runtime-cached static assets (never precached),
       // emitted extensionless like explanations so the Workbox glob excludes them.
-      for (const name of ["tree", "patterns", "mistakes"]) {
-        const source = join(CONTENT_ROOT, "london", `${name}.json`);
-        if (!existsSync(source)) continue;
-        this.emitFile({
-          type: "asset",
-          fileName: `content/london/${name}`,
-          source: readFileSync(source),
-        });
+      // Generated openings (content/openings/<id>/) are served the same way, one folder each.
+      const openingsDir = join(CONTENT_ROOT, "openings");
+      const folders = [
+        "london",
+        ...(existsSync(openingsDir)
+          ? readdirSync(openingsDir)
+              .filter((id) => /^[a-z0-9-]+$/.test(id) && existsSync(join(openingsDir, id, "tree.json")))
+              .map((id) => `openings/${id}`)
+          : []),
+      ];
+      for (const folder of folders) {
+        for (const name of ["tree", "patterns", "mistakes"]) {
+          const source = join(CONTENT_ROOT, folder, `${name}.json`);
+          if (!existsSync(source)) continue;
+          this.emitFile({
+            type: "asset",
+            fileName: `content/${folder}/${name}`,
+            source: readFileSync(source),
+          });
+        }
       }
       // Stockfish lite-single is emitted as lazy runtime assets (never precached):
       // neutral file names keep it outside the engine-in-dist size category,
@@ -579,12 +592,12 @@ export default defineConfig({
           },
           {
             urlPattern:
-              /\/assets\/[^/]*london[^/]*\.mjs$|\/content\/london\/(?:tree|patterns|mistakes)(?:\.json)?$/i,
+              /\/assets\/[^/]*london[^/]*\.mjs$|\/content\/(?:london|openings\/[a-z0-9-]+)\/(?:tree|patterns|mistakes)(?:\.json)?$/i,
             handler: "CacheFirst",
             options: {
               cacheName: LONDON_CACHE_NAME,
               cacheableResponse: { statuses: [0, 200] },
-              expiration: { maxEntries: 12 },
+              expiration: { maxEntries: 60 },
             },
           },
           {

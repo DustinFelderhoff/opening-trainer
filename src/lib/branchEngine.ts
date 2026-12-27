@@ -5,6 +5,7 @@ import {
   type BranchRun,
   type EngineLine,
 } from "./branchDrill";
+import type { OpeningSide } from "./openingSpec";
 
 /** Opponent strength once the book ends: a club player, or a weaker one who slips more often. */
 export const ENGINE_ELOS = { club: 1500, weaker: 1320 } as const;
@@ -53,11 +54,14 @@ export async function engineAdvance(
     let before: EngineLine[] | null = null;
     let fenBefore = run.fen;
     let uci = "";
+    let learnerSide: OpeningSide = "white";
     if (current.phase === "reply" && current.engine) {
       before = (
         await api.analyseLines(current.fen, { multiPv: 1, depth: ENGINE_DEPTH, signal })
       ).lines;
       fenBefore = current.fen;
+      // The opponent is to move here, so the learner has the other colour.
+      learnerSide = current.fen.split(" ")[1] === "w" ? "black" : "white";
       uci = await api.playMove(current.fen, { elo, signal });
       current = runEngineReply(current, uci);
     }
@@ -67,7 +71,7 @@ export async function engineAdvance(
         depth: ENGINE_DEPTH,
         signal,
       });
-      const slip = before ? makeSlip(fenBefore, uci, before, result.lines) : null;
+      const slip = before ? makeSlip(fenBefore, uci, before, result.lines, learnerSide) : null;
       current = runEngineLines(current, result.lines, slip);
     }
     return current;

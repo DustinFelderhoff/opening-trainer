@@ -83,6 +83,7 @@ import {
   unintroducedLineIds,
   type LearningSessionStart,
 } from "./lib/progress";
+import { specById, specForCard } from "./lib/openingSpec";
 import {
   emptyProfile,
   mergeImportedUsername,
@@ -197,6 +198,8 @@ type View =
   | { kind: "drill"; lineId: string; returnTo: LearnReturnTo }
   | {
       kind: "london";
+      /** Which opening the trainer is for; London when absent. */
+      openingId?: string;
       nodeId?: string;
       patternId?: string;
       scheduled: boolean;
@@ -620,8 +623,8 @@ export default function App() {
     learningStart.start(() => loadLearningStart(progressRef), apply);
   };
 
-  const londonScheduled = (nodeId: string) => {
-    const due = progressRef.current?.cards[`london:${nodeId}`]?.due;
+  const londonScheduled = (lineId: string) => {
+    const due = progressRef.current?.cards[lineId]?.due;
     return Boolean(due && due <= now);
   };
 
@@ -652,15 +655,18 @@ export default function App() {
     });
   };
 
-  const queueView = (lineId: string, returnTo: "today" | "openings"): View =>
-    lineId.startsWith("london:")
+  const queueView = (lineId: string, returnTo: "today" | "openings"): View => {
+    const spec = specForCard(lineId);
+    return spec
       ? {
           kind: "london",
-          nodeId: lineId.slice(7),
-          scheduled: returnTo === "today" && londonScheduled(lineId.slice(7)),
+          openingId: spec.id,
+          nodeId: lineId.slice(spec.cardPrefix.length + 1),
+          scheduled: returnTo === "today" && londonScheduled(lineId),
           returnTo,
         }
       : { kind: "drill", lineId, returnTo };
+  };
 
   const handleReviewDue = () => {
     const current = progressRef.current;
@@ -701,12 +707,13 @@ export default function App() {
     setView({ kind: "drill", lineId, returnTo: "openings" });
   };
 
-  const handleOpenLondon = (nodeId?: string) => {
+  const handleOpenLondon = (nodeId?: string, openingId?: string) => {
     setNotice(null);
     setPendingCardReturn(null);
     setSession(null);
     setView({
       kind: "london",
+      openingId,
       nodeId,
       scheduled: false,
       returnTo: "openings",
@@ -905,6 +912,7 @@ export default function App() {
         session,
         view.kind,
         view.kind === "london" ? view.nodeId : undefined,
+        view.kind === "london" ? specById(view.openingId).cardPrefix : undefined,
       );
       if ("nextLineId" in exit) {
         setView(
@@ -1741,12 +1749,13 @@ export default function App() {
         load={loadLondonTrainerScreen}
         fallback={
           <p role="status" className="text-sm text-ink-soft">
-            Loading London…
+            Loading {specById(view.openingId).title}…
           </p>
         }
         onBack={() => setView({ kind: "tabs", tab: view.returnTo })}
         render={(Screen) => (
           <Screen
+            spec={specById(view.openingId)}
             nodeId={view.nodeId}
             patternId={view.patternId}
             progress={progress}

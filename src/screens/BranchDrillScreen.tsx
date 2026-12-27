@@ -57,8 +57,7 @@ import {
   type BranchOpponent,
 } from "../lib/branchPrefs";
 import type { LondonContent } from "../lib/londonContent";
-import { LONDON_SPEC, type OpeningSpec } from "../lib/openingSpec";
-import { londonCardId } from "../lib/londonSrs";
+import { LONDON_SPEC, cardIdFor, type OpeningSpec } from "../lib/openingSpec";
 import { missMessage, patternForNode } from "../lib/londonTree";
 import { MASTERED_INTERVAL_DAYS, todayISO } from "../lib/srs";
 import type { ProgressData } from "../lib/types";
@@ -110,8 +109,8 @@ export interface BranchDrillViewProps {
   onExit: () => void;
 }
 
-function known(nodeId: string, progress?: ProgressData): boolean {
-  const id = londonCardId(nodeId);
+function known(nodeId: string, progress: ProgressData | undefined, spec: OpeningSpec): boolean {
+  const id = cardIdFor(spec, nodeId);
   return Boolean(progress?.cards?.[id] || progress?.introduced?.[id]);
 }
 
@@ -157,6 +156,7 @@ export function BranchDrillView({
       pickNextScenario(tree, progress ?? ({} as ProgressData), todayISO(), MASTERED_INTERVAL_DAYS, {
         depth: p.depth,
         own: p.own,
+        spec,
       });
     return scenario ? startRun(tree, scenario, p.depth) : null;
   };
@@ -169,9 +169,9 @@ export function BranchDrillView({
     let alive = true;
     Promise.all([
       readBranchDepth(),
-      loadOwnCounts(tree),
+      loadOwnCounts(tree, spec),
       readBranchOpponent(),
-      loadMistakes(tree),
+      loadMistakes(tree, spec),
     ])
       .then(
         ([depth, own, opponent, mistakes]) =>
@@ -185,7 +185,7 @@ export function BranchDrillView({
     return () => {
       alive = false;
     };
-  }, [prefs, tree]);
+  }, [prefs, tree, spec]);
 
   useEffect(() => {
     if (prefs && !run) setRun(firstRun(prefs));
@@ -310,6 +310,7 @@ export function BranchDrillView({
         depth,
         own: prefs.own,
         recent: recentRef.current,
+        spec,
       })?.id,
     );
   };
@@ -324,12 +325,20 @@ export function BranchDrillView({
   };
 
   if (listOpen) {
-    const summary = branchSummary(tree, state, today, MASTERED_INTERVAL_DAYS, depth);
-    const ordered = orderedScenarios(tree, state, today, MASTERED_INTERVAL_DAYS, depth, prefs.own);
+    const summary = branchSummary(tree, state, today, MASTERED_INTERVAL_DAYS, depth, spec);
+    const ordered = orderedScenarios(
+      tree,
+      state,
+      today,
+      MASTERED_INTERVAL_DAYS,
+      depth,
+      prefs.own,
+      spec,
+    );
     const mine = ordered.filter((item) => isFromYourGames(item, prefs.own));
     const book = ordered.filter((item) => !isFromYourGames(item, prefs.own));
     const row = (item: (typeof ordered)[number]) => {
-      const status = scenarioStatus(state, item, today, MASTERED_INTERVAL_DAYS);
+      const status = scenarioStatus(state, item, today, MASTERED_INTERVAL_DAYS, spec);
       const games = prefs.own[item.nodes[0]] ?? 0;
       return (
         <li key={item.id} data-branch-scenario={item.id}>
@@ -417,7 +426,8 @@ export function BranchDrillView({
   if (!scenario) return null;
 
   const node = runNode(tree, scenario, run);
-  const newNode = Boolean(node) && !known(node!.id, progress) && !introduced.current.has(node!.id);
+  const newNode =
+    Boolean(node) && !known(node!.id, progress, spec) && !introduced.current.has(node!.id);
   const index = Math.max(0, all.findIndex((item) => item.id === scenario.id));
 
   const handleAttempt = (from: string, to: string): AttemptOutcome => {

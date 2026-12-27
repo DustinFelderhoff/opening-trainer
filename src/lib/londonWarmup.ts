@@ -6,6 +6,7 @@
  */
 import { EXPLAIN_CACHE_NAME } from "./explainCache";
 import { LEGACY_LONDON_CACHE_NAMES, LONDON_CACHE_NAME } from "./londonCache";
+import { OPENING_SPECS, contentBase } from "./openingSpec";
 
 /** Replaced at build time with hashed London chunk URLs from the preload map. */
 const LONDON_CHUNK_URLS: string[] = ["@@LONDON_CHUNK_URLS@@"];
@@ -101,8 +102,10 @@ async function runWarm(
 export function warmLondonCache(
   urls: readonly string[] = [
     ...LONDON_CHUNK_URLS,
-    "content/london/tree",
-    "content/london/patterns",
+    ...OPENING_SPECS.flatMap((spec) => [
+      `${contentBase(spec)}tree`,
+      `${contentBase(spec)}patterns`,
+    ]),
   ],
   env: LondonWarmupEnv = {},
 ): Promise<void> {

@@ -1,5 +1,6 @@
 import { repertoire } from "../data";
 import { LEGACY_LONDON_CACHE_NAMES, LONDON_CACHE_NAME } from "./londonCache";
+import { LONDON_SPEC, contentBase, type OpeningSpec } from "./openingSpec";
 import {
   LONDON_COMPACT_FORMAT,
   LONDON_PAYLOAD_SCHEMA,
@@ -255,6 +256,27 @@ export const LONDON_INVALID_MESSAGE =
   "London content is unavailable or invalid. Tap Retry.";
 export const LONDON_UNAVAILABLE_MESSAGE =
   "London content needs one online visit first.";
+
+interface LoadMessages {
+  offline: string;
+  invalid: string;
+  unavailable: string;
+}
+
+function messagesFor(spec: OpeningSpec): LoadMessages {
+  if (spec.id === LONDON_SPEC.id) {
+    return {
+      offline: LONDON_OFFLINE_MESSAGE,
+      invalid: LONDON_INVALID_MESSAGE,
+      unavailable: LONDON_UNAVAILABLE_MESSAGE,
+    };
+  }
+  return {
+    offline: `${spec.title} needs one online visit first — connect and tap Retry.`,
+    invalid: `${spec.title} content is unavailable or invalid. Tap Retry.`,
+    unavailable: `${spec.title} content needs one online visit first.`,
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -521,11 +543,12 @@ interface LoadedFile {
 async function loadFile(
   name: "tree" | "patterns",
   cache: Cache | null,
+  base: string,
   baseHref?: string,
   skipCache = false,
 ): Promise<{ file: LoadedFile | null; hadResponse: boolean }> {
   const result = await fetchJson(
-    resolveUrl(`${LONDON_BASE_PATH}${name}`, baseHref),
+    resolveUrl(`${base}${name}`, baseHref),
     skipCache ? null : cache,
   );
   if (result.data === undefined) {
@@ -571,44 +594,46 @@ function warnOnce(message: string): void {
   console.warn(`London content: ${message}`);
 }
 
-async function purgeLondonCache(cache: Cache | null, baseHref?: string) {
+async function purgeLondonCache(cache: Cache | null, base: string, baseHref?: string) {
   if (!cache) return;
   for (const name of ["tree.json", "tree", "patterns.json", "patterns"]) {
     try {
-      await cache.delete(resolveUrl(`${LONDON_BASE_PATH}${name}`, baseHref));
+      await cache.delete(resolveUrl(`${base}${name}`, baseHref));
     } catch {
       // Best-effort cleanup of a corrupted cache entry.
     }
   }
 }
 
-async function doLoad(baseHref?: string): Promise<LondonContentResult> {
+async function doLoad(baseHref: string | undefined, spec: OpeningSpec): Promise<LondonContentResult> {
+  const base = contentBase(spec);
+  const messages = messagesFor(spec);
   const cache = await openLondonCache();
   let [treeResult, patternsResult] = await Promise.all([
-    loadFile("tree", cache, baseHref),
-    loadFile("patterns", cache, baseHref),
+    loadFile("tree", cache, base, baseHref),
+    loadFile("patterns", cache, base, baseHref),
   ]);
   if (!treeResult.file || !patternsResult.file) {
     const offline = !treeResult.hadResponse || !patternsResult.hadResponse;
-    const message = offline ? LONDON_OFFLINE_MESSAGE : LONDON_UNAVAILABLE_MESSAGE;
+    const message = offline ? messages.offline : messages.unavailable;
     warnOnce(message);
     return { ok: false, offline, message };
   }
   let content = parseLondonContent(treeResult.file.data, patternsResult.file.data);
   if (!content && (treeResult.file.fromCache || patternsResult.file.fromCache)) {
-    await purgeLondonCache(cache, baseHref);
+    await purgeLondonCache(cache, base, baseHref);
     [treeResult, patternsResult] = await Promise.all([
-      loadFile("tree", cache, baseHref, true),
-      loadFile("patterns", cache, baseHref, true),
+      loadFile("tree", cache, base, baseHref, true),
+      loadFile("patterns", cache, base, baseHref, true),
     ]);
     if (treeResult.file && patternsResult.file) {
       content = parseLondonContent(treeResult.file.data, patternsResult.file.data);
     }
   }
   if (!content || !treeResult.file || !patternsResult.file) {
-    await purgeLondonCache(cache, baseHref);
-    warnOnce(LONDON_INVALID_MESSAGE);
-    return { ok: false, offline: false, message: LONDON_INVALID_MESSAGE };
+    await purgeLondonCache(cache, base, baseHref);
+    warnOnce(messages.invalid);
+    return { ok: false, offline: false, message: messages.invalid };
   }
   if (cache) {
     for (const file of [treeResult.file, patternsResult.file]) {
@@ -620,25 +645,32 @@ async function doLoad(baseHref?: string): Promise<LondonContentResult> {
       }
     }
   }
-  repertoire.l = Array.isArray(content.tree.legacyLines)
-    ? content.tree.legacyLines.map((line) => line.lineId)
-    : [];
+  // The old line list belongs to London only; other openings never touch it.
+  if (spec.id === LONDON_SPEC.id) {
+    repertoire.l = Array.isArray(content.tree.legacyLines)
+      ? content.tree.legacyLines.map((line) => line.lineId)
+      : [];
+  }
   return { ok: true, content };
 }
 
-/** Loads and validates the London tree + patterns, cache-first and memoised per session. */
-export function loadLondonContent(baseHref?: string): Promise<LondonContentResult> {
-  const key = baseHref ?? "";
+/** Loads and validates one opening's tree + patterns (London by default), cache-first and memoised per session. */
+export function loadLondonContent(
+  baseHref?: string,
+  spec: OpeningSpec = LONDON_SPEC,
+): Promise<LondonContentResult> {
+  const key = spec.id === LONDON_SPEC.id ? (baseHref ?? "") : `${spec.id}|${baseHref ?? ""}`;
   const existing = memory.get(key);
   if (existing) return existing;
+  const messages = messagesFor(spec);
   const promise = Promise.resolve()
-    .then(() => doLoad(baseHref))
+    .then(() => doLoad(baseHref, spec))
     .catch(() => {
-      warnOnce(LONDON_OFFLINE_MESSAGE);
+      warnOnce(messages.offline);
       return {
         ok: false,
         offline: true,
-        message: LONDON_OFFLINE_MESSAGE,
+        message: messages.offline,
       } satisfies LondonContentResult;
     })
     .then((result) => {

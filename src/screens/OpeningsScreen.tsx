@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -7,7 +6,8 @@ import {
   type ComponentType,
   type MutableRefObject,
 } from "react";
-import { linesForGroup, repertoire } from "../data";
+import { repertoire } from "../data";
+import { OPENING_SPECS, type OpeningSpec } from "../lib/openingSpec";
 import type { PendingScroll } from "../components/todayModel";
 import type { MainLinesContent } from "../lib/lessonContent";
 import { distinguishingMovesByLine, lineButtonLabel } from "../lib/moveText";
@@ -35,6 +35,7 @@ import {
 } from "../components/openingsGroups";
 
 interface LondonEntryComponentProps {
+  spec?: OpeningSpec;
   query: string;
   progress: ProgressData;
   onOpenNode: (nodeId: string) => void;
@@ -54,7 +55,7 @@ interface OpeningsScreenProps {
   onToggleFamily: (familyId: string, nextOpen: boolean) => void;
   onLearn: (lineId: string) => void;
   onDrill: (lineId: string) => void;
-  onOpenLondon?: (nodeId?: string) => void;
+  onOpenLondon?: (nodeId?: string, openingId?: string) => void;
   onLondonContent?: () => void;
   query: string;
   onQueryChange: (query: string) => void;
@@ -141,11 +142,14 @@ export function OpeningsScreen({
     useState<ComponentType<LondonEntryComponentProps> | null>(null);
   const [londonLoadError, setLondonLoadError] = useState(false);
   const [londonRetryNonce, setLondonRetryNonce] = useState(0);
-  const [londonMatches, setLondonMatches] = useState<boolean | null>(null);
-  const handleLondonMatches = useCallback(
-    (matches: boolean) => setLondonMatches(matches),
-    [],
-  );
+  // One entry card per opening; each reports whether it matches the search.
+  const [entryMatches, setEntryMatches] = useState<Record<string, boolean>>({});
+  const matchHandlers = useRef<Record<string, (matches: boolean) => void>>({});
+  const handlerFor = (id: string) =>
+    (matchHandlers.current[id] ??= (matches: boolean) =>
+      setEntryMatches((current) =>
+        current[id] === matches ? current : { ...current, [id]: matches },
+      ));
   useEffect(() => {
     let active = true;
     setLondonLoadError(false);
@@ -161,26 +165,36 @@ export function OpeningsScreen({
     };
   }, [londonRetryNonce]);
   const changeQuery = (next: string) => {
-    setLondonMatches(null);
+    setEntryMatches({});
     onQueryChange(next);
   };
-  const whiteCount = linesForGroup("white").length;
-  const blackCount = linesForGroup("black").length;
   const known = knownLineIds(repertoire);
+  // Openings that have a generated tree replace their old line-based family.
+  const converted = new Set(
+    OPENING_SPECS.map((spec) => spec.legacyFamily).filter((name): name is string => Boolean(name)),
+  );
   const allFamilies = openingFamilies(
     repertoire.openings.filter((opening) => known.has(opening.id)),
     mainLines,
-  );
+  ).filter((family) => !converted.has(family.name));
+  const specsFor = (color: Color) => OPENING_SPECS.filter((spec) => spec.side === color);
+  const whiteCount =
+    specsFor("white").length + allFamilies.filter((family) => family.color === "white").length;
+  const blackCount =
+    specsFor("black").length + allFamilies.filter((family) => family.color === "black").length;
   const visibleFamilies = isSearching
     ? filterOpeningFamilies(allFamilies, query)
     : allFamilies.filter((family) => family.color === selectedColor);
-  const showLondonSlot = selectedColor === "white" || isSearching;
+  const visibleSpecs = isSearching ? OPENING_SPECS : specsFor(selectedColor);
   const noMatches =
-    isSearching && visibleFamilies.length === 0 && londonMatches === false;
+    isSearching &&
+    visibleFamilies.length === 0 &&
+    visibleSpecs.every((spec) => entryMatches[spec.id] === false);
   const defaultOpenId = allFamilies.find(
     (family) => family.color === selectedColor,
   )?.id;
-  const stickyLondon = !isSearching && selectedColor === "white";
+  const stickySpec = !isSearching ? (specsFor(selectedColor)[0] ?? null) : null;
+  const stickyLondon = stickySpec !== null;
   const stickyFamily = isSearching
     ? undefined
     : (visibleFamilies.find(
@@ -248,15 +262,19 @@ export function OpeningsScreen({
       </label>
 
       <div className="space-y-3">
-        {showLondonSlot &&
+        {visibleSpecs.length > 0 &&
           (LondonEntry ? (
-            <LondonEntry
-              query={query}
-              progress={progress}
-              onOpenNode={(nodeId) => onOpenLondon?.(nodeId)}
-              onMatchesChange={handleLondonMatches}
-              onContentLoaded={onLondonContent}
-            />
+            visibleSpecs.map((spec) => (
+              <LondonEntry
+                key={spec.id}
+                spec={spec}
+                query={query}
+                progress={progress}
+                onOpenNode={(nodeId) => onOpenLondon?.(nodeId, spec.id)}
+                onMatchesChange={handlerFor(spec.id)}
+                onContentLoaded={onLondonContent}
+              />
+            ))
           ) : londonLoadError ? (
             <Alert
               tone="info"
@@ -270,11 +288,11 @@ export function OpeningsScreen({
                 </Button>
               }
             >
-              London content needs one online visit first.
+              {visibleSpecs[0]?.title ?? "London"} content needs one online visit first.
             </Alert>
           ) : (
             <p role="status" className="text-sm text-ink-soft">
-              Loading London…
+              Loading {visibleSpecs[0]?.title ?? "London"}…
             </p>
           ))}
         {noMatches && (
@@ -435,8 +453,12 @@ export function OpeningsScreen({
       {(stickyLondon || stickyLine) && (
         <StickyNext label="Openings next step">
           {stickyLondon ? (
-            <Button variant="primary" block onClick={() => onOpenLondon?.()}>
-              Continue · London
+            <Button
+              variant="primary"
+              block
+              onClick={() => onOpenLondon?.(undefined, stickySpec?.id)}
+            >
+              Continue · {stickySpec?.title}
             </Button>
           ) : (
             <Button

@@ -2,6 +2,7 @@ import { Chess } from "chess.js";
 import type { CoachPack } from "./coachPack";
 import type { LondonTree } from "./londonContent";
 import type { OwnCounts } from "./branchDrill";
+import { LONDON_SPEC, type OpeningSide, type OpeningSpec } from "./openingSpec";
 
 /** A White game as the SAN moves of both sides in order. */
 export interface OwnGame {
@@ -11,11 +12,14 @@ export interface OwnGame {
 const boardKey = (fen: string) => fen.split(" ").slice(0, 3).join(" ");
 
 /** White games from the stored coach pack that carry per-move data. */
-export function gamesFromPack(pack: CoachPack | null | undefined): OwnGame[] {
+export function gamesFromPack(
+  pack: CoachPack | null | undefined,
+  side: OpeningSide = "white",
+): OwnGame[] {
   const games: OwnGame[] = [];
   for (const game of pack?.games ?? []) {
     const moves = game.review?.moves;
-    if (game.userColor === "white" && Array.isArray(moves) && moves.length > 0) {
+    if (game.userColor === side && Array.isArray(moves) && moves.length > 0) {
       games.push({ moves: moves.map((move) => move.san) });
     }
   }
@@ -27,7 +31,12 @@ export function gamesFromPack(pack: CoachPack | null | undefined): OwnGame[] {
  * Black's reply). Matched by position, so move-order changes still count.
  * Counts only; nothing identifying is kept.
  */
-export function ownNodeCounts(tree: LondonTree, games: OwnGame[]): OwnCounts {
+export function ownNodeCounts(
+  tree: LondonTree,
+  games: OwnGame[],
+  side: OpeningSide = "white",
+): OwnCounts {
+  const learnerTurn = side === "white" ? "w" : "b";
   const byBoard = new Map<string, string[]>();
   for (const node of Object.values(tree.nodes)) {
     const key = boardKey(node.fen);
@@ -40,7 +49,7 @@ export function ownNodeCounts(tree: LondonTree, games: OwnGame[]): OwnCounts {
       const chess = new Chess();
       for (const san of game.moves) {
         chess.move(san);
-        if (chess.turn() !== "w") continue;
+        if (chess.turn() !== learnerTurn) continue;
         for (const id of byBoard.get(boardKey(chess.fen())) ?? []) reached.add(id);
       }
     } catch {
@@ -65,12 +74,15 @@ export function firstReplyFallback(tree: LondonTree): OwnCounts {
 }
 
 /** Counts from the stored games when they carry moves, otherwise the baked sample. */
-export async function loadOwnCounts(tree: LondonTree): Promise<OwnCounts> {
+export async function loadOwnCounts(
+  tree: LondonTree,
+  spec: OpeningSpec = LONDON_SPEC,
+): Promise<OwnCounts> {
   try {
     const { loadStoredCoachPack } = await import("./coachHistory");
-    const games = gamesFromPack(await loadStoredCoachPack());
+    const games = gamesFromPack(await loadStoredCoachPack(), spec.side);
     if (games.length > 0) {
-      const counts = ownNodeCounts(tree, games);
+      const counts = ownNodeCounts(tree, games, spec.side);
       if (Object.values(counts).some((count) => count > 0)) return counts;
     }
   } catch {

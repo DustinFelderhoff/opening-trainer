@@ -393,10 +393,11 @@ export function sessionExitOutcome(
   session: Pick<ReviewSessionState, "queue" | "index">,
   viewKind: string,
   londonNodeId?: string,
+  cardPrefix = "london",
 ): SessionExitOutcome {
   if (viewKind !== "london") return { endedEarly: true };
   const next = session.queue[session.index];
-  if (next && next !== `london:${londonNodeId}`) return { nextLineId: next };
+  if (next && next !== `${cardPrefix}:${londonNodeId}`) return { nextLineId: next };
   return { endedEarly: Boolean(next) };
 }
 

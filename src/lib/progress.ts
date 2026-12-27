@@ -1,4 +1,5 @@
 import { emptyProfile } from "./profile";
+import { specForCard } from "./openingSpec";
 import {
   applyReviewPass,
   completePotdAttempt,
@@ -112,7 +113,7 @@ export function dueLineIds(
   return Object.values(progress.cards)
     .filter(
       (card) =>
-        (known.has(card.lineId) || card.lineId.startsWith("london:")) &&
+        (known.has(card.lineId) || specForCard(card.lineId) !== null) &&
         !isRetiredLondonCard(card.lineId) &&
         isDue(card, today),
     )

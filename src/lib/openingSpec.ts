@@ -16,6 +16,8 @@ export interface OpeningSpec {
   contentFolder: string;
   /** Badge text for a node where the opening's own move beats the engine's top choice. */
   choiceBadge: string;
+  /** Name of the retired line-based family this opening replaces on the Openings screen. */
+  legacyFamily?: string;
 }
 
 export const LONDON_SPEC: OpeningSpec = {
@@ -26,6 +28,38 @@ export const LONDON_SPEC: OpeningSpec = {
   contentFolder: "london",
   choiceBadge: "London choice",
 };
+
+/** Every opening that has a generated tree under `content/openings/<id>/`. */
+export const CARO_KANN_SPEC: OpeningSpec = {
+  id: "caro-kann",
+  title: "Caro-Kann",
+  side: "black",
+  cardPrefix: "caro-kann",
+  contentFolder: "openings/caro-kann",
+  choiceBadge: "Caro-Kann choice",
+  legacyFamily: "Caro-Kann Defense",
+};
+
+export const OPENING_SPECS: readonly OpeningSpec[] = [LONDON_SPEC, CARO_KANN_SPEC];
+
+export function specById(id: string | null | undefined): OpeningSpec {
+  return OPENING_SPECS.find((spec) => spec.id === id) ?? LONDON_SPEC;
+}
+
+/** Folder (with a trailing slash) the opening's tree, patterns and mistakes are served from. */
+export function contentBase(spec: OpeningSpec): string {
+  return `content/${spec.contentFolder}/`;
+}
+
+/** Spaced-repetition card id of one node: `london:<node>` or `caro-kann:<node>`. */
+export function cardIdFor(spec: OpeningSpec, nodeId: string): string {
+  return `${spec.cardPrefix}:${nodeId}`;
+}
+
+/** The opening a card id belongs to, or null for other cards. */
+export function specForCard(lineId: string): OpeningSpec | null {
+  return OPENING_SPECS.find((spec) => lineId.startsWith(`${spec.cardPrefix}:`)) ?? null;
+}
 
 export function opponentSide(side: OpeningSide): OpeningSide {
   return side === "white" ? "black" : "white";

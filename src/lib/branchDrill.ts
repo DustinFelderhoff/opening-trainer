@@ -1,7 +1,7 @@
 import { Chess } from "chess.js";
 import type { LondonNode, LondonTree } from "./londonContent";
 import { correctMove, fenAfterMove, judgeMove } from "./londonTree";
-import { londonCardId } from "./londonSrs";
+import { LONDON_SPEC, cardIdFor, opponentSide, type OpeningSpec, type OpeningSide } from "./openingSpec";
 import { explainPunish } from "./punish";
 import type { ProgressData } from "./types";
 
@@ -175,9 +175,10 @@ export function scenarioStatus(
   scenario: BranchScenario,
   today: string,
   masteredDays: number,
+  spec: OpeningSpec = LONDON_SPEC,
 ): BranchStatus {
   const statuses = scenario.nodes.map((nodeId) => {
-    const card = progress.cards?.[londonCardId(nodeId)];
+    const card = progress.cards?.[cardIdFor(spec, nodeId)];
     if (!card) return "new" as const;
     if (card.lapses > 0 && card.intervalDays < masteredDays) {
       return "missed" as const;
@@ -208,11 +209,12 @@ export function branchSummary(
   today: string,
   masteredDays: number,
   depth = DEFAULT_BRANCH_DEPTH,
+  spec: OpeningSpec = LONDON_SPEC,
 ): BranchSummary {
   const out: BranchSummary = { total: 0, mastered: 0, due: 0, fresh: 0, missed: 0 };
   for (const scenario of branchScenarios(tree, depth)) {
     out.total += 1;
-    const status = scenarioStatus(progress, scenario, today, masteredDays);
+    const status = scenarioStatus(progress, scenario, today, masteredDays, spec);
     if (status === "mastered") out.mastered += 1;
     else if (status === "due") out.due += 1;
     else if (status === "new") out.fresh += 1;
@@ -248,9 +250,10 @@ export function orderedScenarios(
   masteredDays: number,
   depth = DEFAULT_BRANCH_DEPTH,
   own?: OwnCounts,
+  spec: OpeningSpec = LONDON_SPEC,
 ): BranchScenario[] {
   const tier = (scenario: BranchScenario): number => {
-    const status = scenarioStatus(progress, scenario, today, masteredDays);
+    const status = scenarioStatus(progress, scenario, today, masteredDays, spec);
     const mine = isFromYourGames(scenario, own);
     if (status === "mastered") return 4;
     if (status === "learning") return mine ? 2 : 3;
@@ -273,6 +276,8 @@ export interface PickOptions {
   own?: OwnCounts;
   /** Scenario ids played this session, oldest first. Drives the variety below. */
   recent?: string[];
+  /** The opening being drilled (card ids and the side). Defaults to London. */
+  spec?: OpeningSpec;
 }
 
 /** Path prefixes of a scenario id (`a`, `a>b`, ...) keyed to the last time each was played. */
@@ -307,12 +312,13 @@ export function pickNextScenario(
     masteredDays,
     options.depth ?? DEFAULT_BRANCH_DEPTH,
     options.own,
+    options.spec,
   );
   if (ordered.length === 0) return null;
   let pool =
     ordered.length > 1 ? ordered.filter((s) => s.id !== options.excludeId) : ordered;
   const open = pool.filter(
-    (s) => scenarioStatus(progress, s, today, masteredDays) !== "mastered",
+    (s) => scenarioStatus(progress, s, today, masteredDays, options.spec) !== "mastered",
   );
   if (open.length > 0) pool = open;
   const recent = options.recent ?? [];
@@ -391,11 +397,14 @@ export function makeSlip(
   uci: string,
   before: EngineLine[],
   after: EngineLine[],
+  learnerSide: OpeningSide = "white",
 ): Slip | null {
   if (before.length === 0 || after.length === 0) return null;
-  // The opponent is Black: their best is the lowest White score.
-  const bestForOpponent = -lineCp(before[0].score);
-  const playedForOpponent = -lineCp(after[0].score);
+  // Scores are White's point of view. A Black opponent's best is the lowest White score;
+  // a White opponent (you play Black) wants the highest.
+  const sign = opponentSide(learnerSide) === "black" ? -1 : 1;
+  const bestForOpponent = sign * lineCp(before[0].score);
+  const playedForOpponent = sign * lineCp(after[0].score);
   if (winPct(bestForOpponent) - winPct(playedForOpponent) < SLIP_WIN_PCT_LOSS) return null;
   const best = after[0];
   const facts = explainPunish({
@@ -484,11 +493,16 @@ export function engineJudge(
   lines: EngineLine[],
   uci: string,
   toleranceCp = ENGINE_TOLERANCE_CP,
+  learnerSide: OpeningSide = "white",
 ): boolean {
   if (lines.length === 0) return false;
   if (lines[0].uci === uci) return true;
   const hit = lines.find((line) => line.uci === uci);
-  return Boolean(hit && lineCp(lines[0].score) - lineCp(hit.score) <= toleranceCp);
+  // Scores are White's point of view: a Black learner's loss is the rise in the White score.
+  const sign = learnerSide === "white" ? 1 : -1;
+  return Boolean(
+    hit && sign * (lineCp(lines[0].score) - lineCp(hit.score)) <= toleranceCp,
+  );
 }
 
 function applyUci(
@@ -609,7 +623,8 @@ export function runAttempt(
 function engineAttempt(run: BranchRun, from: string, to: string): RunAttempt {
   const uci = attemptUci(run.fen, from, to);
   if (!uci || !run.lines) return { outcome: "ignored", run, grade: null };
-  if (!engineJudge(run.lines, uci)) {
+  const learnerSide: OpeningSide = run.fen.split(" ")[1] === "b" ? "black" : "white";
+  if (!engineJudge(run.lines, uci, ENGINE_TOLERANCE_CP, learnerSide)) {
     const played = applyUci(run.fen, uci);
     return {
       outcome: "wrong",

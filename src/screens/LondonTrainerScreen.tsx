@@ -25,6 +25,7 @@ import { BRANCH_ROUTE } from "../lib/branchDrill";
 import { BranchDrillView } from "./BranchDrillScreen";
 import {
   LONDON_SPEC,
+  cardIdFor,
   colorName,
   learnerToMove,
   opponentPlayed,
@@ -85,10 +86,11 @@ export function londonGradeTarget(
   id: string,
   passed: boolean,
   scheduled = false,
+  spec: OpeningSpec = LONDON_SPEC,
 ): { lineId: string; passed: boolean; mode: ReviewMode; advance: boolean } {
   const side = id.startsWith("side:");
   return {
-    lineId: `london:${id}`,
+    lineId: cardIdFor(spec, id),
     passed,
     mode: side ? "practice" : scheduled ? "session" : "practice",
     advance: !side,
@@ -145,9 +147,13 @@ export interface LondonTrainerViewProps {
   onExit: () => void;
 }
 
-function nodeKnown(nodeId: string, progress?: ProgressData): boolean {
+function nodeKnown(
+  nodeId: string,
+  progress?: ProgressData,
+  spec: OpeningSpec = LONDON_SPEC,
+): boolean {
   if (!progress) return false;
-  const cardId = `london:${nodeId}`;
+  const cardId = cardIdFor(spec, nodeId);
   return Boolean(progress.cards?.[cardId] || progress.introduced?.[cardId]);
 }
 
@@ -161,11 +167,12 @@ export function initialTrainerState(
   tree: LondonTree,
   nodeId?: string,
   progress?: ProgressData,
+  spec: OpeningSpec = LONDON_SPEC,
 ): TrainerState {
   const start = startNodeId(tree, nodeId);
   return {
     nodeId: start,
-    mode: nodeKnown(start, progress) ? "recall" : "walkthrough",
+    mode: nodeKnown(start, progress, spec) ? "recall" : "walkthrough",
     explain: true,
     hintShown: false,
     hintUsed: false,
@@ -184,9 +191,10 @@ export function openTrainerNode(
   state: TrainerState,
   nodeId: string,
   progress?: ProgressData,
+  spec: OpeningSpec = LONDON_SPEC,
 ): TrainerState {
   if (!tree.nodes[nodeId]) return state;
-  const seen = state.visited.includes(nodeId) || nodeKnown(nodeId, progress);
+  const seen = state.visited.includes(nodeId) || nodeKnown(nodeId, progress, spec);
   return {
     nodeId,
     mode: seen ? "recall" : "walkthrough",
@@ -207,11 +215,12 @@ export function applyTrainerCorrect(
   tree: LondonTree,
   state: TrainerState,
   progress?: ProgressData,
+  spec: OpeningSpec = LONDON_SPEC,
 ): TrainerState {
   const node = tree.nodes[state.nodeId];
   if (!node) return state;
   const reply = node.replies[0];
-  if (reply) return openTrainerNode(tree, state, reply.child, progress);
+  if (reply) return openTrainerNode(tree, state, reply.child, progress, spec);
   return {
     ...state,
     mode: "leaf",
@@ -277,6 +286,7 @@ export function applyTrainerAttempt(
   from: string,
   to: string,
   progress?: ProgressData,
+  spec: OpeningSpec = LONDON_SPEC,
 ): TrainerAttemptResult {
   if (
     (state.mode !== "recall" && state.mode !== "walkthrough" && state.mode !== "miss") ||
@@ -292,7 +302,7 @@ export function applyTrainerAttempt(
   if (result.outcome === "correct") {
     return {
       outcome: "correct",
-      next: applyTrainerCorrect(tree, { ...state, graded: true }, progress),
+      next: applyTrainerCorrect(tree, { ...state, graded: true }, progress, spec),
       introduce: state.mode === "walkthrough",
       grade: !state.failed,
     };
@@ -361,7 +371,7 @@ export function LondonTrainerView({
 }: LondonTrainerViewProps) {
   const { tree } = content;
   const [state, setState] = useState<TrainerState>(() =>
-    initialState ?? initialTrainerState(tree, nodeId, progress),
+    initialState ?? initialTrainerState(tree, nodeId, progress, spec),
   );
   const explainOpening = useExplainPref("explainOpeningLessons");
   const boardThreat = useLazyFeature(loadBoardThreat, explainOpening);
@@ -761,7 +771,7 @@ export function LondonTrainerView({
       }
       return "ignored";
     }
-    const attempt = applyTrainerAttempt(tree, state, from, to, progress);
+    const attempt = applyTrainerAttempt(tree, state, from, to, progress, spec);
     if (attempt.outcome === "ignored") return "ignored";
     if (attempt.introduce && introducedNodeRef.current !== state.nodeId) {
       introducedNodeRef.current = state.nodeId;
@@ -784,7 +794,7 @@ export function LondonTrainerView({
   const handleNextPosition = () =>
     setState((current) => {
       const next = nextPosition(tree, current.nodeId);
-      return next ? openTrainerNode(tree, current, next.id, progress) : current;
+      return next ? openTrainerNode(tree, current, next.id, progress, spec) : current;
     });
   const handleNextFamily = () =>
     setState((current) => {
@@ -794,7 +804,7 @@ export function LondonTrainerView({
       );
       const next = nextFamily(tree, family?.id);
       return next
-        ? openTrainerNode(tree, current, next.rootNode, progress)
+        ? openTrainerNode(tree, current, next.rootNode, progress, spec)
         : current;
     });
 
@@ -898,12 +908,12 @@ export function LondonTrainerView({
       </p>
       <PracticeShell
         back={{ label: "Openings", onClick: onExit }}
-        title="London System"
+        title={spec.id === "london" ? "London System" : spec.title}
         coach={coach}
         meter={{
           value: sequenceIndex + 1,
           max: total,
-          label: `London progress, position ${sequenceIndex + 1} of ${total}`,
+          label: `${spec.title} progress, position ${sequenceIndex + 1} of ${total}`,
           count: `${sequenceIndex + 1} of ${total}`,
           trailing:
             state.mode === "walkthrough" && !browsing ? (
@@ -958,7 +968,7 @@ export function LondonTrainerScreen({
   useEffect(() => {
     let active = true;
     setLoad({ status: "loading" });
-    loadLondonContent()
+    loadLondonContent(undefined, spec)
       .then((result) => {
         if (!active) return;
         if (result.ok) {
@@ -976,11 +986,11 @@ export function LondonTrainerScreen({
     return () => {
       active = false;
     };
-  }, [retryNonce]);
+  }, [retryNonce, spec.id]);
 
   if (load.status === "ready") {
     const grade = (id: string, passed: boolean) => {
-      const target = londonGradeTarget(id, passed, scheduled);
+      const target = londonGradeTarget(id, passed, scheduled, spec);
       onGrade?.(target.lineId, target.passed, target.mode, target.advance);
     };
     if (nodeId === BRANCH_ROUTE || nodeId?.startsWith(`${BRANCH_ROUTE}:`)) {
@@ -990,7 +1000,7 @@ export function LondonTrainerScreen({
           spec={spec}
           progress={progress}
           scenarioId={nodeId.slice(BRANCH_ROUTE.length + 1) || undefined}
-          onIntroduce={(id) => onIntroduce?.(`london:${id}`)}
+          onIntroduce={(id) => onIntroduce?.(cardIdFor(spec, id))}
           onGrade={grade}
           onExit={onExit}
         />
@@ -1002,7 +1012,7 @@ export function LondonTrainerScreen({
         spec={spec}
         nodeId={nodeId}
         progress={progress}
-        onIntroduce={(id) => onIntroduce?.(`london:${id}`)}
+        onIntroduce={(id) => onIntroduce?.(cardIdFor(spec, id))}
         onGrade={grade}
         onExit={onExit}
       />
@@ -1012,14 +1022,14 @@ export function LondonTrainerScreen({
   return (
     <div className="space-y-3 pb-20">
       <ScreenHeader
-        eyebrow="London System"
-        title="London System"
+        eyebrow={spec.id === "london" ? "London System" : spec.title}
+        title={spec.id === "london" ? "London System" : spec.title}
         subtitle="One setup, one move per position."
         back={{ label: "Openings", onClick: onExit }}
       />
       {load.status === "loading" ? (
         <p role="status" className="text-sm text-ink-soft">
-          Loading London…
+          Loading {spec.title}…
         </p>
       ) : (
         <Alert

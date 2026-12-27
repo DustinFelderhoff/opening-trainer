@@ -8,6 +8,7 @@ import {
   type LondonContent,
 } from "../lib/londonContent";
 import { legacyReferenceLines, orderedFamilies } from "../lib/londonTree";
+import { LONDON_SPEC, cardIdFor, colorName, type OpeningSpec } from "../lib/openingSpec";
 import { formatMoveSequence } from "../lib/moveText";
 import {
   normalizeOpeningSearch,
@@ -16,6 +17,8 @@ import {
 import type { ProgressData } from "../lib/types";
 
 export interface LondonOpeningsEntryProps {
+  /** Which opening this card is for. Defaults to London. */
+  spec?: OpeningSpec;
   query: string;
   progress?: ProgressData;
   onOpenNode: (nodeId: string) => void;
@@ -24,20 +27,41 @@ export interface LondonOpeningsEntryProps {
   initialContent?: LondonContent;
 }
 
-function londonEntryMatches(content: LondonContent, query: string): boolean {
+/** How a family's first reply reads: `1...d5` for a White opening, `2.d4` for a Black one. */
+function familyMoveLabel(spec: OpeningSpec, family: { firstMove: string; label: string }): string {
+  return spec.id === LONDON_SPEC.id ? `1...${family.firstMove}` : family.label;
+}
+
+function nameFor(spec: OpeningSpec): string {
+  return spec.id === LONDON_SPEC.id ? "London System one setup" : spec.title;
+}
+
+function londonEntryMatches(
+  content: LondonContent,
+  query: string,
+  spec: OpeningSpec = LONDON_SPEC,
+): boolean {
   const trimmed = query.trim();
   if (!trimmed) return true;
-  if (openingFamilyNameMatches("London System one setup", trimmed)) return true;
+  if (openingFamilyNameMatches(nameFor(spec), trimmed)) return true;
   const normalized = normalizeOpeningSearch(trimmed);
   if (
     orderedFamilies(content.tree).some((family) =>
       openingFamilyNameMatches(
-        `1...${family.firstMove} ${family.label} ${family.firstMove}`,
+        `${familyMoveLabel(spec, family)} ${family.label} ${family.firstMove} ${family.note}`,
         trimmed,
       ),
     )
   ) {
     return true;
+  }
+  if (spec.id !== LONDON_SPEC.id) {
+    return (content.tree.coverage ?? []).some(
+      (line) =>
+        typeof line.id === "string" &&
+        (openingFamilyNameMatches(line.id, trimmed) ||
+          normalizeOpeningSearch(String(line.section ?? "")).includes(normalized)),
+    );
   }
   if (
     legacyReferenceLines(content.tree).some(
@@ -53,6 +77,7 @@ function londonEntryMatches(content: LondonContent, query: string): boolean {
 
 /** One London entry for Openings: families in teaching order + legacy reference disclosure. */
 export function LondonOpeningsEntry({
+  spec = LONDON_SPEC,
   query,
   progress,
   onOpenNode,
@@ -71,7 +96,7 @@ export function LondonOpeningsEntry({
     if (initialContent) return;
     let active = true;
     setError(false);
-    loadLondonContent()
+    loadLondonContent(undefined, spec)
       .then((result) => {
         if (!active) return;
         if (result.ok) {
@@ -85,9 +110,9 @@ export function LondonOpeningsEntry({
     return () => {
       active = false;
     };
-  }, [initialContent, retryNonce, onContentLoaded]);
+  }, [initialContent, retryNonce, onContentLoaded, spec]);
 
-  const matches = content ? londonEntryMatches(content, query) : null;
+  const matches = content ? londonEntryMatches(content, query, spec) : null;
   useEffect(() => {
     if (matches !== null) onMatchesChange?.(matches);
   }, [matches, onMatchesChange]);
@@ -99,7 +124,7 @@ export function LondonOpeningsEntry({
     for (const id of nodeIds) {
       if (seen.has(id)) continue;
       seen.add(id);
-      const card = cards[`london:${id}`];
+      const card = cards[cardIdFor(spec, id)];
       if (card && card.intervalDays >= 21) count += 1;
     }
     return count;
@@ -107,21 +132,24 @@ export function LondonOpeningsEntry({
   const headerSummary = content
     ? (() => {
         const all = Object.keys(content.tree.nodes);
-        return `Answer Black from one setup · ${all.length} positions · ${masteredIn(all)}/${all.length} mastered`;
+        const lead =
+          spec.id === LONDON_SPEC.id ? "Answer Black from one setup · " : "";
+        return `${lead}${all.length} positions · ${masteredIn(all)}/${all.length} mastered`;
       })()
     : "";
+  const isLondon = spec.id === LONDON_SPEC.id;
 
   const header = (
-    <div className="px-4 py-3">
+    <div className="px-4 py-3" data-opening={spec.id}>
       <span className="min-w-0">
         <Eyebrow as="span" tone="accent" className="block">
-          White repertoire
+          {colorName(spec.side)} repertoire
         </Eyebrow>
         <span className="mt-0.5 block font-display text-xl font-semibold leading-tight text-ink">
-          London System · one setup
+          {isLondon ? "London System · one setup" : spec.title}
         </span>
         <span className="mt-1 block text-sm leading-snug text-ink-soft">
-          {content ? headerSummary : "Answer Black from one setup"}
+          {content ? headerSummary : isLondon ? "Answer Black from one setup" : "Loading positions"}
         </span>
       </span>
     </div>
@@ -150,14 +178,14 @@ export function LondonOpeningsEntry({
               </Button>
             }
           >
-            {LONDON_UNAVAILABLE_MESSAGE}
+            {isLondon ? LONDON_UNAVAILABLE_MESSAGE : `${spec.title} content needs one online visit first.`}
           </Alert>
         </div>,
       );
     }
     return shell(
       <p role="status" className="px-4 py-3 text-sm text-ink-soft">
-        Loading London…
+        Loading {spec.title}…
       </p>,
     );
   }
@@ -169,14 +197,13 @@ export function LondonOpeningsEntry({
   const isSearching = trimmed.length > 0;
   const normalized = normalizeOpeningSearch(trimmed);
   const nameMatches =
-    !isSearching ||
-    openingFamilyNameMatches("London System one setup", trimmed);
+    !isSearching || openingFamilyNameMatches(nameFor(spec), trimmed);
   const families = orderedFamilies(tree).filter(
     (family) =>
       !isSearching ||
       nameMatches ||
       openingFamilyNameMatches(
-        `1...${family.firstMove} ${family.label} ${family.firstMove}`,
+        `${familyMoveLabel(spec, family)} ${family.label} ${family.firstMove} ${family.note}`,
         trimmed,
       ),
   );
@@ -205,12 +232,18 @@ export function LondonOpeningsEntry({
           data-london-coverage
           className="border-t border-paper-deep px-4 py-2 text-sm leading-snug text-ink-soft"
         >
-          <p>
-            Coverage: {coverageCount("exact")} exact ·{" "}
-            {coverageCount("transposition")} transposition ·{" "}
-            {coverageCount("side-lesson")} side-lesson ·{" "}
-            {coverageCount("missing")} missing
-          </p>
+          {isLondon ? (
+            <p>
+              Coverage: {coverageCount("exact")} exact ·{" "}
+              {coverageCount("transposition")} transposition ·{" "}
+              {coverageCount("side-lesson")} side-lesson ·{" "}
+              {coverageCount("missing")} missing
+            </p>
+          ) : (
+            <p>
+              {coverageCount("exact")} of {coverage.length} named lines are in the trainer
+            </p>
+          )}
           {missingReasons.length > 0 && (
             <p className="mt-1 text-ink-soft">
               {missingReasons.length} missing lines are not in the trainer yet.
@@ -239,13 +272,13 @@ export function LondonOpeningsEntry({
                 <button
                   type="button"
                   onClick={() => onOpenNode(family.rootNode)}
-                  aria-label={`1...${family.firstMove}, ${family.nodeCount} positions${family.ownCount > 0 ? `, ${family.ownCount} of your games` : ""}`}
+                  aria-label={`${familyMoveLabel(spec, family)}, ${family.nodeCount} positions${family.ownCount > 0 ? `, ${family.ownCount} of your games` : ""}`}
                   className="flex min-h-11 w-full items-start gap-2 px-4 py-2 text-left"
                 >
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                       <span className="text-base font-semibold leading-snug text-ink">
-                        1...{family.firstMove}
+                        {familyMoveLabel(spec, family)}
                       </span>
                       <span className="text-sm leading-snug text-ink-soft">
                         {family.nodeCount} positions
@@ -257,12 +290,12 @@ export function LondonOpeningsEntry({
                       ) : null}
                     </span>
                     <span className="mt-1 block text-sm leading-snug text-ink-soft">
-                      {family.label}
+                      {isLondon ? family.label : family.note}
                     </span>
                     <span className="mt-1 block">
                       {family.nodeCount > 0 && (
                         <ProgressBar
-                          label={`1...${family.firstMove} mastery`}
+                          label={`${familyMoveLabel(spec, family)} mastery`}
                           value={mastered}
                           max={family.nodeCount}
                           tone="success"
@@ -281,7 +314,7 @@ export function LondonOpeningsEntry({
           })}
         </ul>
       </div>
-      {(!isSearching || legacy.length > 0) && (
+      {legacyReferenceLines(tree).length > 0 && (!isSearching || legacy.length > 0) && (
         <div>
           <Disclosure
             id="london-reference-variations"

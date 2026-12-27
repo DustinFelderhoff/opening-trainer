@@ -5,6 +5,7 @@ import { repertoire } from "../data";
 import { mainLines } from "../lib/lessonContent";
 import { emptyProgress, todayISO } from "../lib/progress";
 import { newCard } from "../lib/srs";
+import { OPENING_SPECS } from "../lib/openingSpec";
 import {
   filterOpeningFamilies,
   openingFamilies,
@@ -23,7 +24,13 @@ type Props = ComponentProps<typeof OpeningsScreen>;
 const openingLines = repertoire.openings.filter(
   (line) => line.group !== "London System",
 );
-const families = openingFamilies(openingLines, mainLines);
+// Openings with a generated tree replace their old line-based family on the screen.
+const converted = new Set(
+  OPENING_SPECS.map((spec) => spec.legacyFamily).filter((name): name is string => Boolean(name)),
+);
+const families = openingFamilies(openingLines, mainLines).filter(
+  (family) => !converted.has(family.name),
+);
 const whiteFamilies = families.filter((family) => family.color === "white");
 const blackFamilies = families.filter((family) => family.color === "black");
 
@@ -161,15 +168,13 @@ describe("OpeningsScreen", () => {
       selectedColor: "black",
       expandedFamilies: blackCollapsed,
     });
-    const expected = pickContinueLine(
-      blackFamilies[0],
-      emptyProgress(),
-      todayISO(),
-    );
+    // The Black tab leads with its first generated opening (Caro-Kann).
     expect(blackOut).toContain("Openings next step");
-    expect(blackOut).toContain(
-      `Continue · ${expected!.name.replace(/'/g, "&#x27;")}`,
-    );
+    expect(blackOut).toContain("Continue · Caro-Kann");
+    expect(blackOut).toContain("Loading Caro-Kann…");
+    // A family that still has no generated tree keeps its old line-based continue row.
+    const remaining = pickContinueLine(blackFamilies[0], emptyProgress(), todayISO());
+    expect(remaining).toBeTruthy();
   });
 
   it("replaces the 22 London rows with one London entry and keeps legacy references out of the old family", () => {
