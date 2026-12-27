@@ -10,6 +10,7 @@ import {
 import { Arrows, ARROW_TYPE } from "cm-chessboard/src/extensions/arrows/Arrows.js";
 import { Markers, MARKER_TYPE } from "cm-chessboard/src/extensions/markers/Markers.js";
 import { describeFen } from "../lib/chessText";
+import { lastMoveBetween } from "../lib/lastMove";
 import type { Color } from "../lib/types";
 
 export type AttemptOutcome = "correct" | "wrong" | "ignored";
@@ -56,6 +57,9 @@ const BOARD_COLOR: Record<Color, BoardColor> = {
 const PIECE_SPRITE = "pieces/chessboard-sprite.svg";
 const ASSETS_URL = "./assets/";
 
+// Own marker type (square fill under the pieces); styled in chessboard-subset.css.
+const LAST_MOVE_MARKER = { class: "marker-last", slice: "markerSquare" };
+
 function markerType(kind: HintMarkerKind) {
   if (kind === "danger") {
     return MARKER_TYPE.circleDanger;
@@ -96,6 +100,7 @@ export function ChessBoard({
   const interactiveRef = useRef<Color | undefined>(interactiveColor);
   const onAttemptRef = useRef(onAttempt);
   const fenRef = useRef(fen);
+  const prevFenRef = useRef<string | null>(fen);
   const overlayExtensionRef = useRef(overlayExtension);
   const appliedOverlayRef = useRef<typeof overlayExtension>(undefined);
   const overlayCleanupRef = useRef<(() => void) | null>(null);
@@ -214,6 +219,14 @@ export function ChessBoard({
       return;
     }
     board.removeLegalMovesMarkers?.();
+    // Always-on last-move highlight, derived from the previous position.
+    board.removeMarkers?.(LAST_MOVE_MARKER);
+    const last = lastMoveBetween(prevFenRef.current, fen);
+    prevFenRef.current = fen;
+    if (last) {
+      board.addMarker?.(LAST_MOVE_MARKER, last.from);
+      board.addMarker?.(LAST_MOVE_MARKER, last.to);
+    }
     void board.setPosition(fen, animatePosition);
   }, [fen, animatePosition]);
 

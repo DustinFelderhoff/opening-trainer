@@ -62,6 +62,11 @@
   opacity: 0.2;
 }
 
+.cm-chessboard .markers .marker.marker-last {
+  fill: #f2c94c;
+  opacity: 0.5;
+}
+
 .cm-chessboard .markers .marker.marker-bevel {
   fill: black;
   opacity: 0.2;
