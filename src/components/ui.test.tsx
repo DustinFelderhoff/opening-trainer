@@ -787,9 +787,11 @@ describe("Toggle", () => {
     expect(off).toContain("Explain");
     expect(off).toContain("Why each move");
     expect(off).toContain("bg-ink-soft/60");
-    expect(off).toContain("translate-x-0.5");
-    // Anchored to the left edge: a button centres its contents, so an unanchored knob drifts.
-    expect(off).toContain("absolute left-0 top-0.5");
+    expect(off).toContain("translate-x-0");
+    // Flex-centred thumb that only slides sideways: no absolute positioning to drift.
+    expect(off).toContain("flex h-6 w-11 shrink-0 items-center");
+    expect(off).toContain("block h-5 w-5");
+    expect(off).not.toContain("absolute");
     expect(off).not.toContain("bg-pine-light");
     expect(off).toContain('aria-hidden="true"');
 

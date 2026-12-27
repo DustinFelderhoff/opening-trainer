@@ -318,17 +318,19 @@ export function Toggle({
           <span className="font-normal text-ink-soft">{description}</span>
         ) : null}
       </span>
+      {/* Same construction as the shadcn/Radix switch: a flex track centres the thumb,
+          which only slides sideways (no absolute positioning, so it can never drift). */}
       <span
         aria-hidden="true"
-        className={`relative h-6 w-11 shrink-0 rounded-full border transition-colors ${
+        className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 ring-1 ring-inset transition-colors ${
           checked
-            ? "border-pine-light bg-pine-light"
-            : "border-ink-soft bg-ink-soft/60"
+            ? "bg-pine-light ring-pine-light"
+            : "bg-ink-soft/60 ring-ink-soft"
         }`}
       >
         <span
-          className={`absolute left-0 top-0.5 h-5 w-5 rounded-full bg-ink transition-transform ${
-            checked ? "translate-x-5" : "translate-x-0.5"
+          className={`block h-5 w-5 rounded-full bg-ink transition-transform ${
+            checked ? "translate-x-5" : "translate-x-0"
           }`}
         />
       </span>
