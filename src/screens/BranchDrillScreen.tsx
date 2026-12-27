@@ -240,7 +240,7 @@ export function BranchDrillView({
             onClick={() => startScenario(item.id)}
           >
             <span className="min-w-0 flex-1 truncate">
-              {branchCopy.scenarioName(item.replies[0], item.replies[1] ?? null)}
+              {branchCopy.scenarioName(item.replies)}
             </span>
             {games > 0 ? <Pill tone="neutral">{branchCopy.games(games)}</Pill> : null}
             <Pill tone={STATUS_TONE[status]}>{branchCopy.status[status]}</Pill>

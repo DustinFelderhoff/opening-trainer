@@ -170,7 +170,9 @@ describe("BranchDrillView", () => {
       }
     }
     const texts: string[] = [];
-    for (const value of Object.values(branchCopy)) {
+    texts.push(branchCopy.scenarioName(["d5", "Nf6", "e6", "c5", "Nc6", "Be7", "O-O"]));
+    for (const [key, value] of Object.entries(branchCopy)) {
+      if (key === "scenarioName") continue;
       if (typeof value === "function") {
         texts.push((value as (...args: unknown[]) => string)("Nf6", 17, 3, 17));
       } else if (typeof value === "string") {
@@ -209,9 +211,11 @@ describe("BranchDrillView reply list", () => {
     expect(at).toBeLessThan(out.indexOf(branchCopy.sectionBook));
   });
 
-  it("lists longer lines at a deeper depth", () => {
+  it("lists longer lines at a deeper depth, each with its own name", () => {
     const deep = branchScenarios(tree, 6);
     const out = view({ initialList: true, initialDepth: 6 });
     expect(out.match(/data-branch-scenario=/g)).toHaveLength(deep.length);
+    const names = deep.map((s) => branchCopy.scenarioName(s.replies));
+    expect(new Set(names).size).toBe(deep.length);
   });
 });

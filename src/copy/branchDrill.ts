@@ -26,8 +26,7 @@ export const branchCopy = {
   sectionMine: "Played against you",
   sectionBook: "Book replies",
   games: (count: number) => (count === 1 ? "1 game" : `${count} games`),
-  scenarioName: (first: string, second: string | null) =>
-    second ? `Black ${first}, then ${second}` : `Black ${first}`,
+  scenarioName: (replies: readonly string[]) => `Black ${replies.join(", ")}`,
   summary: (mastered: number, due: number, fresh: number, total: number) =>
     `${mastered} of ${total} mastered · ${due} due · ${fresh} new`,
   depthGroup: "Practise up to move",
