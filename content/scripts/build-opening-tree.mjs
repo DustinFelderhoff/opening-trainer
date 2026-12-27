@@ -376,8 +376,24 @@ async function processNode(item) {
 
   let chosen;
   let chosenCp;
-  if (forced.has(item.key)) {
-    chosen = forced.get(item.key);
+  // Lichess lines come first: the move most lines make here (then the masters' count). Stockfish
+  // only decides where no line has a move at this position.
+  const lineMoves = [...(nextByPos.get(item.key) ?? [])]
+    .filter(([san]) => {
+      try {
+        new Chess(fen).move(san);
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .sort(
+      (a, b) =>
+        b[1] - a[1] || (book.get(b[0])?.games ?? 0) - (book.get(a[0])?.games ?? 0) || a[0].localeCompare(b[0]),
+    );
+  const fromLine = forced.has(item.key) || lineMoves.length > 0;
+  if (forced.has(item.key) || lineMoves.length > 0) {
+    chosen = forced.has(item.key) ? forced.get(item.key) : lineMoves[0][0];
     const found = options.find((option) => option.san === chosen);
     chosenCp = found?.cp;
     if (chosenCp === undefined) {
@@ -387,21 +403,9 @@ async function processNode(item) {
       chosenCp = reply.length ? -reply[0].cp : best.cp - 60;
     }
   } else {
-    const inCap = options.filter(
-      (option) => book.has(option.san) && best.cp - option.cp <= SPEC.toleranceCp,
-    );
-    if (inCap.length > 0) {
-      inCap.sort((a, b) => {
-        const A = book.get(a.san);
-        const B = book.get(b.san);
-        return B.games - A.games || B.lines - A.lines || b.cp - a.cp;
-      });
-      chosen = inCap[0].san;
-      chosenCp = inCap[0].cp;
-    } else {
-      chosen = best.san;
-      chosenCp = best.cp;
-    }
+    // Only positions the Lichess lines reach become nodes; past them the app's drill lets the
+    // engine play live ("Play on"), so nothing is precomputed here.
+    throw new Error(`no line move at ${fen}`);
   }
 
   const move = new Chess(fen).move(chosen);
@@ -420,19 +424,14 @@ async function processNode(item) {
   // Opponent replies: dataset lines plus frequent master moves, most common first.
   const replies = new Map(); // san -> weight
   for (const [san, count] of nextByPos.get(afterKey) ?? []) replies.set(san, { lines: count, games: 0 });
+  // Masters counts only order the replies (most played first); they never add a move.
   let opponentStats = null;
   if (item.moves.length + 1 <= SPEC.extPlies) {
     opponentStats = await explorer(after.fen());
-    if (opponentStats && opponentStats.total >= SPEC.minGames) {
-      let added = 0;
+    if (opponentStats) {
       for (const entry of opponentStats.moves) {
-        const share = entry.n / opponentStats.total;
         const known = replies.get(entry.san);
         if (known) known.games = entry.n;
-        else if (share >= SPEC.minShare && added < 4 && nodes.size + queue.length < MAX_NODES) {
-          replies.set(entry.san, { lines: 0, games: entry.n });
-          added += 1;
-        }
       }
     }
   }
@@ -452,6 +451,17 @@ async function processNode(item) {
       continue; // an illegal dataset or explorer move
     }
     if (next.moves().length === 0) continue;
+    // Keep the reply only if the lines carry on with a move of yours after it.
+    const childKey = positionKey(next);
+    const carryOn = [...(nextByPos.get(childKey) ?? [])].some(([move]) => {
+      try {
+        new Chess(next.fen()).move(move);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (!carryOn && !forced.has(childKey)) continue;
     out.push([san, enqueue([...item.moves, chosen, san])]);
   }
 
@@ -461,7 +471,7 @@ async function processNode(item) {
     c: chosen,
     pt: classify(move),
     w: reasonFor(move, name),
-    e: { d: depth, bm: best.san, bc: best.cp, pc: chosenCp, lc: Math.max(0, best.cp - chosenCp), lb: null },
+    e: { d: depth, bm: best.san, bc: best.cp, pc: chosenCp, lc: Math.max(0, best.cp - chosenCp), lb: null, ...(fromLine ? { ln: 1 } : {}) },
     al: alternatives,
     r: out,
     _opp: opponentStats ? opponentStats.total : 0,
@@ -557,6 +567,9 @@ async function main() {
         if (id) {
           matched += 1;
           nodeId = id;
+        } else if (index === lineMoves.length - 1) {
+          // The line ends on the opponent's move: the tree stops after your last move.
+          matched += 1;
         } else {
           status = "outside";
         }
