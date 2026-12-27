@@ -40,7 +40,17 @@ export const CARO_KANN_SPEC: OpeningSpec = {
   legacyFamily: "Caro-Kann Defense",
 };
 
-export const OPENING_SPECS: readonly OpeningSpec[] = [LONDON_SPEC, CARO_KANN_SPEC];
+export const ITALIAN_SPEC: OpeningSpec = {
+  id: "italian",
+  title: "Italian",
+  side: "white",
+  cardPrefix: "italian",
+  contentFolder: "openings/italian",
+  choiceBadge: "Italian choice",
+  legacyFamily: "Italian Game",
+};
+
+export const OPENING_SPECS: readonly OpeningSpec[] = [LONDON_SPEC, ITALIAN_SPEC, CARO_KANN_SPEC];
 
 export function specById(id: string | null | undefined): OpeningSpec {
   return OPENING_SPECS.find((spec) => spec.id === id) ?? LONDON_SPEC;

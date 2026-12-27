@@ -241,7 +241,10 @@ export function LondonOpeningsEntry({
             </p>
           ) : (
             <p>
-              {coverageCount("exact")} of {coverage.length} named lines are in the trainer
+              {coverageCount("exact")} of {coverage.length} named lines match your moves
+              {coverageCount("diverges") > 0
+                ? ` · ${coverageCount("diverges")} use another move`
+                : ""}
             </p>
           )}
           {missingReasons.length > 0 && (

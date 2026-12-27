@@ -5,7 +5,6 @@ import { repertoire } from "../data";
 import { mainLines } from "../lib/lessonContent";
 import { emptyProgress, todayISO } from "../lib/progress";
 import { newCard } from "../lib/srs";
-import { OPENING_SPECS } from "../lib/openingSpec";
 import {
   filterOpeningFamilies,
   openingFamilies,
@@ -24,13 +23,13 @@ type Props = ComponentProps<typeof OpeningsScreen>;
 const openingLines = repertoire.openings.filter(
   (line) => line.group !== "London System",
 );
-// Openings with a generated tree replace their old line-based family on the screen.
-const converted = new Set(
-  OPENING_SPECS.map((spec) => spec.legacyFamily).filter((name): name is string => Boolean(name)),
-);
-const families = openingFamilies(openingLines, mainLines).filter(
-  (family) => !converted.has(family.name),
-);
+// Openings with a generated tree replace their old line-based family on the screen, so these tests
+// use the real lines under renamed families that never match a generated opening.
+const fixtureMainLines = {
+  ...mainLines,
+  openings: mainLines.openings.map((opening) => ({ ...opening, name: `Fixture ${opening.name}` })),
+};
+const families = openingFamilies(openingLines, fixtureMainLines);
 const whiteFamilies = families.filter((family) => family.color === "white");
 const blackFamilies = families.filter((family) => family.color === "black");
 
@@ -38,7 +37,7 @@ function renderScreen(overrides: Partial<Props> = {}) {
   return html(
     <OpeningsScreen
       progress={emptyProgress()}
-      mainLines={mainLines}
+      mainLines={fixtureMainLines}
       expandedFamilies={{}}
       onToggleFamily={noop}
       onLearn={noop}

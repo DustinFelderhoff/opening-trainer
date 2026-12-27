@@ -42,9 +42,12 @@ describe("generated opening trees", () => {
       }
     });
 
-    it("keeps every move within tolerance of the best move (the root is the opening itself)", () => {
+    it("keeps every move within tolerance of the best move (except the opening's own defining moves)", () => {
+      const spec = readJson(id, "spec.json");
       for (const node of Object.values(content!.tree.nodes)) {
-        if (node.parent === null) continue;
+        // The defining moves (such as 3.Bc4 for the Italian) are the opening itself.
+        const onStartPath = node.path.every((san, index) => san === spec.startMoves[index]);
+        if (node.parent === null || onStartPath) continue;
         expect(node.engine.lossCp, node.id).toBeLessThanOrEqual(15);
       }
     });
@@ -68,7 +71,7 @@ describe("generated opening trees", () => {
       }
     });
 
-    it("every dataset line replays legally and most are fully covered", () => {
+    it("every dataset line replays legally; none leaves the tree on an opponent move", () => {
       const coverage = rawTree.coverage as Array<{
         id: string;
         moves: string[];
@@ -80,13 +83,17 @@ describe("generated opening trees", () => {
         const board = new Chess();
         for (const san of line.moves) board.move(san);
       }
-      const exact = coverage.filter((line) => line.status === "exact").length;
-      expect(exact / coverage.length).toBeGreaterThan(0.5);
+      // A line either matches your moves, or uses another move of yours at some position.
+      // It must never end because an opponent reply is missing from the tree.
+      expect(coverage.filter((line) => line.status === "outside")).toEqual([]);
+      expect(coverage.filter((line) => line.status === "exact").length).toBeGreaterThan(0);
     });
 
-    it("has a family for each first reply, a reachable root and no orphan nodes", () => {
+    it("has a family for each first choice, a reachable root and no orphan nodes", () => {
       const tree = content!.tree;
       expect(tree.families.length).toBeGreaterThan(1);
+      // Every family hangs off the same branching position.
+      for (const family of tree.families) expect(tree.nodes[family.rootNode]).toBeTruthy();
       const seen = new Set<string>();
       const stack = [tree.root];
       while (stack.length) {

@@ -125,7 +125,8 @@ describe.each(loaded.filter((entry) => entry.content).map((entry) => [entry.spec
 
     it("drill: first reply is shown from the opponent's side, board and controls match", () => {
       const scenarios = branchScenarios(tree, 3);
-      expect(scenarios.length).toBeGreaterThan(1);
+      // An opening with fixed first moves (the Italian) has one line to this depth.
+      expect(scenarios.length).toBeGreaterThanOrEqual(1);
       const first = scenarios[0];
       const out = drill();
       expect(out).toContain("Practice replies");
