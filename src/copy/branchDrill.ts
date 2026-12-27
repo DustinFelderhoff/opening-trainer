@@ -8,11 +8,10 @@ export const branchCopy = {
   skip: "Skip",
   again: "Again",
   next: "Next",
-  doneHeading: (plan: string) => `Done: ${plan}`,
   doneFallback: "Both moves played. Same setup, new reply next.",
-  blackPlayed: (san: string) => `Black played ${san}`,
-  loading: "Loading replies…",
   empty: "No replies to practise yet.",
-  progress: (index: number, total: number) =>
-    `Reply ${index} of ${total}`,
+  blackPlayed: (san: string) => `Black played ${san}`,
+  boardLabel: (san: string) => `Chessboard: Black played ${san}`,
+  progress: (index: number, total: number) => `Reply ${index} of ${total}`,
+  count: (index: number, total: number) => `${index} of ${total}`,
 } as const;

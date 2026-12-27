@@ -27,6 +27,8 @@ export interface BranchDrillViewProps {
   progress?: ProgressData;
   /** Scenario id to start with; defaults to the picker's first choice. */
   scenarioId?: string;
+  /** Test seam: start from an existing run state. */
+  initialRun?: BranchRun;
   onIntroduce?: (nodeId: string) => void;
   onGrade?: (nodeId: string, passed: boolean) => void;
   onExit: () => void;
@@ -42,6 +44,7 @@ export function BranchDrillView({
   content,
   progress,
   scenarioId,
+  initialRun,
   onIntroduce,
   onGrade,
   onExit,
@@ -49,6 +52,7 @@ export function BranchDrillView({
   const { tree, patterns } = content;
   const all = branchScenarios(tree);
   const [run, setRun] = useState<BranchRun | null>(() => {
+    if (initialRun) return initialRun;
     const first =
       (scenarioId ? scenarioById(tree, scenarioId) : null) ??
       pickNextScenario(tree, progress ?? ({} as ProgressData), todayISO(), MASTERED_INTERVAL_DAYS);
@@ -138,10 +142,11 @@ export function BranchDrillView({
   let coach: CoachBubbleProps;
   if (run.phase === "done") {
     coach = {
-      heading: pattern ? branchCopy.doneHeading(pattern.name) : branchCopy.title,
+      heading: pattern?.name ?? branchCopy.title,
       tone: "success",
       tall: true,
       children: pattern?.response ?? branchCopy.doneFallback,
+      note: pattern?.cue ? { text: pattern.cue, tone: "muted" } : undefined,
     };
   } else if (run.phase === "reply") {
     coach = {
@@ -221,7 +226,7 @@ export function BranchDrillView({
           value: index + 1,
           max: Math.max(1, all.length),
           label: branchCopy.progress(index + 1, all.length),
-          count: `${index + 1} of ${all.length}`,
+          count: branchCopy.count(index + 1, all.length),
         }}
         actionColumns={2}
         actions={actions}
@@ -233,7 +238,7 @@ export function BranchDrillView({
           markers={guide.markers}
           arrows={guide.arrows}
           onAttempt={handleAttempt}
-          ariaLabel={`Chessboard: ${branchCopy.blackPlayed(blackSan)}`}
+          ariaLabel={branchCopy.boardLabel(blackSan)}
         />
       </PracticeShell>
     </div>
