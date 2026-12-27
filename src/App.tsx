@@ -109,7 +109,7 @@ import {
   setMetaValue,
 } from "./lib/storage";
 import type { ProgressData } from "./lib/types";
-import { DrillScreen, type GradeOutcome } from "./screens/DrillScreen";
+import type { GradeOutcome } from "./screens/DrillScreen";
 import {
   initialTodayUi,
   TodayScreen,
@@ -119,6 +119,11 @@ import {
 const loadOpeningsScreen = () =>
   import("./screens/OpeningsScreen").then((module) => ({
     default: module.OpeningsScreen,
+  }));
+
+const loadDrillScreen = () =>
+  import("./screens/DrillScreen").then((module) => ({
+    default: module.DrillScreen,
   }));
 
 const loadLearnScreen = () =>
@@ -1783,28 +1788,39 @@ export default function App() {
       );
     } else {
       content = (
-        <DrillScreen
-          key={`${line.id}-${session ? session.index : "solo"}`}
-          line={line}
-          session={
-            session
-              ? {
-                  index: session.index,
-                  total: session.queue.length,
-                  hasNext:
-                    session.kind === "learn"
-                      ? unintroducedLineIds(repertoire, progress).some(
-                          (id) => id !== line.id,
-                        )
-                      : undefined,
-                }
-              : null
+        <LazyScreen
+          load={loadDrillScreen}
+          fallback={
+            <p role="status" className="text-sm text-ink-soft">
+              Loading drill…
+            </p>
           }
-          backLabel={view.returnTo === "path" ? BACK_TO_PATH : undefined}
-          onExit={handleDrillExit}
-          onGrade={handleGrade}
-          onContinue={handleContinueSession}
-          onDone={handleDrillDone}
+          onBack={handleDrillExit}
+          render={(Screen) => (
+            <Screen
+              key={`${line.id}-${session ? session.index : "solo"}`}
+              line={line}
+              session={
+                session
+                  ? {
+                      index: session.index,
+                      total: session.queue.length,
+                      hasNext:
+                        session.kind === "learn"
+                          ? unintroducedLineIds(repertoire, progress).some(
+                              (id) => id !== line.id,
+                            )
+                          : undefined,
+                    }
+                  : null
+              }
+              backLabel={view.returnTo === "path" ? BACK_TO_PATH : undefined}
+              onExit={handleDrillExit}
+              onGrade={handleGrade}
+              onContinue={handleContinueSession}
+              onDone={handleDrillDone}
+            />
+          )}
         />
       );
     }
