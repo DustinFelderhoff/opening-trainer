@@ -33,7 +33,7 @@ describe("service worker build contract", () => {
     );
     expect(explainCache).toContain('"opening-trainer-explain-v1"');
     expect(viteConfig).toContain(
-      "/\\/assets\\/(?:BoardThreat|PuzzleIdea|explainFeatures|explainPrefs)-[^/]*\\.mjs$/i",
+      "/\\/assets\\/(?:BoardThreat|PuzzleIdea|explainFeatures|explainPrefs|threats|punish)-[^/]*\\.mjs$/i",
     );
     expect(viteConfig).toContain("cacheName: EXPLAIN_CACHE_NAME");
     expect(viteConfig).toContain("@@EXPLAIN_CHUNK_URLS@@");
