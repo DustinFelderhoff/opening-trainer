@@ -54,7 +54,7 @@ describe("service worker build contract", () => {
       /import\s*\{[^}]*runCheckpointGate[^}]*\}\s*from\s*["']\.\/lib\/gateRunner["']/,
     );
     expect(viteConfig).toContain(
-      "/\\/assets\\/(?:engine|engineSession|gateRunner)-[^/]*\\.mjs$/",
+      "/\\/assets\\/(?:engine|engineSession|gateRunner|coachRun)-[^/]*\\.mjs$/",
     );
     expect(viteConfig).toContain('cacheName: "opening-trainer-engine-code-v1"');
     expect(viteConfig).toContain("GATE_CHUNK_NAME_RE");
