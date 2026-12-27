@@ -153,6 +153,37 @@ describe("BranchDrillView", () => {
     expect(boardProps.current?.interactiveColor).toBeUndefined();
   });
 
+  it("calls out an opponent slip with a hint that names no move, then shows what you won", () => {
+    const { run } = engineRun();
+    const slipped = view({
+      initialRun: {
+        ...run,
+        slip: { uci: "e7e5", fenBefore: run.fen, idea: "Look for a free piece." },
+      },
+      initialDepth: 0,
+    });
+    expect(slipped).toContain(branchCopy.slipHeading);
+    expect(slipped).toContain("Look for a free piece.");
+    expect(slipped).not.toMatch(BANNED);
+    expect(boardProps.current?.interactiveColor).toBe("white");
+
+    const lines = ["Black's queen on h4 is unprotected.", "Take the queen with Nxh4."];
+    const after = view({
+      initialRun: { ...run, phase: "reply", punish: lines, lines: null, slip: null },
+      initialDepth: 0,
+    });
+    expect(after).toContain(branchCopy.punishHeading);
+    expect(after).toContain(lines.join(" ").replace("'", "&#x27;"));
+    expect(boardProps.current?.interactiveColor).toBeUndefined();
+
+    const done = view({
+      initialRun: { ...run, phase: "done", punish: lines, lines: null, slip: null },
+      initialDepth: 0,
+    });
+    expect(done).toContain(branchCopy.punishHeading);
+    expect(done).toContain(">Again<");
+  });
+
   it("tells you plainly when the opponent cannot continue", () => {
     const { run } = engineRun();
     const out = view({ initialRun: { ...run, phase: "done", engineError: true }, initialDepth: 0 });
@@ -197,6 +228,16 @@ describe("BranchDrillView reply list", () => {
     expect(out).toContain("New");
     expect(out).toContain("Back to drill");
     expect(out).not.toContain(branchCopy.sectionMine);
+  });
+
+  it("lets you choose how strong the opponent is after the book", () => {
+    const out = view({ initialList: true });
+    expect(out).toContain(branchCopy.opponentGroup);
+    expect(out).toContain(branchCopy.opponentClub);
+    expect(out).toContain(branchCopy.opponentWeaker);
+    expect(out).toMatch(/aria-checked="true"[^>]*>(?:(?!<\/button>).)*Club/s);
+    const weaker = view({ initialList: true, initialOpponent: "weaker" });
+    expect(weaker).toMatch(/aria-checked="true"[^>]*>(?:(?!<\/button>).)*Weaker/s);
   });
 
   it("splits replies played against you from book replies, with game counts", () => {

@@ -2,6 +2,7 @@ import { Chess } from "chess.js";
 import type { LondonNode, LondonTree } from "./londonContent";
 import { correctMove, fenAfterMove, judgeMove } from "./londonTree";
 import { londonCardId } from "./londonSrs";
+import { explainPunish } from "./punish";
 import type { ProgressData } from "./types";
 
 /**
@@ -304,6 +305,50 @@ export interface EngineLine {
   uci: string;
   /** White's point of view. */
   score: { type: "cp" | "mate"; value: number };
+  /** Principal variation, UCI, starting with `uci`. */
+  pv?: string[];
+}
+
+/** An opponent move that gave the learner a clear edge. */
+export interface Slip {
+  /** The opponent's move, UCI. */
+  uci: string;
+  /** Position before it (opponent to move). */
+  fenBefore: string;
+  /** Pre-move hint that never names a move or square. */
+  idea: string;
+}
+
+/** The practice opponent's move counts as a slip at this win-chance drop (matches the coach's puzzle cut-off). */
+export const SLIP_WIN_PCT_LOSS = 12;
+
+function winPct(cp: number): number {
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+}
+
+/**
+ * Build a slip when the opponent's move cost them at least SLIP_WIN_PCT_LOSS
+ * win chance: `before` is the full-strength search of their position, `after`
+ * the search of the position they created. Scores are White's point of view.
+ */
+export function makeSlip(
+  fenBefore: string,
+  uci: string,
+  before: EngineLine[],
+  after: EngineLine[],
+): Slip | null {
+  if (before.length === 0 || after.length === 0) return null;
+  // The opponent is Black: their best is the lowest White score.
+  const bestForOpponent = -lineCp(before[0].score);
+  const playedForOpponent = -lineCp(after[0].score);
+  if (winPct(bestForOpponent) - winPct(playedForOpponent) < SLIP_WIN_PCT_LOSS) return null;
+  const best = after[0];
+  const facts = explainPunish({
+    fenBefore,
+    opponentMove: uci,
+    line: best.pv && best.pv.length > 0 ? best.pv : [best.uci],
+  });
+  return { uci, fenBefore, idea: facts.idea };
 }
 
 export interface BranchRun {
@@ -326,6 +371,10 @@ export interface BranchRun {
   engine: boolean;
   lines: EngineLine[] | null;
   engineError?: boolean;
+  /** Set while the learner is facing an opponent slip. */
+  slip?: Slip | null;
+  /** What the learner's punishing move did, kept on screen after the move. */
+  punish?: string[] | null;
 }
 
 export function startRun(
@@ -493,6 +542,15 @@ function engineAttempt(run: BranchRun, from: string, to: string): RunAttempt {
   const played = applyUci(run.fen, uci);
   if (!played) return { outcome: "ignored", run, grade: null };
   const goesOn = playsOn(run, played.fen);
+  let punish: string[] | null = null;
+  if (run.slip) {
+    const entry = run.lines.find((line) => line.uci === uci);
+    punish = explainPunish({
+      fenBefore: run.slip.fenBefore,
+      opponentMove: run.slip.uci,
+      line: entry?.pv && entry.pv.length > 0 ? entry.pv : [uci],
+    }).after;
+  }
   return {
     outcome: "correct",
     run: {
@@ -503,6 +561,8 @@ function engineAttempt(run: BranchRun, from: string, to: string): RunAttempt {
       moveNo: run.moveNo + 1,
       lines: null,
       missPlayed: null,
+      slip: null,
+      punish: punish && punish.length > 0 ? punish : null,
     },
     grade: null,
   };
@@ -586,7 +646,19 @@ export function runEngineReply(run: BranchRun, uci: string): BranchRun {
   };
 }
 
-export function runEngineLines(run: BranchRun, lines: EngineLine[]): BranchRun {
+export function runEngineLines(
+  run: BranchRun,
+  lines: EngineLine[],
+  slip: Slip | null = null,
+): BranchRun {
   if (lines.length === 0) return { ...run, phase: "done", engineError: true };
-  return { ...run, phase: "move", lines, hinted: false, missPlayed: null };
+  return {
+    ...run,
+    phase: "move",
+    lines,
+    hinted: false,
+    missPlayed: null,
+    slip,
+    punish: null,
+  };
 }

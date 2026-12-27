@@ -49,6 +49,8 @@ export interface EngineLineResult {
   uci: string;
   /** White's point of view. */
   score: EngineScore;
+  /** The whole principal variation, UCI, starting with `uci`. */
+  pv: string[];
 }
 
 export interface LinesResult {
@@ -396,6 +398,7 @@ export class EngineSession {
     let lineIndex = 1;
     let lineScore: EngineScore | null = null;
     let pvFirst: string | null = null;
+    let pvMoves: string[] = [];
     for (let i = 0; i < tokens.length; i += 1) {
       const token = tokens[i];
       if (token === "depth" && i + 1 < tokens.length) {
@@ -405,6 +408,7 @@ export class EngineSession {
         const index = Number(tokens[i + 1]);
         if (Number.isFinite(index) && index >= 1) lineIndex = index;
       } else if (token === "pv" && i + 1 < tokens.length && !pvFirst) {
+        pvMoves = tokens.slice(i + 1).filter((move) => /^[a-h][1-8][a-h][1-8][qrbn]?$/.test(move));
         pvFirst = tokens[i + 1];
       } else if (token === "score" && i + 2 < tokens.length) {
         const type = tokens[i + 1];
@@ -422,7 +426,11 @@ export class EngineSession {
       }
     }
     if (job.kind === "lines" && lineScore && pvFirst) {
-      job.pvLines.set(lineIndex, { uci: pvFirst, score: lineScore });
+      job.pvLines.set(lineIndex, {
+        uci: pvFirst,
+        score: lineScore,
+        pv: pvMoves.length > 0 ? pvMoves : [pvFirst],
+      });
     }
   }
 
@@ -450,6 +458,7 @@ export class EngineSession {
         .map(([, line]) => ({
           uci: line.uci,
           score: toWhitePerspective(line.score, side),
+          pv: line.pv,
         }));
       job.resolve({ lines, depth: job.depth });
       return;

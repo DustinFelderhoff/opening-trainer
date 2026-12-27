@@ -101,9 +101,9 @@ describe("engineSession analyseLines", () => {
     expect(result.depth).toBe(12);
     // Black to move: UCI scores are from Black's side, so White's view is negated.
     expect(result.lines).toEqual([
-      { uci: "e7e5", score: { type: "cp", value: -30 } },
-      { uci: "d7d5", score: { type: "cp", value: -10 } },
-      { uci: "h7h6", score: { type: "cp", value: 40 } },
+      { uci: "e7e5", score: { type: "cp", value: -30 }, pv: ["e7e5", "g1f3"] },
+      { uci: "d7d5", score: { type: "cp", value: -10 }, pv: ["d7d5", "e4d5"] },
+      { uci: "h7h6", score: { type: "cp", value: 40 }, pv: ["h7h6"] },
     ]);
   });
 

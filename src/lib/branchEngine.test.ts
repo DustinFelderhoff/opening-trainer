@@ -9,7 +9,14 @@ import {
   startRun,
   type BranchRun,
 } from "./branchDrill";
-import { ENGINE_DEPTH, ENGINE_ELO, ENGINE_LINES, engineAdvance, type EngineApi } from "./branchEngine";
+import {
+  ENGINE_DEPTH,
+  ENGINE_ELO,
+  ENGINE_ELOS,
+  ENGINE_LINES,
+  engineAdvance,
+  type EngineApi,
+} from "./branchEngine";
 import { parseLondonContent, type LondonContent } from "./londonContent";
 
 const { tree } = parseLondonContent(
@@ -43,6 +50,7 @@ function fakeApi(overrides: Partial<EngineApi> = {}) {
         lines: moves.slice(0, 3).map((m, i) => ({
           uci: `${m.from}${m.to}`,
           score: { type: "cp" as const, value: 30 - i * 5 },
+          pv: [`${m.from}${m.to}`],
         })),
       };
     },
@@ -53,18 +61,72 @@ function fakeApi(overrides: Partial<EngineApi> = {}) {
 }
 
 describe("engineAdvance", () => {
-  it("plays Black's reply as a ~1500 opponent, then lists good moves at a fixed depth", async () => {
+  it("checks the opponent's best, plays Black's reply as a ~1500 opponent, then lists good moves at a fixed depth", async () => {
     const run = offBookRun();
     expect(run.phase).toBe("reply");
     const { api, calls } = fakeApi();
     const next = await engineAdvance(run, api);
-    expect(calls).toEqual([`play:${ENGINE_ELO}`, `lines:${ENGINE_LINES}:${ENGINE_DEPTH}`]);
+    expect(calls).toEqual([
+      `lines:1:${ENGINE_DEPTH}`,
+      `play:${ENGINE_ELO}`,
+      `lines:${ENGINE_LINES}:${ENGINE_DEPTH}`,
+    ]);
+    expect(next.slip ?? null).toBeNull();
     expect(ENGINE_ELO).toBe(1500);
     expect(next.phase).toBe("move");
     expect(next.lines).toHaveLength(3);
     expect(next.lastMove?.san).toBeTruthy();
     expect(next.engine).toBe(true);
     expect(next.fen).not.toBe(run.fen);
+  });
+
+  it("uses the chosen opponent strength", async () => {
+    const calls: number[] = [];
+    const { api } = fakeApi({
+      async playMove(fen, options) {
+        calls.push(options.elo);
+        const move = new Chess(fen).moves({ verbose: true })[0];
+        return `${move.from}${move.to}`;
+      },
+    });
+    await engineAdvance(offBookRun(), api, undefined, ENGINE_ELOS.weaker);
+    expect(calls).toEqual([1320]);
+  });
+
+  it("keeps a slip when the opponent's reply costs a lot of win chance, with a hint that names no move", async () => {
+    const run = offBookRun();
+    const { api } = fakeApi({
+      async analyseLines(fen, options) {
+        const moves = new Chess(fen).moves({ verbose: true });
+        const m = moves[0];
+        const score = options.multiPv === 1 ? 20 : 350;
+        return {
+          lines: [
+            { uci: `${m.from}${m.to}`, score: { type: "cp" as const, value: score }, pv: [`${m.from}${m.to}`] },
+          ],
+        };
+      },
+    });
+    const next = await engineAdvance(run, api);
+    expect(next.slip?.fenBefore).toBe(run.fen);
+    expect(next.slip?.uci).toMatch(/^[a-h][1-8][a-h][1-8]/);
+    expect(typeof next.slip?.idea).toBe("string");
+    expect(next.slip?.idea).not.toMatch(/[a-h][1-8]/);
+    expect(next.punish ?? null).toBeNull();
+  });
+
+  it("does not call a small drop a slip", async () => {
+    const { api } = fakeApi({
+      async analyseLines(fen, options) {
+        const m = new Chess(fen).moves({ verbose: true })[0];
+        return {
+          lines: [
+            { uci: `${m.from}${m.to}`, score: { type: "cp" as const, value: options.multiPv === 1 ? 20 : 60 }, pv: [`${m.from}${m.to}`] },
+          ],
+        };
+      },
+    });
+    expect((await engineAdvance(offBookRun(), api)).slip ?? null).toBeNull();
   });
 
   it("ends the run instead of hanging when the engine fails", async () => {

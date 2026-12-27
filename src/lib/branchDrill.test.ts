@@ -5,7 +5,9 @@ import {
   BRANCH_ROUTE,
   ENGINE_TOLERANCE_CP,
   PLAY_ON_LAST_MOVE,
+  SLIP_WIN_PCT_LOSS,
   branchScenarios,
+  makeSlip,
   branchSummary,
   engineJudge,
   isFromYourGames,
@@ -25,9 +27,11 @@ import {
   scenarioNodes,
   scenarioStatus,
   startRun,
+  type BranchRun,
   type BranchScenario,
   type EngineLine,
 } from "./branchDrill";
+import { IDEA_FREE_PIECE } from "./puzzleIdea";
 import { parseLondonContent, type LondonContent } from "./londonContent";
 import { londonCardId } from "./londonSrs";
 import type { ProgressData } from "./types";
@@ -375,6 +379,66 @@ describe("engine takes over past the book", () => {
     expect(engineJudge(lines, "h2h3")).toBe(false);
     expect(engineJudge([], "e2e4")).toBe(false);
     expect(PLAY_ON_LAST_MOVE).toBeGreaterThan(20);
+  });
+});
+
+describe("opponent slips", () => {
+  const BEFORE = "rnbqkbnr/pppp1ppp/4p3/8/3P4/5N2/PPP1PPPP/RNBQKB1R b KQkq - 1 2";
+  const AFTER = (() => {
+    const c = new Chess(BEFORE);
+    c.move("Qh4");
+    return c.fen();
+  })();
+  const winLine: EngineLine = { uci: "f3h4", score: { type: "cp", value: 900 }, pv: ["f3h4"] };
+  const book = branchScenarios(tree, 3)[0];
+
+  it("is a slip only when the opponent's move drops at least 12 win chance", () => {
+    const calm = [{ uci: "d8h4", score: { type: "cp" as const, value: 20 } }];
+    const slip = makeSlip(BEFORE, "d8h4", calm, [winLine]);
+    expect(slip?.fenBefore).toBe(BEFORE);
+    expect(slip?.uci).toBe("d8h4");
+    expect(slip?.idea).toBe(IDEA_FREE_PIECE);
+    expect(makeSlip(BEFORE, "d8h4", calm, [{ ...winLine, score: { type: "cp", value: 60 } }])).toBeNull();
+    expect(makeSlip(BEFORE, "d8h4", [], [winLine])).toBeNull();
+    expect(SLIP_WIN_PCT_LOSS).toBe(12);
+  });
+
+  function slipRun(): BranchRun {
+    const run = startRun(tree, book, 0);
+    return {
+      ...run,
+      fen: AFTER,
+      engine: true,
+      phase: "move",
+      moveNo: 6,
+      lines: [winLine],
+      slip: { uci: "d8h4", fenBefore: BEFORE, idea: IDEA_FREE_PIECE },
+    };
+  }
+
+  it("keeps what the punishing move won, clears the slip and ignores a weak move", () => {
+    const result = runAttempt(tree, book, slipRun(), "f3", "h4");
+    expect(result.outcome).toBe("correct");
+    expect(result.run.slip).toBeNull();
+    expect(result.run.punish).toEqual([
+      "Black's queen on h4 is unprotected.",
+      "Take the queen with Nxh4.",
+      "In the main line you win a queen.",
+    ]);
+    const miss = runAttempt(tree, book, slipRun(), "a2", "a3");
+    expect(miss.outcome).toBe("wrong");
+    expect(miss.run.punish ?? null).toBeNull();
+  });
+
+  it("clears the punish lines once the next position's lines arrive", () => {
+    const punished = runAttempt(tree, book, slipRun(), "f3", "h4").run;
+    const moves = new Chess(punished.fen).moves({ verbose: true });
+    const next = runEngineLines(
+      { ...punished, phase: "think" },
+      [{ uci: `${moves[0].from}${moves[0].to}`, score: { type: "cp", value: 10 } }],
+    );
+    expect(next.punish).toBeNull();
+    expect(next.slip).toBeNull();
   });
 });
 

@@ -1,12 +1,15 @@
 import {
+  makeSlip,
   runEngineLines,
   runEngineReply,
   type BranchRun,
   type EngineLine,
 } from "./branchDrill";
 
-/** Opponent strength once the book ends. */
-export const ENGINE_ELO = 1500;
+/** Opponent strength once the book ends: a club player, or a weaker one who slips more often. */
+export const ENGINE_ELOS = { club: 1500, weaker: 1320 } as const;
+export type Opponent = keyof typeof ENGINE_ELOS;
+export const ENGINE_ELO = ENGINE_ELOS.club;
 /** Candidate moves the engine reports for grading, and the fixed search depth. */
 export const ENGINE_LINES = 6;
 export const ENGINE_DEPTH = 12;
@@ -34,19 +37,28 @@ export async function loadEngineApi(): Promise<EngineApi> {
 }
 
 /**
- * Moves an off-book run forward by one engine step: Black's reply (as a ~1500
- * opponent), then the candidate moves used to grade the learner. Any engine
- * failure ends the run with `engineError` set so the board never hangs.
+ * Moves an off-book run forward by one engine step: the opponent's reply (at
+ * the chosen strength), then the candidate moves used to grade the learner. A
+ * reply that costs the opponent a lot of win chance is kept as a slip. Any
+ * engine failure ends the run with `engineError` set so the board never hangs.
  */
 export async function engineAdvance(
   run: BranchRun,
   api: EngineApi,
   signal?: AbortSignal,
+  elo: number = ENGINE_ELO,
 ): Promise<BranchRun> {
   try {
     let current = run;
+    let before: EngineLine[] | null = null;
+    let fenBefore = run.fen;
+    let uci = "";
     if (current.phase === "reply" && current.engine) {
-      const uci = await api.playMove(current.fen, { elo: ENGINE_ELO, signal });
+      before = (
+        await api.analyseLines(current.fen, { multiPv: 1, depth: ENGINE_DEPTH, signal })
+      ).lines;
+      fenBefore = current.fen;
+      uci = await api.playMove(current.fen, { elo, signal });
       current = runEngineReply(current, uci);
     }
     if (current.phase === "think") {
@@ -55,7 +67,8 @@ export async function engineAdvance(
         depth: ENGINE_DEPTH,
         signal,
       });
-      current = runEngineLines(current, result.lines);
+      const slip = before ? makeSlip(fenBefore, uci, before, result.lines) : null;
+      current = runEngineLines(current, result.lines, slip);
     }
     return current;
   } catch (error) {

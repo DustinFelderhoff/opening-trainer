@@ -8,6 +8,7 @@ import {
   Pill,
   PracticeShell,
   ScreenHeader,
+  SegmentedControl,
   type CoachBubbleProps,
   type PillTone,
 } from "../components/ui";
@@ -32,9 +33,21 @@ import {
   type BranchStatus,
   type OwnCounts,
 } from "../lib/branchDrill";
-import { engineAdvance, loadEngineApi, type EngineApi } from "../lib/branchEngine";
+import {
+  ENGINE_ELOS,
+  engineAdvance,
+  loadEngineApi,
+  type EngineApi,
+} from "../lib/branchEngine";
 import { loadOwnCounts } from "../lib/branchOwn";
-import { readBranchDepth, writeBranchDepth } from "../lib/branchPrefs";
+import {
+  normalizeOpponent,
+  readBranchDepth,
+  readBranchOpponent,
+  writeBranchDepth,
+  writeBranchOpponent,
+  type BranchOpponent,
+} from "../lib/branchPrefs";
 import type { LondonContent } from "../lib/londonContent";
 import { londonCardId } from "../lib/londonSrs";
 import { missMessage, patternForNode } from "../lib/londonTree";
@@ -54,7 +67,19 @@ const STATUS_TONE: Record<BranchStatus, PillTone> = {
 interface Prefs {
   depth: number;
   own: OwnCounts;
+  opponent: BranchOpponent;
 }
+
+/** Punish lines as one bubble text: all of them when they fit, else the most useful. */
+function punishText(lines: string[]): string {
+  const all = lines.join(" ");
+  if (all.length <= 120) return all;
+  const rest = lines.slice(1).join(" ");
+  return rest.length <= 120 ? rest : (lines[lines.length - 1] ?? "");
+}
+
+/** How long the learner can read what they just won before the opponent replies. */
+const PUNISH_READ_MS = 2600;
 
 export interface BranchDrillViewProps {
   content: LondonContent;
@@ -65,6 +90,7 @@ export interface BranchDrillViewProps {
   initialRun?: BranchRun;
   initialDepth?: number;
   initialOwn?: OwnCounts;
+  initialOpponent?: BranchOpponent;
   initialList?: boolean;
   onIntroduce?: (nodeId: string) => void;
   onGrade?: (nodeId: string, passed: boolean) => void;
@@ -84,6 +110,7 @@ export function BranchDrillView({
   initialRun,
   initialDepth,
   initialOwn,
+  initialOpponent,
   initialList = false,
   onIntroduce,
   onGrade,
@@ -92,12 +119,18 @@ export function BranchDrillView({
   const { tree, patterns } = content;
   const seed: Prefs | null =
     initialRun || initialDepth !== undefined || initialOwn
-      ? { depth: initialDepth ?? initialRun?.depth ?? DEFAULT_BRANCH_DEPTH, own: initialOwn ?? {} }
+      ? {
+          depth: initialDepth ?? initialRun?.depth ?? DEFAULT_BRANCH_DEPTH,
+          own: initialOwn ?? {},
+          opponent: initialOpponent ?? "club",
+        }
       : null;
   const [prefs, setPrefs] = useState<Prefs | null>(seed);
   const [listOpen, setListOpen] = useState(initialList);
   const progressRef = useRef(progress);
   progressRef.current = progress;
+  const opponentRef = useRef<BranchOpponent>(prefs?.opponent ?? "club");
+  opponentRef.current = prefs?.opponent ?? opponentRef.current;
   const introduced = useRef(new Set<string>());
   const engineRef = useRef<EngineApi | null>(null);
 
@@ -117,9 +150,13 @@ export function BranchDrillView({
   useEffect(() => {
     if (prefs) return;
     let alive = true;
-    Promise.all([readBranchDepth(), loadOwnCounts(tree)])
-      .then(([depth, own]) => alive && setPrefs({ depth, own }))
-      .catch(() => alive && setPrefs({ depth: DEFAULT_BRANCH_DEPTH, own: {} }));
+    Promise.all([readBranchDepth(), loadOwnCounts(tree), readBranchOpponent()])
+      .then(([depth, own, opponent]) => alive && setPrefs({ depth, own, opponent }))
+      .catch(
+        () =>
+          alive &&
+          setPrefs({ depth: DEFAULT_BRANCH_DEPTH, own: {}, opponent: "club" }),
+      );
     return () => {
       alive = false;
     };
@@ -147,10 +184,22 @@ export function BranchDrillView({
     if (!run || !run.engine || (run.phase !== "reply" && run.phase !== "think")) return;
     const controller = new AbortController();
     const started = run;
+    // After a punishing move, leave time to read what it won before Black replies.
+    const wait = started.phase === "reply" && started.punish ? PUNISH_READ_MS : 0;
+    const elo = ENGINE_ELOS[normalizeOpponent(opponentRef.current)];
     void (async () => {
       try {
+        if (wait > 0) {
+          await new Promise<void>((resolve) => {
+            const timer = window.setTimeout(resolve, wait);
+            controller.signal.addEventListener("abort", () => window.clearTimeout(timer), {
+              once: true,
+            });
+          });
+          if (controller.signal.aborted) return;
+        }
         engineRef.current ??= await loadEngineApi();
-        const next = await engineAdvance(started, engineRef.current, controller.signal);
+        const next = await engineAdvance(started, engineRef.current, controller.signal, elo);
         if (controller.signal.aborted) return;
         setRun((current) =>
           current && current.fen === started.fen && current.phase === started.phase
@@ -255,6 +304,24 @@ export function BranchDrillView({
           subtitle={branchCopy.summary(summary.mastered, summary.due, summary.fresh, summary.total)}
           back={{ label: branchCopy.listBack, onClick: () => setListOpen(false) }}
         />
+        <section>
+          <Eyebrow tone="accent">{branchCopy.opponentGroup}</Eyebrow>
+          <div className="mt-2">
+            <SegmentedControl
+              label={branchCopy.opponentGroup}
+              value={prefs.opponent}
+              onChange={(id) => {
+                const next = normalizeOpponent(id);
+                setPrefs({ ...prefs, opponent: next });
+                void writeBranchOpponent(next).catch(() => undefined);
+              }}
+              options={[
+                { id: "club", label: branchCopy.opponentClub },
+                { id: "weaker", label: branchCopy.opponentWeaker },
+              ]}
+            />
+          </div>
+        </section>
         {mine.length > 0 ? (
           <section>
             <Eyebrow tone="accent">{branchCopy.sectionMine}</Eyebrow>
@@ -316,23 +383,48 @@ export function BranchDrillView({
   const pattern = patternForNode(patterns, node ?? endNode);
   const offBook = run.engine ? <Pill tone="neutral">{branchCopy.offBook}</Pill> : undefined;
   let coach: CoachBubbleProps;
+  const punished = run.punish && run.punish.length > 0 ? punishText(run.punish) : null;
   if (run.phase === "done") {
     coach = run.engineError
       ? { heading: branchCopy.title, tone: "warning", tall: true, children: branchCopy.engineFailed }
-      : {
-          heading: pattern?.name ?? branchCopy.title,
+      : punished
+        ? {
+            heading: branchCopy.punishHeading,
+            tone: "success",
+            tall: true,
+            badge: offBook,
+            children: punished,
+          }
+        : {
+            heading: pattern?.name ?? branchCopy.title,
+            tone: "success",
+            tall: true,
+            children: pattern?.response ?? branchCopy.doneFallback,
+            note: pattern?.cue ? { text: pattern.cue, tone: "muted" } : undefined,
+          };
+  } else if (run.phase === "reply" || run.phase === "think") {
+    coach = punished
+      ? {
+          heading: branchCopy.punishHeading,
           tone: "success",
           tall: true,
-          children: pattern?.response ?? branchCopy.doneFallback,
-          note: pattern?.cue ? { text: pattern.cue, tone: "muted" } : undefined,
+          badge: offBook,
+          children: punished,
+        }
+      : {
+          heading: branchCopy.title,
+          tone: "muted",
+          tall: true,
+          badge: offBook,
+          children: run.phase === "think" ? branchCopy.thinking : branchCopy.replying,
         };
-  } else if (run.phase === "reply" || run.phase === "think") {
+  } else if (run.phase === "move" && run.engine && run.slip) {
     coach = {
-      heading: branchCopy.title,
-      tone: "muted",
+      heading: branchCopy.slipHeading,
+      tone: "warning",
       tall: true,
       badge: offBook,
-      children: run.phase === "think" ? branchCopy.thinking : branchCopy.replying,
+      children: run.slip.idea,
     };
   } else if (run.phase === "miss") {
     coach = {
