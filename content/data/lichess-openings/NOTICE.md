@@ -1,0 +1,1 @@
+Lichess chess-openings dataset (https://github.com/lichess-org/chess-openings), CC0 1.0 public domain. Vendored unmodified (a-e.tsv; fetched 2026-12-29). Contains opening names and move sequences only: no move quality, no frequencies.
