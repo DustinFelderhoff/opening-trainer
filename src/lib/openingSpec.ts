@@ -80,12 +80,23 @@ export const SCANDINAVIAN_SPEC: OpeningSpec = {
   legacyFamily: "Scandinavian Defense",
 };
 
+export const SICILIAN_SPEC: OpeningSpec = {
+  id: "sicilian",
+  title: "Sicilian",
+  side: "black",
+  cardPrefix: "sicilian",
+  contentFolder: "openings/sicilian",
+  choiceBadge: "Sicilian choice",
+  legacyFamily: "Sicilian Defense",
+};
+
 export const OPENING_SPECS: readonly OpeningSpec[] = [
   LONDON_SPEC,
   ITALIAN_SPEC,
   QUEENS_GAMBIT_SPEC,
   CARO_KANN_SPEC,
   FRENCH_SPEC,
+  SICILIAN_SPEC,
   SCANDINAVIAN_SPEC,
 ];
 
