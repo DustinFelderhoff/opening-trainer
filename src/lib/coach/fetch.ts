@@ -133,6 +133,124 @@ function monthKeyOf(url) {
 }
 
 export const GAMES_PER_COLOR = 50;
+/** Most games kept on the phone, and most added by one button press. */
+export const MAX_STORED_GAMES = 100;
+export const GAMES_PER_PRESS = 50;
+
+/**
+ * Picks the games to analyse next, newest first, skipping any already stored.
+ * Pure: `games` are normalised games newest first, `have` the stored game ids.
+ * A game is taken when it is newer than the oldest stored game (it pushes the
+ * oldest out), or when the stored set still has room below `cap`.
+ */
+export function pickNewGames({
+  games,
+  have,
+  storedCount,
+  oldestEpoch,
+  cap = MAX_STORED_GAMES,
+  batch = GAMES_PER_PRESS,
+}) {
+  const picked = [];
+  let finished = false;
+  for (const game of games) {
+    if (picked.length >= batch) {
+      finished = true;
+      break;
+    }
+    const id = game.uuid || game.url;
+    if (have.has(id) || have.has(game.url)) continue;
+    const epoch = game.endTimeEpoch ?? 0;
+    const newer = oldestEpoch !== null && oldestEpoch !== undefined && epoch > oldestEpoch;
+    const fits = storedCount + picked.length < cap;
+    if (newer || fits) {
+      picked.push(game);
+    } else {
+      // Newest first: everything after this is older still and would not be kept.
+      finished = true;
+      break;
+    }
+  }
+  return { picked, finished: finished || picked.length >= batch };
+}
+
+/**
+ * Fetches the next games not yet stored: archives newest-first, at most `batch`
+ * (50) new games per call, never more than `cap` (100) once merged.
+ *
+ * @returns {Promise<{ games: any[], months: string[], fetchedArchives: string[], cachedArchives: string[] }>}
+ */
+export async function fetchNewGames(options) {
+  const {
+    username = "",
+    have = new Set(),
+    storedCount = 0,
+    oldestEpoch = null,
+    cap = MAX_STORED_GAMES,
+    batch = GAMES_PER_PRESS,
+    signal = null,
+    onPhase = null,
+    onArchiveStart = null,
+    onArchiveDone = null,
+  } = options || {};
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    throw new CoachFetchError("offline", "offline");
+  }
+  if (signal?.aborted) {
+    throw new DOMException("Analysis cancelled", "AbortError");
+  }
+  onPhase?.("checking");
+  const archiveList = await getJson(
+    `${API_ROOT}/${encodeURIComponent(username)}/games/archives`,
+    { signal },
+  );
+  const urls = Array.isArray(archiveList.archives) ? [...archiveList.archives] : [];
+  urls.sort((a, b) => monthKeyOf(b).localeCompare(monthKeyOf(a)));
+  if (urls.length === 0) {
+    throw new CoachFetchError("empty", "No archives");
+  }
+  const byNewest = (a, b) => (b.endTimeEpoch ?? 0) - (a.endTimeEpoch ?? 0);
+  const picked = [];
+  const months = [];
+  const fetchedArchives = [];
+  for (const url of urls) {
+    if (signal?.aborted) {
+      throw new DOMException("Analysis cancelled", "AbortError");
+    }
+    const key = monthKeyOf(url);
+    // No room left and this month is older than the oldest stored game: nothing here
+    // (or in later, older months) could be kept, so do not fetch it.
+    if (
+      oldestEpoch !== null &&
+      oldestEpoch !== undefined &&
+      storedCount + picked.length >= cap &&
+      key < new Date(oldestEpoch * 1000).toISOString().slice(0, 7)
+    ) {
+      break;
+    }
+    onArchiveStart?.(key, picked.length, batch, { found: picked.length, requested: batch });
+    const archive = await getJson(url, { signal });
+    fetchedArchives.push(key);
+    months.push(key);
+    const month = (Array.isArray(archive.games) ? archive.games : [])
+      .map((raw) => normalizeGame(raw, username, key))
+      .filter(Boolean)
+      .sort(byNewest);
+    const step = pickNewGames({
+      games: month,
+      have,
+      storedCount: storedCount + 0,
+      oldestEpoch,
+      cap: cap - picked.length,
+      batch: batch - picked.length,
+    });
+    // `cap` shrinks as games are picked so room is counted once across months.
+    picked.push(...step.picked);
+    onArchiveDone?.(key, picked.length, batch, { found: picked.length, requested: batch });
+    if (step.finished) break;
+  }
+  return { games: picked, months, fetchedArchives, cachedArchives: [] };
+}
 
 /**
  * Resolves the per-colour quota. New callers pass `gamesPerColor`; legacy

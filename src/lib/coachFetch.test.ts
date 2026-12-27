@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchLatestGames, GAMES_PER_COLOR, resolvePerColorQuota } from "./coach/fetch";
+import { fetchLatestGames, fetchNewGames, GAMES_PER_COLOR, resolvePerColorQuota } from "./coach/fetch";
 
 const ARCHIVES_URL = "https://api.chess.com/pub/player/tester/games/archives";
 
@@ -205,5 +205,71 @@ describe("quota-based Chess.com game fetch", () => {
     await expect(
       fetchLatestGames({ username: "tester", signal: controller.signal }),
     ).rejects.toMatchObject({ name: "AbortError" });
+  });
+});
+
+describe("fetchNewGames (next unseen games, 50 per press, 100 kept)", () => {
+  const base = Date.UTC(2026, 11, 1) / 1000;
+  const mk = (n: number, i: number) =>
+    fakeGame({ id: `g${n}`, color: n % 2 ? "white" : "black", endTime: base + i * 60 });
+
+  it("takes the newest 50 on a first run, even with 60 available", async () => {
+    mockChesscom({ "2026/12": Array.from({ length: 60 }, (_, i) => mk(i, i)) });
+    const out = await fetchNewGames({ username: "tester" });
+    expect(out.games).toHaveLength(50);
+    expect(out.games[0].uuid).toBe("g59");
+    expect(out.games[49].uuid).toBe("g10");
+  });
+
+  it("returns fewer when fewer exist (an account with 30 games gets 30)", async () => {
+    mockChesscom({ "2026/12": Array.from({ length: 30 }, (_, i) => mk(i, i)) });
+    const out = await fetchNewGames({ username: "tester" });
+    expect(out.games).toHaveLength(30);
+  });
+
+  it("skips stored games, takes new ones first, then older ones while there is room", async () => {
+    // 3 stored games g10..g12 in the middle; g13..g15 are new; g0..g9 are older.
+    mockChesscom({ "2026/12": Array.from({ length: 16 }, (_, i) => mk(i, i)) });
+    const have = new Set(["g10", "g11", "g12"]);
+    const out = await fetchNewGames({
+      username: "tester",
+      have,
+      storedCount: 3,
+      oldestEpoch: base + 10 * 60,
+      batch: 50,
+    });
+    const ids = out.games.map((g: { uuid: string }) => g.uuid);
+    expect(ids.slice(0, 3)).toEqual(["g15", "g14", "g13"]);
+    expect(ids).not.toContain("g11");
+    expect(ids).toHaveLength(13);
+  });
+
+  it("when 100 are stored only games newer than the oldest are taken, and older months are not fetched", async () => {
+    const nov = Date.UTC(2026, 10, 1) / 1000;
+    const { calls } = mockChesscom({
+      "2026/12": [mk(1000, 5), mk(1001, 6)],
+      "2026/11": Array.from({ length: 5 }, (_, i) =>
+        fakeGame({ id: `old${i}`, color: "white", endTime: nov + i * 60 }),
+      ),
+    });
+    const out = await fetchNewGames({
+      username: "tester",
+      have: new Set(["stored-newest"]),
+      storedCount: 100,
+      oldestEpoch: base + 2 * 60,
+    });
+    expect(out.games.map((g: { uuid: string }) => g.uuid)).toEqual(["g1001", "g1000"]);
+    expect(calls.some((c) => c.url.endsWith("/games/2026/11"))).toBe(false);
+  });
+
+  it("returns nothing when every game is already stored", async () => {
+    mockChesscom({ "2026/12": [mk(1, 1), mk(2, 2)] });
+    const out = await fetchNewGames({
+      username: "tester",
+      have: new Set(["g1", "g2"]),
+      storedCount: 2,
+      oldestEpoch: base + 60,
+    });
+    expect(out.games).toEqual([]);
   });
 });
