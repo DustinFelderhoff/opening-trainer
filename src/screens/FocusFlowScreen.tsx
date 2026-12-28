@@ -54,11 +54,8 @@ import type { BandId, ProgressData, Repertoire, ReviewMode } from "../lib/types"
 import type { LondonTrainerScreenProps } from "./LondonTrainerScreen";
 import {
   BACK_TO_PATH,
-  CONTINUE_NEXT_STEP,
   type BoardPlayerMode,
 } from "../components/todayModel";
-import { DrillScreen, type GradeOutcome } from "./DrillScreen";
-import { LearnScreen } from "./LearnScreen";
 import { PuzzlePlayer } from "./PuzzlePlayer";
 
 export interface FocusFlowScreenProps {
@@ -75,7 +72,6 @@ export interface FocusFlowScreenProps {
     potdDate?: string,
     fromToday?: boolean,
   ) => PuzzleAttemptReward;
-  onGradeLine: (lineId: string, passed: boolean) => GradeOutcome;
   onLineLearned: (lineId: string) => void;
   /** Opening positions (card ids) learned or graded inside a focus opening path. */
   onOpeningGrade?: (cardId: string, passed: boolean, mode: ReviewMode) => void;
@@ -127,7 +123,6 @@ export function FocusFlowScreen({
   coachPack,
   band,
   onPuzzleAttempt,
-  onGradeLine,
   onLineLearned,
   onOpeningGrade,
   onExit,
@@ -559,22 +554,6 @@ export function FocusFlowScreen({
     );
   }
 
-  const startDrillStepFor = (lineId?: string) => {
-    const nodes = focusPathNodes(currentFocus);
-    const drills = nodes.filter((node) => node.kind === "drill" && node.lineId);
-    const currentLineId = activeNode?.lineId;
-    const preferredLineId =
-      activeNode?.kind === "learn" ? currentLineId : lineId ?? currentLineId;
-    const match =
-      drills.find((node) => node.lineId === preferredLineId) ??
-      drills.find((node) => node.lineId === lineId) ??
-      drills.find((node) => node.lineId === currentLineId);
-    if (match) {
-      setPuzzleStep(null);
-      setActiveNodeId(match.id);
-    }
-  };
-
   if (activeNode) {
     if (activeNode.kind === "opening") {
       if (!Trainer || !activeNode.openingId) {
@@ -606,68 +585,6 @@ export function FocusFlowScreen({
         />
       );
     }
-    if (activeNode.kind === "learn" || activeNode.kind === "drill") {
-      const line = activeNode.lineId
-        ? repertoire.openings.find((opening) => opening.id === activeNode.lineId)
-        : undefined;
-      if (!line) {
-        return (
-          <StepMessage
-            title="Line not found"
-            body="That line is not part of the bundled repertoire."
-            onBack={backToPath}
-          />
-        );
-      }
-      if (activeNode.kind === "learn") {
-        return (
-          <LearnScreen
-            key={`${activeNode.id}-${line.id}`}
-            line={line}
-            lineIntroduced={Boolean(
-              progress.introduced[line.id] || progress.cards[line.id],
-            )}
-            backLabel={BACK_TO_PATH}
-            onExit={backToPath}
-            onDrill={(lineId) => startDrillStepFor(lineId)}
-            onLearned={(lineId) => {
-              onLineLearned(lineId);
-              markComplete(currentFocus.id, activeNode.id);
-            }}
-          />
-        );
-      }
-      const nextAfter = nextFocusNodeAfter(flowState, currentFocus, activeNode.id);
-      const nextStep =
-        nextAfter && nextAfter.id !== activeNode.id ? nextAfter : null;
-      return (
-        <DrillScreen
-          key={`${activeNode.id}-${line.id}`}
-          line={line}
-          session={null}
-          backLabel={BACK_TO_PATH}
-          exitLabel={BACK_TO_PATH}
-          doneLabel={nextStep ? CONTINUE_NEXT_STEP : BACK_TO_PATH}
-          onExit={backToPath}
-          onGrade={(passed) => {
-            const outcome = onGradeLine(line.id, passed);
-            if (passed) markComplete(currentFocus.id, activeNode.id);
-            return outcome;
-          }}
-          onContinue={backToPath}
-          onDone={() => {
-            if (nextStep) {
-              markComplete(currentFocus.id, activeNode.id);
-              setPuzzleStep(null);
-              setActiveNodeId(nextStep.id);
-            } else {
-              backToPath();
-            }
-          }}
-        />
-      );
-    }
-
     if (activeNode.kind === "puzzles") {
       if (!puzzleStep || puzzleStep.status === "loading") {
         return (

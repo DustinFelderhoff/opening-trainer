@@ -11,10 +11,8 @@ import { LazyScreen } from "./components/LazyScreen";
 import { Alert, Button } from "./components/ui";
 import { installPendingUpdate } from "./lib/swRegistration";
 import {
-  BACK_TO_PATH,
   initialOpeningsUi,
   initialPuzzlesUi,
-  learnBackLabel,
   recordSessionGrade,
   sessionExitOutcome,
   summarizeSession,
@@ -29,7 +27,7 @@ import {
   type SessionSummary,
   type ShowLineContext,
 } from "./components/todayModel";
-import { findLine, repertoire } from "./data";
+import { repertoire } from "./data";
 import type { DecodedPuzzlePack, PuzzleRecord } from "./lib/codec";
 import type { CoachOpeningCard, CoachPack } from "./lib/coachPack";
 import { dueCoachOpeningCardIds, dueCoachPuzzleIds } from "./lib/coachPack";
@@ -55,10 +53,6 @@ import {
   type FocusFlowState,
 } from "./lib/focusFlow";
 import { loadFocusFlowState } from "./lib/focusFlowStorage";
-import {
-  createLearningStartController,
-  learningStartCancelKey,
-} from "./lib/learningStart";
 import type { MainLinesContent } from "./lib/lessonContent";
 import { buildDailyPlan } from "./lib/plan";
 import {
@@ -79,9 +73,8 @@ import {
   PROGRESS_RESET_SUMMARY,
   readNewLinesBoost,
   readNewLinesPerDay,
-  startLearningSession,
   unintroducedLineIds,
-  type LearningSessionStart,
+  type GradeOutcome,
 } from "./lib/progress";
 import { specById, specForCard } from "./lib/openingSpec";
 import type { OpeningPositionRef } from "./lib/openingPosition";
@@ -111,7 +104,6 @@ import {
   setMetaValue,
 } from "./lib/storage";
 import type { ProgressData } from "./lib/types";
-import type { GradeOutcome } from "./screens/DrillScreen";
 import {
   initialTodayUi,
   TodayScreen,
@@ -121,16 +113,6 @@ import {
 const loadOpeningsScreen = () =>
   import("./screens/OpeningsScreen").then((module) => ({
     default: module.OpeningsScreen,
-  }));
-
-const loadDrillScreen = () =>
-  import("./screens/DrillScreen").then((module) => ({
-    default: module.DrillScreen,
-  }));
-
-const loadLearnScreen = () =>
-  import("./screens/LearnScreen").then((module) => ({
-    default: module.LearnScreen,
   }));
 
 const loadPlanScreen = () =>
@@ -175,28 +157,11 @@ function loadMainLines(): Promise<MainLinesContent | null> {
     .catch(() => null));
 }
 
-function learningView(start: LearningSessionStart): View {
-  return start.openLearn
-    ? { kind: "learn", lineId: start.lineId, returnTo: "today" }
-    : { kind: "drill", lineId: start.lineId, returnTo: "today" };
-}
-
-function loadLearningStart(ref: {
-  current: ProgressData | null;
-}): Promise<LearningSessionStart | null> {
-  return loadMainLines().then((mainLines) => {
-    const current = ref.current;
-    return current
-      ? startLearningSession(repertoire, current, mainLines)
-      : null;
-  });
-}
-
+/** The Openings screen's old line-list rows no longer exist (every opening has a tree). */
+const noopLine = () => {};
 
 type View =
   | { kind: "tabs"; tab: Tab }
-  | { kind: "learn"; lineId: string; returnTo: LearnReturnTo }
-  | { kind: "drill"; lineId: string; returnTo: LearnReturnTo }
   | {
       kind: "london";
       /** Which opening the trainer is for; London when absent. */
@@ -261,13 +226,6 @@ export default function App() {
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
-  const learningStart = useState(createLearningStartController)[0];
-  useEffect(
-    () => () => {
-      learningStart.cancel();
-    },
-    [learningStart, learningStartCancelKey({ view, session, boardPlayer })],
-  );
   useEffect(() => {
     let active = true;
     void loadMainLines().then((loaded) => {
@@ -618,12 +576,6 @@ export default function App() {
     return next;
   };
 
-  const runLearningStart = (
-    apply: (start: LearningSessionStart | null) => void,
-  ) => {
-    learningStart.start(() => loadLearningStart(progressRef), apply);
-  };
-
   const londonScheduled = (lineId: string) => {
     const due = progressRef.current?.cards[lineId]?.due;
     return Boolean(due && due <= now);
@@ -644,18 +596,6 @@ export default function App() {
       });
       return;
     }
-    runLearningStart((start) => {
-      if (!start) return;
-      setSession({
-        kind: "learn",
-        queue: start.queue,
-        index: 0,
-        passed: 0,
-        failed: 0,
-        xp: 0,
-      });
-      setView(learningView(start));
-    });
   };
 
   const queueView = (
@@ -671,7 +611,7 @@ export default function App() {
           scheduled: returnTo === "today" && londonScheduled(lineId),
           returnTo,
         }
-      : { kind: "drill", lineId, returnTo };
+      : { kind: "tabs", tab: returnTo };
   };
 
   const handleReviewDue = () => {
@@ -688,29 +628,6 @@ export default function App() {
     setPendingCardReturn(null);
     setSession({ kind: "review", queue, index: 0, passed: 0, failed: 0, xp: 0 });
     setView(queueView(firstLineId, "today"));
-  };
-
-  const handleLearn = (lineId: string) => {
-    setNotice(null);
-    setPendingCardReturn(null);
-    pendingScrollRef.current = {
-      tab: "openings",
-      sourceLineId: lineId,
-      scrollY: window.scrollY,
-    };
-    setView({ kind: "learn", lineId, returnTo: "openings" });
-  };
-
-  const handleDrillFromOpenings = (lineId: string) => {
-    setNotice(null);
-    setPendingCardReturn(null);
-    pendingScrollRef.current = {
-      tab: "openings",
-      sourceLineId: lineId,
-      scrollY: window.scrollY,
-    };
-    setSession(null);
-    setView({ kind: "drill", lineId, returnTo: "openings" });
   };
 
   const handleOpenLondon = (nodeId?: string, openingId?: string) => {
@@ -767,17 +684,6 @@ export default function App() {
     };
   };
 
-  // Focus flow drills intentionally grade as "session" so they earn the existing
-  // session-review XP and streak path.
-  const handleGradeLine = (lineId: string, passed: boolean): GradeOutcome =>
-    gradeLine(lineId, passed, "session") ?? {
-      xpGained: 0,
-      masteryBonus: false,
-      bestInterval: null,
-      intervalAfterDays: 0,
-      unlockedBadgeIds: [],
-    };
-
   const applyGrade = (
     lineId: string,
     passed: boolean,
@@ -797,52 +703,6 @@ export default function App() {
       if (next !== active) setSession(next);
     }
     return outcome;
-  };
-
-  const handleGrade = (passed: boolean): GradeOutcome | null =>
-    view.kind === "drill"
-      ? applyGrade(
-          view.lineId,
-          passed,
-          session ? "session" : "practice",
-        )
-      : null;
-
-  const endReview = (endedEarly: boolean) => {
-    if (!session) return;
-    setLastSummary(summarizeSession(session, endedEarly));
-    setSession(null);
-  };
-
-  const handleContinueSession = () => {
-    if (!session) {
-      return;
-    }
-    if (session.kind === "learn") {
-      runLearningStart((start) => {
-        const current = sessionRef.current ?? session;
-        if (!start) {
-          if (current) setLastSummary(summarizeSession(current, false));
-          setSession(null);
-          openToday();
-          return;
-        }
-        if (!current) return;
-        setSession({ ...current, queue: start.queue, index: 0 });
-        setView(learningView(start));
-      });
-      return;
-    }
-    const nextIndex = session.index + 1;
-    const nextLineId = session.queue[nextIndex];
-    if (nextLineId) {
-      setSession({ ...session, index: nextIndex });
-      setView(queueView(nextLineId, "today"));
-      return;
-    }
-    setLastSummary(summarizeSession(session, false));
-    setSession(null);
-    openToday();
   };
 
   const finishLearnOrDrill = (returnTo: LearnReturnTo) => {
@@ -888,30 +748,6 @@ export default function App() {
     setView({ kind: "tabs", tab: "openings" });
   };
 
-  const handleLearnExit = () => {
-    if (session) endReview(true);
-    if (view.kind === "learn") {
-      finishLearnOrDrill(view.returnTo);
-    } else {
-      setView({ kind: "tabs", tab: "openings" });
-    }
-  };
-
-  const handleLearnDrill = (lineId?: string) => {
-    if (view.kind !== "learn") {
-      return;
-    }
-    const targetId = lineId ?? view.lineId;
-    if (session && !(session.kind === "learn" && session.queue[0] === targetId)) {
-      endReview(true);
-    }
-    setView({
-      kind: "drill",
-      lineId: targetId,
-      returnTo: view.returnTo,
-    });
-  };
-
   const handleDrillExit = () => {
     if (session) {
       const exit = sessionExitOutcome(
@@ -934,18 +770,7 @@ export default function App() {
       finishLearnOrDrill(view.kind === "london" ? view.returnTo : "today");
       return;
     }
-    if (view.kind === "drill") {
-      finishLearnOrDrill(view.returnTo);
-    } else if (view.kind === "london") {
-      finishLearnOrDrill(view.returnTo);
-    } else {
-      setView({ kind: "tabs", tab: "openings" });
-    }
-  };
-
-  const handleDrillDone = () => {
-    setSession(null);
-    if (view.kind === "drill") {
+    if (view.kind === "london") {
       finishLearnOrDrill(view.returnTo);
     } else {
       setView({ kind: "tabs", tab: "openings" });
@@ -1507,8 +1332,8 @@ export default function App() {
               mainLines={mainLines}
               expandedFamilies={openingsUi.expandedFamilies}
               onToggleFamily={handleToggleFamily}
-              onLearn={handleLearn}
-              onDrill={handleDrillFromOpenings}
+              onLearn={noopLine}
+              onDrill={noopLine}
               onOpenLondon={handleOpenLondon}
               onLondonContent={handleLondonContent}
               query={openingsUi.query}
@@ -1715,7 +1540,6 @@ export default function App() {
             today={now}
             band={focusBand}
             onPuzzleAttempt={handlePuzzleAttempt}
-            onGradeLine={handleGradeLine}
             onLineLearned={handleLearned}
             onOpeningGrade={(cardId, passed, mode) => {
               gradeLine(cardId, passed, mode);
@@ -1788,98 +1612,15 @@ export default function App() {
         )}
       />
     );
-  } else {
-    const line = findLine(view.lineId);
-    if (!line) {
-      content = (
-        <div className="rounded-3xl border border-paper-deep bg-card p-6 text-center shadow-sm">
-          <h1 className="font-display text-2xl font-semibold text-ink">Line not found</h1>
-          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-            That line is not part of the bundled repertoire.
-          </p>
-          <Button
-            variant="primary"
-            className="mt-4"
-            onClick={() => setView({ kind: "tabs", tab: "openings" })}
-          >
-            Back to Openings
-          </Button>
-        </div>
-      );
-    } else if (view.kind === "learn") {
-      content = (
-        <LazyScreen
-          load={loadLearnScreen}
-          fallback={
-            <p role="status" className="text-sm text-ink-soft">
-              Loading lesson…
-            </p>
-          }
-          onBack={handleLearnExit}
-          render={(Screen) => (
-            <Screen
-              key={line.id}
-              line={line}
-              lineIntroduced={Boolean(
-                progress.introduced[line.id] || progress.cards[line.id],
-              )}
-              backLabel={learnBackLabel(view.returnTo)}
-              onExit={handleLearnExit}
-              onDrill={handleLearnDrill}
-              onLearned={handleLearned}
-            />
-          )}
-        />
-      );
-    } else {
-      content = (
-        <LazyScreen
-          load={loadDrillScreen}
-          fallback={
-            <p role="status" className="text-sm text-ink-soft">
-              Loading drill…
-            </p>
-          }
-          onBack={handleDrillExit}
-          render={(Screen) => (
-            <Screen
-              key={`${line.id}-${session ? session.index : "solo"}`}
-              line={line}
-              session={
-                session
-                  ? {
-                      index: session.index,
-                      total: session.queue.length,
-                      hasNext:
-                        session.kind === "learn"
-                          ? unintroducedLineIds(repertoire, progress).some(
-                              (id) => id !== line.id,
-                            )
-                          : undefined,
-                    }
-                  : null
-              }
-              backLabel={view.returnTo === "path" ? BACK_TO_PATH : undefined}
-              onExit={handleDrillExit}
-              onGrade={handleGrade}
-              onContinue={handleContinueSession}
-              onDone={handleDrillDone}
-            />
-          )}
-        />
-      );
-    }
   }
 
   const activeTab: Tab = tabForView(view);
 
-  const showTabs = !(view.kind === "drill" && session !== null);
+  const showTabs = true;
   const focusPlayerActive = view.kind === "focus" && boardPlayer !== "none";
   const isOneScreenView =
-    view.kind === "drill" ||
     view.kind === "london" ||
     view.kind === "review" ||
-    view.kind === "learn" ||
     focusPlayerActive ||
     (view.kind === "tabs" && boardPlayer === "oneScreen");
   const playerActive =

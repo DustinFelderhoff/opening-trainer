@@ -68,6 +68,15 @@ export function lineStatus(progress: ProgressData, lineId: string): LineStatus {
  * Old line-list ids that no longer exist as lessons: every opening now has a tree built from the
  * Lichess lines, so the retired line families (all of them) are skipped everywhere.
  */
+/** What a graded position reports back to the screen that asked for the grade. */
+export interface GradeOutcome {
+  xpGained: number;
+  masteryBonus: boolean;
+  bestInterval: number | null;
+  intervalAfterDays: number;
+  unlockedBadgeIds: string[];
+}
+
 export function legacyLondonLineIds(repertoire: Repertoire): string[] {
   if (repertoire.l) return repertoire.l;
   const retired = new Set(
