@@ -1,3 +1,4 @@
+import type { OpeningPositionRef } from "../lib/openingPosition";
 import {
   useEffect,
   useLayoutEffect,
@@ -125,7 +126,7 @@ interface TodayScreenProps {
     passed: boolean,
     fromToday: boolean,
   ) => void;
-  onShowLine: (lineId: string, context?: ShowLineContext) => void;
+  onShowPosition: (position: OpeningPositionRef, context?: ShowLineContext) => void;
   onReviewGame: (gameId: string) => void;
   usernamePromptDismissed?: boolean;
   onSaveUsername?: (username: string) => Promise<void>;
@@ -191,7 +192,7 @@ export function TodayScreen({
   onPuzzleAttempt,
   coachPack = null,
   onOpeningCardAttempt,
-  onShowLine,
+  onShowPosition,
   onReviewGame,
   usernamePromptDismissed = false,
   onSaveUsername,
@@ -436,8 +437,8 @@ export function TodayScreen({
             }));
             setSessionSolved(passed);
           }}
-          onShowLine={(lineId) =>
-            onShowLine(lineId, {
+          onShowPosition={(position) =>
+            onShowPosition(position, {
               returnTo: "today",
               openingSession: todayUi.openingSession,
             })

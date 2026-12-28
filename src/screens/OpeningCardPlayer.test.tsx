@@ -119,6 +119,7 @@ function renderPlayer(options: {
         };
   stateQueue.values = [
     result,
+    null, // the tree position the card's board is found at (none here)
     "Find the repertoire move.",
     options.resultFen ?? (passed ? AFTER_D4_FEN : START_FEN),
     options.withModule === false
@@ -133,12 +134,12 @@ function renderPlayer(options: {
     <OpeningCardPlayer
       card={card}
       onAttempt={noop}
-      onShowLine={noop}
+      onShowPosition={noop}
       onExit={noop}
       onNext={noop}
     />,
   );
-  expect(stateQueue.index).toBe(4);
+  expect(stateQueue.index).toBe(5);
   return markup;
 }
 

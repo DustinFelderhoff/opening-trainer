@@ -11,16 +11,21 @@ import { openingCardActions, type OpeningCardAction } from "../components/todayM
 import type { CoachOpeningCard } from "../lib/coachPack";
 import {
   evaluateOpeningCardMove,
-  firstExistingLineId,
   moveGeometry,
   repertoireLineNameForCard,
 } from "../lib/openingCard";
+import {
+  findOpeningPosition,
+  loadAllOpeningTrees,
+  type OpeningPositionRef,
+} from "../lib/openingPosition";
 
 export interface OpeningCardPlayerProps {
   card: CoachOpeningCard;
   fromToday?: boolean;
   onAttempt: (card: CoachOpeningCard, passed: boolean, fromToday: boolean) => void;
-  onShowLine: (lineId: string) => void;
+  /** Opens the opening trainer on this card's position when one of the trees reaches it. */
+  onShowPosition: (position: OpeningPositionRef) => void;
   onExit: () => void;
   exitLabel?: string;
   onNext?: () => void;
@@ -41,7 +46,7 @@ export function OpeningCardPlayer({
   card,
   fromToday = false,
   onAttempt,
-  onShowLine,
+  onShowPosition,
   onExit,
   exitLabel = "Back",
   onNext,
@@ -51,6 +56,19 @@ export function OpeningCardPlayer({
   sessionInfo = null,
 }: OpeningCardPlayerProps) {
   const [result, setResult] = useState<CardResult | null>(null);
+  const [position, setPosition] = useState<OpeningPositionRef | null>(null);
+  useEffect(() => {
+    let live = true;
+    setPosition(null);
+    void loadAllOpeningTrees()
+      .then((trees) => {
+        if (live) setPosition(findOpeningPosition(card.fen, trees));
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [card.fen]);
   const [feedback, setFeedback] = useState("Find the repertoire move.");
   const [resultFen, setResultFen] = useState(card.fen);
   const [openingThreat, setOpeningThreat] = useState<{
@@ -157,13 +175,12 @@ export function OpeningCardPlayer({
     ariaDescription: `Opening card drill. You play ${sideName}. ${feedback}`,
   };
 
-  const lineId = firstExistingLineId(card);
   const lineName = repertoireLineNameForCard(card);
   const actions: OpeningCardAction[] = result
     ? openingCardActions({
         passed: result.passed,
         isLast,
-        hasLine: Boolean(lineId),
+        hasLine: Boolean(position),
         hasNext: Boolean(onNext),
         exitLabel,
         nextLabel,
@@ -174,8 +191,8 @@ export function OpeningCardPlayer({
       onNext?.();
     } else if (action.action === "onExit") {
       onExit();
-    } else if (lineId) {
-      onShowLine(lineId);
+    } else if (position) {
+      onShowPosition(position);
     }
   };
 

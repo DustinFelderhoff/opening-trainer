@@ -84,6 +84,7 @@ import {
   type LearningSessionStart,
 } from "./lib/progress";
 import { specById, specForCard } from "./lib/openingSpec";
+import type { OpeningPositionRef } from "./lib/openingPosition";
 import {
   emptyProfile,
   mergeImportedUsername,
@@ -203,7 +204,7 @@ type View =
       nodeId?: string;
       patternId?: string;
       scheduled: boolean;
-      returnTo: "today" | "openings";
+      returnTo: "today" | "openings" | "puzzles";
     }
   | { kind: "review"; gameId: string }
   | { kind: "plan"; returnTab: Tab }
@@ -657,7 +658,10 @@ export default function App() {
     });
   };
 
-  const queueView = (lineId: string, returnTo: "today" | "openings"): View => {
+  const queueView = (
+    lineId: string,
+    returnTo: "today" | "openings" | "puzzles",
+  ): View => {
     const spec = specForCard(lineId);
     return spec
       ? {
@@ -932,11 +936,10 @@ export default function App() {
     }
     if (view.kind === "drill") {
       finishLearnOrDrill(view.returnTo);
+    } else if (view.kind === "london") {
+      finishLearnOrDrill(view.returnTo);
     } else {
-      setView({
-        kind: "tabs",
-        tab: view.kind === "london" ? view.returnTo : "openings",
-      });
+      setView({ kind: "tabs", tab: "openings" });
     }
   };
 
@@ -1123,12 +1126,18 @@ export default function App() {
     setView({ kind: "review", gameId });
   };
 
-  const handleShowLine = (lineId: string, context?: ShowLineContext) => {
-    const line = findLine(lineId);
-    if (!line) return;
+  // A game card's "show the line" opens the opening trainer on the same position.
+  const handleShowPosition = (
+    position: OpeningPositionRef,
+    context?: ShowLineContext,
+  ) => {
     const currentTab = tabForView(view);
-    const returnTo: LearnReturnTo =
-      context?.returnTo ?? (currentTab === "today" || currentTab === "puzzles" ? currentTab : "openings");
+    const returnTo: "today" | "puzzles" | "openings" =
+      context?.returnTo === "today" || context?.returnTo === "puzzles" || context?.returnTo === "openings"
+        ? context.returnTo
+        : currentTab === "today" || currentTab === "puzzles"
+          ? currentTab
+          : "openings";
     setNotice(null);
     if (returnTo === "today" && pendingScrollRef.current?.tab !== "today") {
       pendingScrollRef.current = { tab: "today", scrollY: window.scrollY };
@@ -1139,7 +1148,13 @@ export default function App() {
       cardId: context?.cardId ?? null,
     });
     setSession(null);
-    setView({ kind: "learn", lineId, returnTo });
+    setView({
+      kind: "london",
+      openingId: position.openingId,
+      nodeId: position.nodeId,
+      scheduled: false,
+      returnTo,
+    });
   };
 
   const finishCoachRun = (
@@ -1430,7 +1445,7 @@ export default function App() {
           onPuzzleAttempt={handlePuzzleAttempt}
           coachPack={coachPack}
           onOpeningCardAttempt={handleOpeningCardAttempt}
-          onShowLine={handleShowLine}
+          onShowPosition={handleShowPosition}
           onReviewGame={handleReviewGame}
           usernamePromptDismissed={usernamePromptDismissed}
           onSaveUsername={handleSaveUsername}
@@ -1534,7 +1549,7 @@ export default function App() {
               onPuzzleAttempt={handlePuzzleAttempt}
               coachPack={coachPack}
               onOpeningCardAttempt={handleOpeningCardAttempt}
-              onShowLine={handleShowLine}
+              onShowPosition={handleShowPosition}
               puzzlesUi={puzzlesUi}
               onPuzzlesUiChange={setPuzzlesUi}
               setOrigin={setOrigin}

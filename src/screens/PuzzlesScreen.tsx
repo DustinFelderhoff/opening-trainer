@@ -1,3 +1,4 @@
+import type { OpeningPositionRef } from "../lib/openingPosition";
 import {
   useEffect,
   useLayoutEffect,
@@ -73,7 +74,7 @@ interface PuzzlesScreenProps {
     passed: boolean,
     fromToday: boolean,
   ) => void;
-  onShowLine: (lineId: string, context?: ShowLineContext) => void;
+  onShowPosition: (position: OpeningPositionRef, context?: ShowLineContext) => void;
   puzzlesUi: PuzzlesUiState;
   onPuzzlesUiChange: Dispatch<SetStateAction<PuzzlesUiState>>;
   setOrigin: "today" | "puzzles";
@@ -125,7 +126,7 @@ export function PuzzlesScreen({
   onPuzzleAttempt,
   coachPack = null,
   onOpeningCardAttempt,
-  onShowLine,
+  onShowPosition,
   puzzlesUi,
   onPuzzlesUiChange,
   setOrigin,
@@ -476,8 +477,8 @@ export function PuzzlesScreen({
         card={activeOpeningCard}
         fromToday={false}
         onAttempt={onOpeningCardAttempt}
-        onShowLine={(lineId) =>
-          onShowLine(lineId, {
+        onShowPosition={(position) =>
+          onShowPosition(position, {
             returnTo: "puzzles",
             cardId: activeOpeningCard.id,
           })
