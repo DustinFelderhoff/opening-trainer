@@ -696,7 +696,7 @@ describe("LondonTrainerView", () => {
       to: string,
     ) => string;
     expect(mainAttempt(altUci.slice(0, 2), altUci.slice(2, 4))).toBe("wrong");
-    expect(onGrade).toHaveBeenCalledWith("nf6~Bf4", false);
+    expect(onGrade).toHaveBeenCalledWith("nf6~Bf4", false, expect.anything());
 
     const family = tree.sideFamilies![0];
     const rootSide = family.nodes[family.rootSideNode];
@@ -753,7 +753,7 @@ describe("LondonTrainerView", () => {
     expect(wrongWalk("e2", "e4")).toBe("wrong");
     expect(onIntroduce).not.toHaveBeenCalled();
     expect(walkGrade).toHaveBeenCalledTimes(1);
-    expect(walkGrade).toHaveBeenCalledWith("root", false);
+    expect(walkGrade).toHaveBeenCalledWith("root", false, expect.anything());
 
     walkGrade.mockClear();
     renderView(initialTrainerState(tree, "root"), content, {
@@ -783,7 +783,7 @@ describe("LondonTrainerView", () => {
     ) => string;
     expect(attempt("e2", "e4")).toBe("wrong");
     expect(onGrade).toHaveBeenCalledTimes(1);
-    expect(onGrade).toHaveBeenCalledWith("root", false);
+    expect(onGrade).toHaveBeenCalledWith("root", false, expect.anything());
 
     onGrade.mockClear();
     const missed = applyTrainerMiss(
@@ -826,7 +826,7 @@ describe("LondonTrainerView", () => {
     expect(hintButton).toBeTruthy();
     (hintButton!.onClick as () => void)();
     expect(onGrade).toHaveBeenCalledTimes(1);
-    expect(onGrade).toHaveBeenCalledWith("root", false);
+    expect(onGrade).toHaveBeenCalledWith("root", false, expect.anything());
     onGrade.mockClear();
     renderView(
       applyTrainerHint({
@@ -918,7 +918,7 @@ describe("LondonTrainerView", () => {
     click();
     click();
     expect(onGrade).toHaveBeenCalledTimes(1);
-    expect(onGrade).toHaveBeenCalledWith("root", false);
+    expect(onGrade).toHaveBeenCalledWith("root", false, expect.anything());
 
     let progress = introduceLondonNode(emptyProgress(), "root", "2026-12-23");
     renderView(
@@ -1051,7 +1051,7 @@ describe("LondonTrainerView", () => {
     ) => string;
     expect(attempt(alt.uci.slice(0, 2), alt.uci.slice(2, 4))).toBe("wrong");
     expect(onGrade).toHaveBeenCalledTimes(1);
-    expect(onGrade).toHaveBeenCalledWith("d5~Bf4", false);
+    expect(onGrade).toHaveBeenCalledWith("d5~Bf4", false, expect.anything());
     expect(onIntroduce).not.toHaveBeenCalled();
 
     const missed = applyTrainerAttempt(
@@ -1103,7 +1103,7 @@ describe("LondonTrainerView", () => {
     ) => string;
     const oldMove = node.alternatives[0].uci;
     expect(attempt(oldMove.slice(0, 2), oldMove.slice(2, 4))).toBe("wrong");
-    expect(onGrade).toHaveBeenLastCalledWith("d5~Bf4", false);
+    expect(onGrade).toHaveBeenLastCalledWith("d5~Bf4", false, expect.anything());
     onGrade.mockClear();
     renderView(
       { ...initialTrainerState(tree, "d5~Bf4", progress), mode: "recall" },
@@ -1138,7 +1138,7 @@ describe("LondonTrainerView", () => {
         mainAttempt(alt.slice(0, 2), alt.slice(2, 4)),
         `${lesson.id} main`,
       ).toBe("wrong");
-      expect(mainGrade).toHaveBeenCalledWith(lesson.attachNode, false);
+      expect(mainGrade).toHaveBeenCalledWith(lesson.attachNode, false, expect.anything());
 
       const sideGrade = vi.fn();
       renderView(
@@ -1175,7 +1175,7 @@ describe("LondonTrainerView", () => {
       to: string,
     ) => string;
     expect(mainAttempt("b1", "c3")).toBe("wrong");
-    expect(mainGrade).toHaveBeenCalledWith("nf6~Bf4", false);
+    expect(mainGrade).toHaveBeenCalledWith("nf6~Bf4", false, expect.anything());
 
     expect(londonGradeTarget("side:side-365-setup-order-alt", true, true)).toEqual({
       lineId: "london:side:side-365-setup-order-alt",

@@ -145,8 +145,14 @@ export interface LondonTrainerViewProps {
   progress?: ProgressData;
   initialState?: TrainerState;
   onIntroduce?: (nodeId: string) => void;
-  onGrade?: (nodeId: string, passed: boolean) => void;
+  onGrade?: (nodeId: string, passed: boolean, detail?: GradeDetail) => void;
   onExit: () => void;
+}
+
+/** What a failed position tells the activity record: the wrong move, or that a hint was used. */
+export interface GradeDetail {
+  wrong?: string;
+  hinted?: boolean;
 }
 
 function nodeKnown(
@@ -413,10 +419,11 @@ export function LondonTrainerView({
     gradedNodeRef.current = state.nodeId;
     gradedRef.current = state.graded;
   }
-  const gradeOnce = (passed: boolean) => {
+  const gradeOnce = (passed: boolean, detail?: GradeDetail) => {
     if (gradedRef.current) return;
     gradedRef.current = true;
-    onGrade?.(state.nodeId, passed);
+    if (detail) onGrade?.(state.nodeId, passed, detail);
+    else onGrade?.(state.nodeId, passed);
   };
   const node = tree.nodes[state.nodeId] ?? tree.nodes[tree.root];
   const side = state.side ?? null;
@@ -810,7 +817,12 @@ export function LondonTrainerView({
       introducedNodeRef.current = state.nodeId;
       onIntroduce?.(state.nodeId);
     }
-    if (attempt.grade !== null) gradeOnce(attempt.grade);
+    if (attempt.grade !== null) {
+      gradeOnce(
+        attempt.grade,
+        attempt.grade ? undefined : { wrong: attempt.next.missPlayed ?? undefined },
+      );
+    }
     setState(() => attempt.next);
     return attempt.outcome;
   };
@@ -821,7 +833,7 @@ export function LondonTrainerView({
     setState((current) => applyTrainerForward(current, tree));
   const handleHint = () => {
     if (!canHint) return;
-    gradeOnce(false);
+    gradeOnce(false, { hinted: true });
     setState((current) => applyTrainerHint(current));
   };
   const handleNextPosition = () =>
@@ -1022,9 +1034,21 @@ export function LondonTrainerScreen({
   }, [retryNonce, spec.id]);
 
   if (load.status === "ready") {
-    const grade = (id: string, passed: boolean) => {
+    const grade = (id: string, passed: boolean, detail?: GradeDetail) => {
       const target = londonGradeTarget(id, passed, scheduled, spec);
       onGrade?.(target.lineId, target.passed, target.mode, target.advance);
+      if (!id.startsWith("side:")) {
+        // Lazy so the activity code stays out of the main bundle; recording never affects the board.
+        void import("../lib/activity/recorder")
+          .then((module) =>
+            module.recordPositionAttempt(target.lineId, {
+              outcome: passed ? "pass" : detail?.hinted ? "hint" : "miss",
+              ...(detail?.wrong ? { wrong: detail.wrong } : {}),
+              mode: target.mode,
+            }),
+          )
+          .catch(() => undefined);
+      }
     };
     if (nodeId === BRANCH_ROUTE || nodeId?.startsWith(`${BRANCH_ROUTE}:`)) {
       return (
