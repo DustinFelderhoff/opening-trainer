@@ -341,7 +341,7 @@ describe("TodayScreen review primary", () => {
     expect(stale).toContain(
       "Next position · 1 due to review · 0 learned today (goal 5)",
     );
-    expect(stale).toContain("One London position at a time");
+    expect(stale).toContain("One position at a time");
     expect(stale).not.toContain("Start focus flow");
 
     const reviewButtons = buttons.filter(
@@ -413,7 +413,7 @@ describe("TodayScreen review primary", () => {
     );
     expect(mixed).not.toContain("Review due positions");
     expect(mixed).toContain("One line at a time");
-    expect(mixed).not.toContain("One London position at a time");
+    expect(mixed).not.toContain("One position at a time");
     for (const button of buttons.filter((b) => b.label === "Review due lines")) {
       button.onClick?.();
     }
@@ -435,8 +435,8 @@ describe("TodayScreen review primary", () => {
     expect(london.slice(london.indexOf('aria-label="Today next step"'))).toContain(
       "Next position",
     );
-    expect(london).toContain("One London position at a time");
-    expect(london).toContain("Every repertoire line is already in your rotation.");
+    expect(london).toContain("One position at a time");
+    expect(london).not.toContain("already in your rotation");
     expect(london).not.toContain("One line at a time");
     expect(london).not.toContain("Learn next line");
     const learnButtons = buttons.filter(
@@ -454,7 +454,7 @@ describe("TodayScreen review primary", () => {
       onOpenFocusFlow: undefined,
     });
     expect(noAllowance).toContain("Learn 5 more");
-    expect(noAllowance).toContain("Every repertoire line is already in your rotation.");
+    expect(noAllowance).not.toContain("already in your rotation");
   });
 
   it("keeps repertoire labels when mixed learning or non-London due reviews are active", () => {
@@ -479,7 +479,7 @@ describe("TodayScreen review primary", () => {
     expect(due).toContain("Review due lines");
     expect(due).not.toContain("Review due positions");
     expect(due).toContain("One line at a time");
-    expect(due).not.toContain("One London position at a time");
+    expect(due).not.toContain("One position at a time");
 
     const mixedDue = dueOnlyProgress();
     mixedDue.cards["london:root"] = {

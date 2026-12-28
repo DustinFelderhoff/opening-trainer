@@ -645,7 +645,7 @@ export function TodayScreen({
         {hasUnintroduced || dueCount > 0 ? (
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
             {londonNext || (londonDue && unintroducedCount === 0)
-              ? "One London position at a time: walkthrough, then drill. A miss replays the position and you try it again."
+              ? "One position at a time: walkthrough, then drill. A miss replays the position and you try it again."
               : "One line at a time: walkthrough, then drill. A miss replays the line and you drill the same line again."}
           </p>
         ) : (
@@ -655,9 +655,9 @@ export function TodayScreen({
           </p>
         )}
 
-        {unintroducedCount === 0 && (
+        {unintroducedCount === 0 && !londonNext && (
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-            Every repertoire line is already in your rotation.
+            Every position is already in your rotation.
           </p>
         )}
 
