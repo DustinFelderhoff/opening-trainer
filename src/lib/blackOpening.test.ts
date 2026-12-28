@@ -51,7 +51,7 @@ describe("a Black opening in the shared drill (Caro-Kann)", () => {
     const node = tree.nodes[scenario.nodes[0]];
     const wrong = new Chess(node.fen)
       .moves({ verbose: true })
-      .find((move) => move.san !== node.correct)!;
+      .find((move) => move.san !== node.correct && !node.lineAlternatives?.includes(move.san))!;
     const miss = runAttempt(tree, scenario, run, wrong.from, wrong.to);
     expect(miss.outcome).toBe("wrong");
     expect(miss.run.phase).toBe("miss");

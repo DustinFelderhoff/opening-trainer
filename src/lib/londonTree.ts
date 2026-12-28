@@ -19,6 +19,8 @@ export interface LondonMoveAttempt {
   outcome: LondonMoveOutcome;
   san: string | null;
   uci: string | null;
+  /** True when the move is another move the Lichess lines make here (not the taught one). */
+  alternative?: boolean;
 }
 
 /** Formats White-POV centipawns as pawns: +0.28 / −0.42 / 0.00. */
@@ -107,6 +109,7 @@ export function judgeMoveAt(
   from: string,
   to: string,
   promotion?: PromotionPiece,
+  lineAlternatives: readonly string[] = [],
 ): LondonMoveAttempt {
   try {
     const chess = new Chess(fen);
@@ -120,6 +123,9 @@ export function judgeMoveAt(
       ...(needsPromotion ? { promotion: promotion ?? "q" } : {}),
     });
     const uci = `${move.from}${move.to}${move.promotion ?? ""}`;
+    if (move.san !== correct && lineAlternatives.includes(move.san)) {
+      return { outcome: "correct", san: move.san, uci, alternative: true };
+    }
     return {
       outcome: move.san === correct ? "correct" : "wrong",
       san: move.san,
@@ -136,7 +142,7 @@ export function judgeMove(
   to: string,
   promotion?: PromotionPiece,
 ): LondonMoveAttempt {
-  return judgeMoveAt(node.fen, node.correct, from, to, promotion);
+  return judgeMoveAt(node.fen, node.correct, from, to, promotion, node.lineAlternatives);
 }
 
 /** Families in teachingOrder (`...d5` first). */

@@ -114,6 +114,8 @@ export interface TrainerState {
   failed: boolean;
   graded: boolean;
   side?: SideDrill | null;
+  /** Another move the Lichess lines make here; the position ends on it. */
+  altPlayed?: string | null;
 }
 
 export interface LondonTrainerScreenProps {
@@ -299,6 +301,25 @@ export function applyTrainerAttempt(
     return { outcome: "ignored", next: state, introduce: false, grade: null };
   }
   const result = judgeMove(node, from, to);
+  if (result.outcome === "correct" && result.alternative && result.san) {
+    // Another Lichess line move: correct, but the lines carry on differently, so this ends here.
+    return {
+      outcome: "correct",
+      next: {
+        ...state,
+        mode: "leaf",
+        hintShown: false,
+        hintUsed: false,
+        browsePly: null,
+        missPlayed: null,
+        finalFen: fenAfterMove(node.fen, result.san),
+        graded: true,
+        altPlayed: result.san,
+      },
+      introduce: state.mode === "walkthrough",
+      grade: !state.failed,
+    };
+  }
   if (result.outcome === "correct") {
     return {
       outcome: "correct",
@@ -345,6 +366,16 @@ function browseTextFor(node: LondonNode, browsePly: number): string {
   if (browsePly <= 0) return "Starting position.";
   const san = node.path[browsePly - 1];
   return `Reviewing ${formatMoveLabel(browsePly - 1, san)}.`;
+}
+
+/** Geometry of another line move played from this node's position. */
+function altMove(node: LondonNode, san: string) {
+  try {
+    const move = new Chess(node.fen).move(san);
+    return { san: move.san, from: move.from, to: move.to };
+  } catch {
+    return correctMove(node);
+  }
 }
 
 function correctMarkers(node: LondonNode) {
@@ -437,7 +468,7 @@ export function LondonTrainerView({
       sideLesson?.moves ?? sideNode?.path ?? [],
     );
   } else if (state.mode === "leaf") {
-    const leafMove = correctMove(node);
+    const leafMove = state.altPlayed ? altMove(node, state.altPlayed) : correctMove(node);
     threatLastMove = {
       from: leafMove.from,
       to: leafMove.to,
@@ -629,11 +660,13 @@ export function LondonTrainerView({
           .filter(Boolean)
           .join(" ")
       : "";
-    bodyText = plan
-      ? `Middlegame plan: ${plan.name}.${planFields ? ` ${planFields}` : ""}`
-      : "Line complete. Next position is ready.";
+    bodyText = state.altPlayed
+      ? `${state.altPlayed} is also played in the Lichess lines. They go on another way from here.`
+      : plan
+        ? `Middlegame plan: ${plan.name}.${planFields ? ` ${planFields}` : ""}`
+        : "Line complete. Next position is ready.";
     coach = {
-      heading: "Branch complete",
+      heading: state.altPlayed ? "Another line move" : "Branch complete",
       tone: "success",
       badge,
       children: plan ? (

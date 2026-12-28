@@ -154,7 +154,9 @@ describe.each(loaded.filter((entry) => entry.content).map((entry) => [entry.spec
       const scenario = branchScenarios(tree, 4).find((s) => s.nodes.length >= 2)!;
       const run = startRun(tree, scenario, 4);
       const node = tree.nodes[scenario.nodes[0]];
-      const wrong = new Chess(node.fen).moves({ verbose: true }).find((m) => m.san !== node.correct)!;
+      const wrong = new Chess(node.fen)
+        .moves({ verbose: true })
+        .find((m) => m.san !== node.correct && !node.lineAlternatives?.includes(m.san))!;
       const miss = runAttempt(tree, scenario, run, wrong.from, wrong.to);
       expect(miss.outcome).toBe("wrong");
       const out = drill({ initialRun: miss.run, initialDepth: 4 });

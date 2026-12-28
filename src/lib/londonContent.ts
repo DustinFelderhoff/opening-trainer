@@ -73,6 +73,8 @@ export interface LondonNode {
     | "side-lesson";
   engine: LondonEngineLine;
   alternatives: LondonAlternative[];
+  /** Other moves the Lichess lines make here; accepted as correct, but the position ends there. */
+  lineAlternatives?: string[];
   replies: LondonReply[];
   terminal: boolean;
   middlegamePlan?: string;

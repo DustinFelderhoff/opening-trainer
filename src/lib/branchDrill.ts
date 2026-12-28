@@ -596,11 +596,14 @@ export function runAttempt(
     };
   }
   if (result.outcome !== "correct") return { outcome: "ignored", run, grade: null };
-  const fen = fenAfterMove(node.fen, node.correct);
+  // Another move the Lichess lines make here is correct too; the lines go on differently from it,
+  // so the book ends and the live engine plays on from that position.
+  const playedSan = result.alternative && result.san ? result.san : node.correct;
+  const fen = fenAfterMove(node.fen, playedSan);
   const lastMove = result.uci
-    ? { from: result.uci.slice(0, 2), to: result.uci.slice(2, 4), san: node.correct }
+    ? { from: result.uci.slice(0, 2), to: result.uci.slice(2, 4), san: playedSan }
     : null;
-  const hasBook = run.step + 1 < scenario.nodes.length;
+  const hasBook = !result.alternative && run.step + 1 < scenario.nodes.length;
   const moveNo = hasBook ? run.moveNo : run.moveNo + 1;
   const goesOn = !hasBook && playsOn(run, fen);
   return {

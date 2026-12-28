@@ -478,6 +478,9 @@ async function processNode(item) {
     w: reasonFor(move, name),
     e: { d: depth, bm: best.san, bc: best.cp, pc: chosenCp, lc: Math.max(0, best.cp - chosenCp), lb: null, ...(fromLine ? { ln: 1 } : {}) },
     al: alternatives,
+    // Other moves the Lichess lines make for you here: accepted as correct, but the lines continue
+    // another way, so the position ends there and the live engine plays on.
+    ...(lineMoves.length > 1 ? { la: lineMoves.map(([san]) => san).filter((san) => san !== chosen) } : {}),
     r: out,
     _opp: opponentStats ? opponentStats.total : 0,
     _replyGames: Object.fromEntries(ordered.map(([san, w]) => [san, w.games])),

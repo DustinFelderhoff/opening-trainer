@@ -180,6 +180,9 @@ export function decodeLondonCompact(
         chosenBy: engine.chosenBy,
         engine,
         alternatives,
+        ...(Array.isArray(cn.la)
+          ? { lineAlternatives: cn.la.filter((san: unknown): san is string => typeof san === "string") }
+          : {}),
         replies,
         terminal: replies.length === 0,
         ...(cn.mg ? { middlegamePlan: cn.mg } : {}),
