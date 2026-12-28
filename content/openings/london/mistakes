@@ -1,1 +1,1 @@
-{"schema":1,"engine":"stockfish-17.1-lite-single","depth":14,"maxPlies":10,"slipWinPctLoss":12,"note":"[nodeId, the opponent's tempting mistake (UCI), your winning line (UCI, space separated), win% they give up, your move before it (SAN)]","items":[]}
+{"schema":1,"engine":"stockfish-17.1-lite-single","depth":14,"maxPlies":14,"slipWinPctLoss":8,"note":"[nodeId, the opponent's tempting mistake (UCI), your winning line (UCI, space separated), win% they give up, your move before it (SAN)]","items":[["x-5c885f73","g7h6","f4h6 g8h6 d1d2 h6g8",8.4,"Bf4"]]}
