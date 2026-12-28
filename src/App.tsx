@@ -1702,6 +1702,9 @@ export default function App() {
             onPuzzleAttempt={handlePuzzleAttempt}
             onGradeLine={handleGradeLine}
             onLineLearned={handleLearned}
+            onOpeningGrade={(cardId, passed, mode) => {
+              gradeLine(cardId, passed, mode);
+            }}
             onExit={() => setView({ kind: "tabs", tab: view.returnTab })}
             onStateChange={setFocusFlowState}
             initialState={focusFlowState}

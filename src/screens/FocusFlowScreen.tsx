@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactElement,
 } from "react";
 import { BookIcon, CheckIcon, PlayIcon, PuzzleIcon } from "../components/Icons";
 import {
@@ -25,6 +26,7 @@ import {
 } from "../lib/coachPack";
 import {
   buildFocusPaths,
+  type BuildFocusPathsInput,
   completeFocusNode,
   emptyFocusFlowState,
   focusPathNodes,
@@ -47,7 +49,9 @@ import { mainLines } from "../lib/lessonContent";
 import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "../lib/puzzle";
 import { loadPuzzlesForFilter } from "../lib/puzzleContent";
 import { emptyRewards, pickPuzzleSet } from "../lib/rewards";
-import type { BandId, ProgressData, Repertoire } from "../lib/types";
+import { specById } from "../lib/openingSpec";
+import type { BandId, ProgressData, Repertoire, ReviewMode } from "../lib/types";
+import type { LondonTrainerScreenProps } from "./LondonTrainerScreen";
 import {
   BACK_TO_PATH,
   CONTINUE_NEXT_STEP,
@@ -73,6 +77,8 @@ export interface FocusFlowScreenProps {
   ) => PuzzleAttemptReward;
   onGradeLine: (lineId: string, passed: boolean) => GradeOutcome;
   onLineLearned: (lineId: string) => void;
+  /** Opening positions (card ids) learned or graded inside a focus opening path. */
+  onOpeningGrade?: (cardId: string, passed: boolean, mode: ReviewMode) => void;
   onExit: () => void;
   onStateChange?: (state: FocusFlowState) => void;
   initialState?: FocusFlowState | null;
@@ -88,6 +94,7 @@ type PuzzleStepState =
 function NodeKindIcon({ kind }: { kind: FocusNode["kind"] }) {
   if (kind === "learn") return <BookIcon className="h-7 w-7" />;
   if (kind === "drill") return <PlayIcon className="h-7 w-7" />;
+  if (kind === "opening") return <BookIcon className="h-7 w-7" />;
   return <PuzzleIcon className="h-7 w-7" />;
 }
 
@@ -122,11 +129,37 @@ export function FocusFlowScreen({
   onPuzzleAttempt,
   onGradeLine,
   onLineLearned,
+  onOpeningGrade,
   onExit,
   onStateChange,
   initialState,
   onBoardPlayerChange,
 }: FocusFlowScreenProps) {
+  // The opening trees (built from the Lichess lines) and the trainer that plays them load lazily.
+  const [trees, setTrees] = useState<NonNullable<BuildFocusPathsInput["trees"]>>({});
+  const [Trainer, setTrainer] = useState<
+    ((props: LondonTrainerScreenProps) => ReactElement) | null
+  >(null);
+  useEffect(() => {
+    let cancelled = false;
+    void import("../lib/londonContent")
+      .then(async (module) => {
+        for (const id of ["london", "caro-kann"] as const) {
+          const result = await module.loadLondonContent(undefined, specById(id));
+          if (cancelled || !result.ok) continue;
+          setTrees((current) => ({ ...current, [id]: result.content.tree }));
+        }
+      })
+      .catch(() => undefined);
+    void import("./LondonTrainerScreen")
+      .then((module) => {
+        if (!cancelled) setTrainer(() => module.LondonTrainerScreen);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const initialStateRef = useRef<FocusFlowState | null | undefined>(initialState);
   const [flowState, setFlowState] = useState<FocusFlowState | null>(
     () => initialStateRef.current ?? null,
@@ -169,8 +202,8 @@ export function FocusFlowScreen({
   }, []);
 
   const paths = useMemo(
-    () => buildFocusPaths({ repertoire, band, coachPack, mainLines }),
-    [repertoire, band, coachPack],
+    () => buildFocusPaths({ repertoire, band, coachPack, mainLines, trees }),
+    [repertoire, band, coachPack, trees],
   );
   const currentFocus = flowState ? pickCurrentFocus(flowState, paths) : null;
 
@@ -543,6 +576,36 @@ export function FocusFlowScreen({
   };
 
   if (activeNode) {
+    if (activeNode.kind === "opening") {
+      if (!Trainer || !activeNode.openingId) {
+        return (
+          <div className="rounded-3xl border border-paper-deep bg-card p-6 text-center shadow-sm">
+            <p role="status" className="text-sm text-ink-soft">
+              Loading the trainer…
+            </p>
+            <Button variant="secondary" className="mt-4" onClick={backToPath}>
+              {BACK_TO_PATH}
+            </Button>
+          </div>
+        );
+      }
+      const focusId = currentFocus.id;
+      const nodeId = activeNode.id;
+      return (
+        <Trainer
+          key={nodeId}
+          spec={specById(activeNode.openingId)}
+          nodeId={activeNode.positionId}
+          progress={progress}
+          onIntroduce={onLineLearned}
+          onGrade={(lineId, passed, mode) => {
+            onOpeningGrade?.(lineId, passed, mode);
+            if (passed) markComplete(focusId, nodeId);
+          }}
+          onExit={backToPath}
+        />
+      );
+    }
     if (activeNode.kind === "learn" || activeNode.kind === "drill") {
       const line = activeNode.lineId
         ? repertoire.openings.find((opening) => opening.id === activeNode.lineId)

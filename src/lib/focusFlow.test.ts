@@ -34,6 +34,44 @@ import type { Repertoire } from "./types";
 
 // Keep bundled legacy London lines as non-London fixtures for generic path
 // tests; the bundled data marks them London System and hides them from paths.
+describe("buildFocusPaths from the opening trees", () => {
+  const tree = {
+    families: [
+      { id: "g6", label: "...g6", firstMove: "g6", rootNode: "n3", teachingOrder: 3 },
+      { id: "d5", label: "...d5", firstMove: "d5", rootNode: "n1", teachingOrder: 1 },
+      { id: "nf6", label: "...Nf6", firstMove: "Nf6", rootNode: "n2", teachingOrder: 2 },
+    ],
+  };
+
+  it("makes one opening unit per family in teaching order, then the puzzles unit", () => {
+    const saved = bundledRepertoire.l;
+    delete bundledRepertoire.l;
+    const paths = buildFocusPaths({
+      repertoire: bundledRepertoire,
+      band: "1200" as never,
+      trees: { london: tree },
+    });
+    bundledRepertoire.l = saved;
+    const london = paths.find((entry) => entry.id === "london")!;
+    expect(london.available).toBe(true);
+    expect(london.units.map((unit) => unit.title)).toEqual([
+      "Unit 1 · ...d5",
+      "Unit 2 · ...Nf6",
+      "Unit 3 · ...g6",
+      "Unit 4 · Puzzles",
+    ]);
+    const nodes = london.units.flatMap((unit) => unit.nodes);
+    expect(nodes.slice(0, 3).map((node) => [node.kind, node.openingId, node.positionId])).toEqual([
+      ["opening", "london", "n1"],
+      ["opening", "london", "n2"],
+      ["opening", "london", "n3"],
+    ]);
+    expect(nodes[3]).toMatchObject({ id: "london:puzzles", kind: "puzzles" });
+    // Caro-Kann has no tree loaded yet, so it stays unavailable instead of showing old lines.
+    expect(paths.find((entry) => entry.id === "caro-kann")?.available).toBe(false);
+  });
+});
+
 // The line-based path builder below is tested against the old line list (London retired only);
 // the shipped app retires every family, which the first describe below covers.
 bundledRepertoire.l = bundledRepertoire.openings

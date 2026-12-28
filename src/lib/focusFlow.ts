@@ -11,7 +11,7 @@ import { knownLineIds } from "./progress";
 import type { BandId, OpeningLine, Repertoire } from "./types";
 
 export type FocusId = "london" | "caro-kann" | "tactics" | "games";
-export type FocusNodeKind = "learn" | "drill" | "puzzles" | "puzzle";
+export type FocusNodeKind = "learn" | "drill" | "puzzles" | "puzzle" | "opening";
 export type FocusPuzzleFocus = "london" | "caro-kann" | "middlegame-tactics";
 
 export interface FocusNode {
@@ -19,6 +19,9 @@ export interface FocusNode {
   kind: FocusNodeKind;
   title: string;
   lineId?: string;
+  /** "opening" nodes: the opening and the position of its tree the trainer starts on. */
+  openingId?: string;
+  positionId?: string;
   puzzleId?: string;
   puzzleFocus?: FocusPuzzleFocus;
   coachPuzzleId?: string;
@@ -52,6 +55,19 @@ export interface BuildFocusPathsInput {
   band: BandId;
   coachPack?: CoachPack | null;
   mainLines?: MainLinesContent | null;
+  /** Loaded opening trees; an opening path is built from its tree's families when present. */
+  trees?: Partial<Record<"london" | "caro-kann", FocusTree | null>>;
+}
+
+/** The part of an opening tree the focus path needs. */
+export interface FocusTree {
+  families: ReadonlyArray<{
+    id: string;
+    label: string;
+    firstMove: string;
+    rootNode: string;
+    teachingOrder?: number;
+  }>;
 }
 
 function focusMainLineId(
@@ -121,7 +137,41 @@ function buildOpeningPath(
   openingLabel: string,
   repertoire: Repertoire,
   mainLines?: MainLinesContent | null,
+  tree?: FocusTree | null,
 ): FocusPath {
+  if (tree && tree.families.length > 0) {
+    // Built from the opening's Lichess-line tree: one unit per family, then the puzzles unit.
+    const families = [...tree.families].sort(
+      (a, b) => (a.teachingOrder ?? 999) - (b.teachingOrder ?? 999),
+    );
+    const units: FocusUnit[] = families.map((family, index) => ({
+      id: `${id}:u${index + 1}`,
+      title: `Unit ${index + 1} · ${family.label}`,
+      mainLine: index === 0,
+      nodes: [
+        {
+          id: `${id}:u${index + 1}:opening:${family.id}`,
+          kind: "opening" as const,
+          title: `Practise: ${family.label}`,
+          openingId: id,
+          positionId: family.rootNode,
+        },
+      ],
+    }));
+    units.push({
+      id: `${id}:u${families.length + 1}`,
+      title: `Unit ${families.length + 1} · Puzzles`,
+      nodes: [
+        {
+          id: `${id}:puzzles`,
+          kind: "puzzles",
+          title: `Puzzles: ${openingLabel} set`,
+          puzzleFocus: id,
+        },
+      ],
+    });
+    return { id, title, subtitle, units, available: true };
+  }
   const byId = new Map<string, OpeningLine>(
     repertoire.openings.map((line) => [line.id, line] as const),
   );
@@ -258,6 +308,7 @@ export function buildFocusPaths({
   repertoire,
   coachPack = null,
   mainLines = null,
+  trees = {},
 }: BuildFocusPathsInput): FocusPath[] {
   return [
     buildOpeningPath(
@@ -267,6 +318,7 @@ export function buildFocusPaths({
       "London",
       repertoire,
       mainLines,
+      trees.london,
     ),
     buildOpeningPath(
       "caro-kann",
@@ -275,6 +327,7 @@ export function buildFocusPaths({
       "Caro-Kann",
       repertoire,
       mainLines,
+      trees["caro-kann"],
     ),
     buildTacticsPath(),
     buildGamesPath(coachPack),
