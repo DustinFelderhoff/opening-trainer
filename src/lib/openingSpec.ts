@@ -91,14 +91,54 @@ export const SICILIAN_SPEC: OpeningSpec = {
   legacyFamily: "Sicilian Defense",
 };
 
+export const RUY_LOPEZ_SPEC: OpeningSpec = {
+  id: "ruy-lopez",
+  title: "Ruy Lopez",
+  side: "white",
+  cardPrefix: "ruy-lopez",
+  contentFolder: "openings/ruy-lopez",
+  choiceBadge: "Ruy Lopez choice",
+};
+
+export const ENGLISH_SPEC: OpeningSpec = {
+  id: "english",
+  title: "English",
+  side: "white",
+  cardPrefix: "english",
+  contentFolder: "openings/english",
+  choiceBadge: "English choice",
+};
+
+export const KINGS_INDIAN_SPEC: OpeningSpec = {
+  id: "kings-indian",
+  title: "King's Indian",
+  side: "black",
+  cardPrefix: "kings-indian",
+  contentFolder: "openings/kings-indian",
+  choiceBadge: "King's Indian choice",
+};
+
+export const PIRC_SPEC: OpeningSpec = {
+  id: "pirc",
+  title: "Pirc",
+  side: "black",
+  cardPrefix: "pirc",
+  contentFolder: "openings/pirc",
+  choiceBadge: "Pirc choice",
+};
+
 export const OPENING_SPECS: readonly OpeningSpec[] = [
   LONDON_SPEC,
   ITALIAN_SPEC,
   QUEENS_GAMBIT_SPEC,
+  RUY_LOPEZ_SPEC,
+  ENGLISH_SPEC,
   CARO_KANN_SPEC,
   FRENCH_SPEC,
   SICILIAN_SPEC,
   SCANDINAVIAN_SPEC,
+  KINGS_INDIAN_SPEC,
+  PIRC_SPEC,
 ];
 
 export function specById(id: string | null | undefined): OpeningSpec {
