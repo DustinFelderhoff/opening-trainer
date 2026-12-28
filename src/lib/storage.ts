@@ -12,7 +12,7 @@ import {
 } from "./codec";
 import { emptyProfile, readProfile } from "./profile";
 import { emptyRewards, readRewards } from "./rewards";
-import { isIsoDate, MIN_EASE } from "./srs";
+import { addDays, isIsoDate, MIN_EASE, todayISO } from "./srs";
 import { emptyStreakMeta, readStreakMeta } from "./streak";
 import type {
   Card,
@@ -281,7 +281,28 @@ export async function loadProgress(): Promise<ProgressData> {
   };
 }
 
-/** Replaces the persisted snapshot in IndexedDB with `data`. */
+/** Review log kept on the device: recent days only (the activity record holds the long-term view). */
+export const REVIEW_KEEP_DAYS = 60;
+export const REVIEW_KEEP_MAX = 2000;
+
+/** Newest reviews only: within REVIEW_KEEP_DAYS of today and at most REVIEW_KEEP_MAX. */
+export function trimReviews(reviews: ReviewEntry[], today: string = todayISO()): ReviewEntry[] {
+  const cutoff = addDays(today, -REVIEW_KEEP_DAYS);
+  const recent = reviews.filter((review) => review.date >= cutoff);
+  return recent.length > REVIEW_KEEP_MAX ? recent.slice(-REVIEW_KEEP_MAX) : recent;
+}
+
+function sameCard(a: Card, b: Card): boolean {
+  return (
+    a.ease === b.ease &&
+    a.intervalDays === b.intervalDays &&
+    a.reps === b.reps &&
+    a.due === b.due &&
+    a.lapses === b.lapses
+  );
+}
+
+/** Replaces the persisted snapshot in IndexedDB with `data` (writing only the differences). */
 export async function saveProgress(
   data: ProgressData,
   extraMeta?: Record<string, unknown>,
@@ -294,16 +315,30 @@ export async function saveProgress(
   const reviewsStore = tx.objectStore("reviews");
   const metaStore = tx.objectStore("meta");
 
-  // Queue every request synchronously so the transaction never goes inactive.
-  const requests: Array<Promise<unknown>> = [
-    cardsStore.clear(),
-    reviewsStore.clear(),
-  ];
+  // Write only what differs from what is stored (reads are cheap; clear + rewrite was not), and
+  // keep the review log bounded. The comparison is against the database itself, so a second
+  // tab's earlier write is still overwritten the same way the old full rewrite did.
+  const [storedCards, storedReviewIds] = await Promise.all([
+    cardsStore.getAll(),
+    reviewsStore.getAllKeys(),
+  ]);
+  const reviews = trimReviews(data.reviews);
+  const requests: Array<Promise<unknown>> = [];
+  const storedById = new Map(storedCards.map((card) => [card.lineId, card]));
   for (const card of Object.values(data.cards)) {
-    requests.push(cardsStore.put(card));
+    const stored = storedById.get(card.lineId);
+    if (!stored || !sameCard(stored, card)) requests.push(cardsStore.put(card));
   }
-  for (const review of data.reviews) {
-    requests.push(reviewsStore.put(review));
+  for (const lineId of storedById.keys()) {
+    if (!(lineId in data.cards)) requests.push(cardsStore.delete(lineId));
+  }
+  const keepIds = new Set(reviews.map((review) => review.id));
+  const haveIds = new Set(storedReviewIds as string[]);
+  for (const review of reviews) {
+    if (!haveIds.has(review.id)) requests.push(reviewsStore.put(review));
+  }
+  for (const id of haveIds) {
+    if (!keepIds.has(id)) requests.push(reviewsStore.delete(id));
   }
   const rewards = data.rewards ?? emptyRewards();
   const profile = data.profile ?? emptyProfile();
@@ -314,7 +349,7 @@ export async function saveProgress(
     metaStore.put({ key: "rewards", value: rewards }),
     metaStore.put({ key: "profile", value: profile }),
     metaStore.put({ key: "streakMeta", value: streakMeta }),
-    metaStore.put({ key: "reviewsRolling", value: encodeReviewRolling(data.reviews) }),
+    metaStore.put({ key: "reviewsRolling", value: encodeReviewRolling(reviews) }),
     metaStore.put({ key: "rewardsCompacted", value: encodeCompactJson(rewards) }),
     metaStore.put({
       key: "attemptLog",
