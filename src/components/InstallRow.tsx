@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
-}
+import {
+  clearDeferredInstallPrompt,
+  getDeferredInstallPrompt,
+  startInstallPromptCapture,
+  subscribeInstallPrompt,
+  wasInstalledThisSession,
+  type BeforeInstallPromptEvent,
+} from "../lib/installPrompt";
 
 function isStandalone(): boolean {
   const nav = navigator as Navigator & { standalone?: boolean };
@@ -19,27 +22,24 @@ function isStandalone(): boolean {
  */
 export function InstallRow() {
   const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(
-    null,
+    getDeferredInstallPrompt,
   );
-  const [installed, setInstalled] = useState(isStandalone);
+  const [installed, setInstalled] = useState(
+    () => isStandalone() || wasInstalledThisSession(),
+  );
   const [showHint, setShowHint] = useState(false);
 
   useEffect(() => {
-    const onBeforeInstallPrompt = (event: Event) => {
-      event.preventDefault();
-      setPromptEvent(event as BeforeInstallPromptEvent);
+    startInstallPromptCapture();
+    const sync = () => {
+      setPromptEvent(getDeferredInstallPrompt());
+      if (wasInstalledThisSession()) {
+        setShowHint(false);
+        setInstalled(true);
+      }
     };
-    const onAppInstalled = () => {
-      setPromptEvent(null);
-      setShowHint(false);
-      setInstalled(true);
-    };
-    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-    window.addEventListener("appinstalled", onAppInstalled);
-    return () => {
-      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
-      window.removeEventListener("appinstalled", onAppInstalled);
-    };
+    sync();
+    return subscribeInstallPrompt(sync);
   }, []);
 
   const handleClick = async () => {
@@ -48,7 +48,7 @@ export function InstallRow() {
       return;
     }
     const event = promptEvent;
-    setPromptEvent(null);
+    clearDeferredInstallPrompt();
     try {
       await event.prompt();
       const choice = await event.userChoice;
