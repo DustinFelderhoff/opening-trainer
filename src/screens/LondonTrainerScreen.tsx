@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
+import { reviewCopy } from "../copy/review";
 import { ChessBoard, type AttemptOutcome } from "../components/ChessBoard";
 import {
   loadBoardThreat,
@@ -134,6 +135,9 @@ export interface LondonTrainerScreenProps {
     advance?: boolean,
   ) => void;
   onContentLoaded?: () => void;
+  review?: ReviewProgress;
+  onReviewNext?: () => void;
+  onReviewRetry?: () => void;
   onExit: () => void;
 }
 
@@ -146,7 +150,18 @@ export interface LondonTrainerViewProps {
   initialState?: TrainerState;
   onIntroduce?: (nodeId: string) => void;
   onGrade?: (nodeId: string, passed: boolean, detail?: GradeDetail) => void;
+  /** Set while a scheduled review is running; changes how the end of a branch reads. */
+  review?: ReviewProgress;
+  onReviewNext?: () => void;
+  onReviewRetry?: () => void;
   onExit: () => void;
+}
+
+/** Where a scheduled review stands: due positions left, and how the rest went. */
+export interface ReviewProgress {
+  remaining: number;
+  passed: number;
+  failed: number;
 }
 
 /** What a failed position tells the activity record: the wrong move, or that a hint was used. */
@@ -404,6 +419,9 @@ export function LondonTrainerView({
   initialState,
   onIntroduce,
   onGrade,
+  review,
+  onReviewNext,
+  onReviewRetry,
   onExit,
 }: LondonTrainerViewProps) {
   const { tree } = content;
@@ -672,8 +690,19 @@ export function LondonTrainerView({
       : plan
         ? `Middlegame plan: ${plan.name}.${planFields ? ` ${planFields}` : ""}`
         : "Line complete. Next position is ready.";
+    if (review && !state.altPlayed) {
+      const reviewLine =
+        review.remaining === 0
+          ? reviewCopy.doneLine(review.passed, review.failed)
+          : reviewCopy.leftLine(review.remaining);
+      bodyText = plan ? `${reviewLine} ${bodyText}` : reviewLine;
+    }
     coach = {
-      heading: state.altPlayed ? "Another line move" : "Branch complete",
+      heading: state.altPlayed
+        ? "Another line move"
+        : review && review.remaining === 0
+          ? reviewCopy.doneHeading
+          : "Branch complete",
       tone: "success",
       badge,
       children: plan ? (
@@ -918,6 +947,27 @@ export function LondonTrainerView({
         {activeButton("Back", ChevronLeftIcon, !canBack, handleBack)}
         {activeButton("Forward", ChevronRightIcon, !canForward, handleForward)}
       </>
+    ) : review ? (
+      <>
+        {review.remaining === 0 && review.failed > 0 ? (
+          <Button variant="primary" size="md" block className="px-2!" onClick={onReviewRetry}>
+            {reviewCopy.retry}
+          </Button>
+        ) : (
+          <Button variant="primary" size="md" block className="px-2!" onClick={onReviewNext}>
+            {review.remaining > 0 ? reviewCopy.nextDue : reviewCopy.backToToday}
+          </Button>
+        )}
+        {review.remaining === 0 && review.failed > 0 ? (
+          <Button variant="secondary" size="md" block className="px-2!" onClick={onReviewNext}>
+            {reviewCopy.backToToday}
+          </Button>
+        ) : (
+          <Button variant="secondary" size="md" block className="px-2!" onClick={handleNextPosition}>
+            Next position
+          </Button>
+        )}
+      </>
     ) : (
       <>
         <Button
@@ -1005,6 +1055,9 @@ export function LondonTrainerScreen({
   onIntroduce,
   onGrade,
   onContentLoaded,
+  review,
+  onReviewNext,
+  onReviewRetry,
   onExit,
 }: LondonTrainerScreenProps) {
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
@@ -1071,6 +1124,9 @@ export function LondonTrainerScreen({
         progress={progress}
         onIntroduce={(id) => onIntroduce?.(cardIdFor(spec, id))}
         onGrade={grade}
+        review={review}
+        onReviewNext={onReviewNext}
+        onReviewRetry={onReviewRetry}
         onExit={onExit}
       />
     );

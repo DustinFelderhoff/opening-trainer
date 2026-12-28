@@ -12,6 +12,7 @@ import {
   moreSummary,
   openingCardActions,
   pickPrimaryAction,
+  pendingQueue,
   recordSessionGrade,
   sessionDoneLine,
   sessionExitOutcome,
@@ -863,5 +864,30 @@ describe("review session bookkeeping", () => {
     expect(formatSessionSummary(drillSummary)).toContain(
       "Reviewed 1 of 2",
     );
+  });
+});
+
+describe("review session order", () => {
+  const queue = ["london:a", "london:b", "london:c"];
+  const fresh = { kind: "review" as const, queue, index: 0, passed: 0, failed: 0, xp: 0 };
+
+  it("counts each queued position once, whatever order they are practised in", () => {
+    let session = recordSessionGrade(fresh, "london:c", true, 0, true);
+    session = recordSessionGrade(session, "london:a", false, 0, true);
+    expect(session).toMatchObject({ passed: 1, failed: 1, index: 2, done: ["london:c", "london:a"] });
+    expect(pendingQueue(session)).toEqual(["london:b"]);
+    // A repeat or a position that was never queued changes nothing.
+    expect(recordSessionGrade(session, "london:c", true, 0, true)).toBe(session);
+    expect(recordSessionGrade(session, "london:z", true, 0, true)).toBe(session);
+  });
+
+  it("offers the first pending position next, and ends when none are left", () => {
+    const session = recordSessionGrade(fresh, "london:a", true, 0, true);
+    expect(sessionExitOutcome(session, "london", "a")).toEqual({ nextLineId: "london:b" });
+    let finished = recordSessionGrade(session, "london:c", true, 0, true);
+    finished = recordSessionGrade(finished, "london:b", true, 0, true);
+    expect(pendingQueue(finished)).toEqual([]);
+    expect(sessionExitOutcome(finished, "london", "b")).toEqual({ endedEarly: false });
+    expect(summarizeSession(finished, false)).toMatchObject({ total: 3, passed: 3, failed: 0, processed: 3 });
   });
 });

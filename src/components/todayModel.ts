@@ -347,7 +347,10 @@ export interface SessionSummary {
 export interface ReviewSessionState {
   kind: "learn" | "review";
   queue: string[];
+  /** How many queued positions are done (kept equal to `done.length`). */
   index: number;
+  /** Queued positions already graded. Positions are practised in branch order, not queue order. */
+  done?: string[];
   passed: number;
   failed: number;
   xp: number;
@@ -360,13 +363,15 @@ export function recordSessionGrade<T extends ReviewSessionState>(
   xpGained: number,
   advance = false,
 ): T {
-  if (advance && session.queue[session.index] !== lineId) return session;
+  const done = session.done ?? [];
+  // A queued position counts once, in whatever order it is practised.
+  if (advance && (!session.queue.includes(lineId) || done.includes(lineId))) return session;
   return {
     ...session,
     passed: session.passed + +passed,
     failed: session.failed + +!passed,
     xp: session.xp + xpGained,
-    ...(advance ? { index: session.index + 1 } : {}),
+    ...(advance ? { done: [...done, lineId], index: done.length + 1 } : {}),
   };
 }
 
@@ -384,19 +389,25 @@ export function summarizeSession(
   };
 }
 
+/** Queued positions not graded yet, in queue order. */
+export function pendingQueue(session: Pick<ReviewSessionState, "queue" | "done">): string[] {
+  const done = new Set(session.done ?? []);
+  return session.queue.filter((id) => !done.has(id));
+}
+
 export type SessionExitOutcome =
   | { nextLineId: string }
   | { endedEarly: boolean };
 
 /** London review items advance to the next queued line; drill keeps ended-early. */
 export function sessionExitOutcome(
-  session: Pick<ReviewSessionState, "queue" | "index">,
+  session: Pick<ReviewSessionState, "queue" | "index" | "done">,
   viewKind: string,
   londonNodeId?: string,
   cardPrefix = "london",
 ): SessionExitOutcome {
   if (viewKind !== "london") return { endedEarly: true };
-  const next = session.queue[session.index];
+  const next = pendingQueue(session)[0];
   if (next && next !== `${cardPrefix}:${londonNodeId}`) return { nextLineId: next };
   return { endedEarly: Boolean(next) };
 }

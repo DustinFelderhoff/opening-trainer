@@ -13,6 +13,7 @@ import { installPendingUpdate } from "./lib/swRegistration";
 import {
   initialOpeningsUi,
   initialPuzzlesUi,
+  pendingQueue,
   recordSessionGrade,
   sessionExitOutcome,
   summarizeSession,
@@ -628,6 +629,12 @@ export default function App() {
     setPendingCardReturn(null);
     setSession({ kind: "review", queue, index: 0, passed: 0, failed: 0, xp: 0 });
     setView(queueView(firstLineId, "today"));
+  };
+
+  // "Retry" at the end of a review: keep the result for Today, then queue what is still due.
+  const handleReviewRetry = () => {
+    if (session) setLastSummary(summarizeSession(session, false));
+    handleReviewDue();
   };
 
   const handleOpenLondon = (nodeId?: string, openingId?: string) => {
@@ -1607,6 +1614,17 @@ export default function App() {
             scheduled={view.scheduled}
             onGrade={applyGrade}
             onContentLoaded={handleLondonContent}
+            review={
+              session?.kind === "review" && view.scheduled
+                ? {
+                    remaining: pendingQueue(session).length,
+                    passed: session.passed,
+                    failed: session.failed,
+                  }
+                : undefined
+            }
+            onReviewNext={handleDrillExit}
+            onReviewRetry={handleReviewRetry}
             onExit={handleDrillExit}
           />
         )}
