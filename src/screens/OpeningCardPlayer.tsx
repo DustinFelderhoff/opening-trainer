@@ -14,11 +14,7 @@ import {
   moveGeometry,
   repertoireLineNameForCard,
 } from "../lib/openingCard";
-import {
-  findOpeningPosition,
-  loadAllOpeningTrees,
-  type OpeningPositionRef,
-} from "../lib/openingPosition";
+import type { OpeningPositionRef } from "../lib/londonOpeningPosition";
 
 export interface OpeningCardPlayerProps {
   card: CoachOpeningCard;
@@ -60,9 +56,11 @@ export function OpeningCardPlayer({
   useEffect(() => {
     let live = true;
     setPosition(null);
-    void loadAllOpeningTrees()
-      .then((trees) => {
-        if (live) setPosition(findOpeningPosition(card.fen, trees));
+    // Loaded on demand so the opening content code stays out of the main bundle.
+    void import("../lib/londonOpeningPosition")
+      .then(async (module) => {
+        const trees = await module.loadAllOpeningTrees();
+        if (live) setPosition(module.findOpeningPosition(card.fen, trees));
       })
       .catch(() => {});
     return () => {

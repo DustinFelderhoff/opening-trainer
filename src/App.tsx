@@ -77,7 +77,7 @@ import {
   type GradeOutcome,
 } from "./lib/progress";
 import { specById, specForCard } from "./lib/openingSpec";
-import type { OpeningPositionRef } from "./lib/openingPosition";
+import type { OpeningPositionRef } from "./lib/londonOpeningPosition";
 import {
   emptyProfile,
   mergeImportedUsername,

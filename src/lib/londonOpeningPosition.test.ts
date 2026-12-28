@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { Chess } from "chess.js";
 import { describe, expect, it } from "vitest";
 import { parseLondonContent } from "./londonContent";
-import { findOpeningPosition } from "./openingPosition";
+import { findOpeningPosition } from "./londonOpeningPosition";
 import { OPENING_SPECS } from "./openingSpec";
 
 const trees = OPENING_SPECS.flatMap((spec) => {

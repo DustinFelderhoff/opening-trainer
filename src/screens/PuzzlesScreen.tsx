@@ -1,4 +1,4 @@
-import type { OpeningPositionRef } from "../lib/openingPosition";
+import type { OpeningPositionRef } from "../lib/londonOpeningPosition";
 import {
   useEffect,
   useLayoutEffect,
