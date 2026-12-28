@@ -104,10 +104,36 @@ export function grade(card: Card, passed: boolean, today: string): Card {
     intervalDays = Math.max(1, Math.round(card.intervalDays * card.ease));
   }
 
+  // A clean pass slowly earns back ease lost to lapses (never above the starting ease).
+  const ease = Math.min(INITIAL_EASE, Math.round((card.ease + EASE_RECOVERY) * 100) / 100);
+
   return {
     ...card,
+    ease,
     reps,
     intervalDays,
-    due: addDays(today, intervalDays),
+    due: addDays(today, intervalDays + fuzzDays(card.lineId, reps, intervalDays)),
   };
+}
+
+export const EASE_RECOVERY = 0.05;
+export const FUZZ_MIN_INTERVAL_DAYS = 14;
+export const FUZZ_FRACTION = 0.1;
+
+/**
+ * Spreads long intervals by up to +/-10% so cards learned together do not all fall due on one
+ * day. Deterministic (hash of the card id and rep count): the same review always lands on the
+ * same day, and the stored interval itself is never fuzzed.
+ */
+export function fuzzDays(lineId: string, reps: number, intervalDays: number): number {
+  if (intervalDays < FUZZ_MIN_INTERVAL_DAYS) {
+    return 0;
+  }
+  let hash = 2166136261;
+  const key = `${lineId}#${reps}`;
+  for (let index = 0; index < key.length; index += 1) {
+    hash = Math.imul(hash ^ key.charCodeAt(index), 16777619) >>> 0;
+  }
+  const span = Math.max(1, Math.round(intervalDays * FUZZ_FRACTION));
+  return (hash % (2 * span + 1)) - span;
 }

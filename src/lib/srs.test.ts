@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   addDays,
+  fuzzDays,
   grade,
   INITIAL_EASE,
   isDue,
@@ -41,7 +42,7 @@ describe("srs cards", () => {
     });
   });
 
-  it("grows the interval 1, 3, then interval × ease on passes without changing ease", () => {
+  it("grows the interval 1, 3, then interval × ease on passes", () => {
     const fresh = newCard("line-1", TODAY);
 
     const first = grade(fresh, true, TODAY);
@@ -74,7 +75,9 @@ describe("srs cards", () => {
     const fourth = grade(third, true, third.due);
     expect(fourth.intervalDays).toBe(20);
     expect(fourth.reps).toBe(4);
-    expect(fourth.due).toBe("2027-01-20");
+    // 20 days, spread by the deterministic +/-2 day fuzz.
+    expect(fourth.due).toBe(addDays(third.due, 20 + fuzzDays("line-1", 4, 20)));
+    expect(Math.abs(fuzzDays("line-1", 4, 20))).toBeLessThanOrEqual(2);
 
     // 20 × 2.5 = 50 days.
     const fifth = grade(fourth, true, fourth.due);
@@ -94,8 +97,32 @@ describe("srs cards", () => {
     };
     const graded = grade(card, true, TODAY);
     expect(graded.intervalDays).toBe(18);
-    expect(graded.ease).toBe(1.8);
-    expect(graded.due).toBe("2027-01-06");
+    expect(graded.ease).toBe(1.85);
+    expect(graded.due).toBe(addDays(TODAY, 18 + fuzzDays("line-1", 5, 18)));
+  });
+
+  it("earns ease back on passes but never above the starting ease", () => {
+    let card: Card = { lineId: "line-1", ease: 1.3, intervalDays: 1, reps: 1, due: TODAY, lapses: 4 };
+    const eases: number[] = [];
+    for (let step = 0; step < 4; step += 1) {
+      card = grade(card, true, card.due);
+      eases.push(card.ease);
+    }
+    expect(eases).toEqual([1.35, 1.4, 1.45, 1.5]);
+    const high = grade({ ...card, ease: INITIAL_EASE }, true, TODAY);
+    expect(high.ease).toBe(INITIAL_EASE);
+  });
+
+  it("fuzzes only long intervals, within 10%, the same way every time", () => {
+    expect(fuzzDays("a", 3, 13)).toBe(0);
+    const seen = new Set<number>();
+    for (let reps = 3; reps < 60; reps += 1) {
+      const shift = fuzzDays(`card-${reps}`, reps, 50);
+      expect(Math.abs(shift)).toBeLessThanOrEqual(5);
+      expect(fuzzDays(`card-${reps}`, reps, 50)).toBe(shift);
+      seen.add(shift);
+    }
+    expect(seen.size).toBeGreaterThan(3);
   });
 
   it("treats a mistake as a lapse: interval 0, due today, reps reset, ease drops", () => {
@@ -142,7 +169,7 @@ describe("srs cards", () => {
     expect(recovered.intervalDays).toBe(1);
     expect(recovered.reps).toBe(1);
     expect(recovered.due).toBe("2026-12-22");
-    expect(recovered.ease).toBe(2.3);
+    expect(recovered.ease).toBe(2.35);
   });
 
   it("marks mastery at interval >= 21 days", () => {
