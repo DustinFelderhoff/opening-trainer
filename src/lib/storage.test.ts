@@ -399,7 +399,8 @@ describe("progress export/import", () => {
       }),
     };
     upgradeTrainerDatabase(db, 1, tx);
-    expect(created).toEqual([]);
+    // v3 adds only the activity stores; cards, reviews and meta are left alone.
+    expect(created).toEqual(["events", "positionStats", "rollups", "milestones", "activityMeta"]);
     expect(puts).toEqual([{ store: "meta", value: { key: "schemaVersion", value: 2 } }]);
 
     const freshCreated: string[] = [];
@@ -414,7 +415,16 @@ describe("progress export/import", () => {
       0,
       tx,
     );
-    expect(freshCreated).toEqual(["cards", "reviews", "meta"]);
+    expect(freshCreated).toEqual([
+      "cards",
+      "reviews",
+      "meta",
+      "events",
+      "positionStats",
+      "rollups",
+      "milestones",
+      "activityMeta",
+    ]);
     expect(puts).toHaveLength(1);
     expect(NEWER_DATABASE_MESSAGE).toMatch(/newer version/i);
     expect(NEWER_DATABASE_MESSAGE).toMatch(/not changed/i);

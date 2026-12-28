@@ -1,0 +1,71 @@
+import { todayISO } from "../srs";
+import { makeEvent, POSITION_ATTEMPT, type ActivityEvent, type PositionAttemptData } from "./model";
+import { pruneEvents, recordEvents } from "./store";
+
+/**
+ * Best-effort recording. Nothing here may block, throw into, or slow the board: failures are
+ * swallowed (events stay buffered for one more try on page hide, up to MAX_BUFFER).
+ */
+const MAX_BUFFER = 50;
+let buffer: ActivityEvent[] = [];
+let flushing: Promise<void> | null = null;
+let prunedThisSession = false;
+let listening = false;
+
+export function pendingEventCount(): number {
+  return buffer.length;
+}
+
+export function resetRecorderForTests(): void {
+  buffer = [];
+  flushing = null;
+  prunedThisSession = false;
+}
+
+function listenForPageHide(): void {
+  if (listening || typeof document === "undefined") return;
+  listening = true;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") void flushActivity();
+  });
+  if (typeof window !== "undefined") {
+    window.addEventListener("pagehide", () => void flushActivity());
+  }
+}
+
+export async function flushActivity(): Promise<void> {
+  if (flushing) return flushing;
+  if (buffer.length === 0) return;
+  const batch = buffer;
+  buffer = [];
+  const today = todayISO();
+  flushing = (async () => {
+    try {
+      await recordEvents(batch, today);
+      if (!prunedThisSession) {
+        prunedThisSession = true;
+        await pruneEvents(today);
+      }
+    } catch {
+      // Keep the newest events for one more try; never surface an error to the board.
+      buffer = [...batch, ...buffer].slice(-MAX_BUFFER);
+    } finally {
+      flushing = null;
+    }
+  })();
+  return flushing;
+}
+
+/** One finished position: a pass, a miss (with the wrong move) or a hint. */
+export function recordPositionAttempt(subject: string, data: PositionAttemptData): void {
+  try {
+    const event = makeEvent(POSITION_ATTEMPT, subject, data as unknown as Record<string, unknown>, todayISO());
+    if (!event) return;
+    buffer.push(event);
+    if (buffer.length > MAX_BUFFER) buffer = buffer.slice(-MAX_BUFFER);
+    listenForPageHide();
+    void flushActivity();
+  } catch {
+    // Recording must never affect training.
+  }
+}

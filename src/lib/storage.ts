@@ -23,7 +23,18 @@ import type {
 } from "./types";
 
 const DB_NAME = "opening-trainer";
-export const DB_VERSION = 2;
+export const DB_VERSION = 3;
+
+/** Activity-capture stores (added in DB v3). Cards, reviews and meta are untouched by them. */
+export const ACTIVITY_STORES = ["events", "positionStats", "rollups", "milestones", "activityMeta"] as const;
+export type ActivityStoreName = (typeof ACTIVITY_STORES)[number];
+const ACTIVITY_KEY_PATHS: Record<ActivityStoreName, string> = {
+  events: "id",
+  positionStats: "key",
+  rollups: "key",
+  milestones: "id",
+  activityMeta: "key",
+};
 const APP_ID = "opening-trainer";
 export const EXPORT_VERSION = 2;
 export const SUPPORTED_IMPORT_VERSIONS = [1, 2] as const;
@@ -45,6 +56,16 @@ interface TrainerDB extends DBSchema {
   cards: { key: string; value: Card };
   reviews: { key: string; value: ReviewEntry };
   meta: { key: string; value: MetaRecord };
+  events: { key: string; value: { id: string } };
+  positionStats: { key: string; value: { key: string } };
+  rollups: { key: string; value: { key: string } };
+  milestones: { key: string; value: { id: string } };
+  activityMeta: { key: string; value: { key: string; value: unknown } };
+}
+
+/** The shared database, for the activity modules (same connection as progress). */
+export function getActivityDb(): Promise<IDBPDatabase<TrainerDB>> {
+  return getDB();
 }
 
 let dbPromise: Promise<IDBPDatabase<TrainerDB>> | null = null;
@@ -77,6 +98,12 @@ export function upgradeTrainerDatabase(
   }
   if (!db.objectStoreNames.contains("meta")) {
     db.createObjectStore("meta", { keyPath: "key" });
+  }
+  // v3 (additive): activity capture. Event ids start with the day, so no index is needed.
+  for (const name of ACTIVITY_STORES) {
+    if (!db.objectStoreNames.contains(name)) {
+      db.createObjectStore(name, { keyPath: ACTIVITY_KEY_PATHS[name] });
+    }
   }
   if (oldVersion >= 1 && oldVersion < 2 && transaction) {
     void transaction.objectStore("meta").put({ key: "schemaVersion", value: 2 });
@@ -308,11 +335,12 @@ export async function saveProgress(
 /** Removes all persisted progress. */
 export async function clearProgress(): Promise<void> {
   const db = await getDB();
-  const tx = db.transaction(["cards", "reviews", "meta"], "readwrite");
+  const tx = db.transaction(["cards", "reviews", "meta", ...ACTIVITY_STORES], "readwrite");
   await Promise.all([
     tx.objectStore("cards").clear(),
     tx.objectStore("reviews").clear(),
     tx.objectStore("meta").clear(),
+    ...ACTIVITY_STORES.map((name) => tx.objectStore(name).clear()),
   ]);
   await tx.done;
 }
