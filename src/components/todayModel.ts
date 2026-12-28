@@ -403,10 +403,10 @@ export function sessionExitOutcome(
 
 export function formatSessionSummary(summary: SessionSummary): string {
   const scope = summary.endedEarly
-    ? `ended after ${summary.processed} of ${summary.total}`
-    : `${summary.total} ${summary.total === 1 ? "line" : "lines"}`;
+    ? `${summary.processed} of ${summary.total}`
+    : `${summary.total} ${summary.total === 1 ? "position" : "positions"}`;
   const xp = summary.xp > 0 ? ` · +${summary.xp} XP` : "";
-  return `Last session: ${summary.passed} passed, ${summary.failed} to revisit (${scope})${xp}`;
+  return `Reviewed ${scope}: ${summary.passed} clean, ${summary.failed} to retry today${xp}`;
 }
 
 export interface LastSetSummary {
@@ -488,6 +488,8 @@ export function upNextStatusLine(input: {
   dueCount: number;
   learnedToday: number;
   goal: number;
+  /** Positions reviewed today; shown only when above zero. */
+  reviewedToday?: number;
 }): string {
   const {
     nextLineName,
@@ -496,6 +498,7 @@ export function upNextStatusLine(input: {
     dueCount,
     learnedToday,
     goal,
+    reviewedToday = 0,
   } = input;
   const next = nextLondon
     ? "Next position"
@@ -504,7 +507,8 @@ export function upNextStatusLine(input: {
       : nextLineName
         ? `Next line: ${nextLineName}`
         : "No new line left";
-  return `${next} · ${dueCount} due to review · ${learnedToday} learned today (goal ${goal})`;
+  const reviewed = reviewedToday > 0 ? ` · ${reviewedToday} reviewed today` : "";
+  return `${next} · ${dueCount} due to review${reviewed} · ${learnedToday} learned today (goal ${goal})`;
 }
 
 /** Summary line on the collapsed "From your games" row. */

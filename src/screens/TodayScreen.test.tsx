@@ -473,3 +473,33 @@ describe("TodayScreen review primary", () => {
     ).toContain("One line at a time");
   });
 });
+
+describe("TodayScreen review feedback", () => {
+  it("shows what a finished review did, and counts reviewed positions today", () => {
+    const progress = dueOnlyProgress();
+    const [first, second] = repertoire.openings.map((opening) => opening.id);
+    progress.reviews = [
+      { id: "a", lineId: first, date: TODAY, passed: true, mode: "session", timestamp: `${TODAY}T09:00:00.000Z` },
+      { id: "b", lineId: first, date: TODAY, passed: false, mode: "session", timestamp: `${TODAY}T09:01:00.000Z` },
+      { id: "c", lineId: second, date: TODAY, passed: true, mode: "session", timestamp: `${TODAY}T09:02:00.000Z` },
+      { id: "d", lineId: second, date: TODAY, passed: true, mode: "practice", timestamp: `${TODAY}T09:03:00.000Z` },
+      { id: "e", lineId: first, date: "2026-12-20", passed: true, mode: "session", timestamp: "2026-12-20T09:00:00.000Z" },
+    ];
+    const out = renderScreen({
+      progress,
+      lastSummary: { total: 3, passed: 2, failed: 1, processed: 3, endedEarly: false, xp: 0 },
+    });
+    expect(out).toContain("2 reviewed today");
+    expect(out).toContain("Review done");
+    expect(out).toContain("Reviewed 3 positions: 2 clean, 1 to retry today");
+  });
+
+  it("says Review paused when the session ended early and hides reviewed-today at zero", () => {
+    const out = renderScreen({
+      lastSummary: { total: 8, passed: 1, failed: 0, processed: 1, endedEarly: true, xp: 0 },
+    });
+    expect(out).toContain("Review paused");
+    expect(out).toContain("Reviewed 1 of 8: 1 clean, 0 to retry today");
+    expect(out).not.toContain("reviewed today");
+  });
+});

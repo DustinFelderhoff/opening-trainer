@@ -155,6 +155,17 @@ describe("pickPrimaryAction", () => {
   });
 });
 
+describe("upNextStatusLine reviewed today", () => {
+  it("adds reviewed-today only when something was reviewed", () => {
+    const base = { nextLineName: null, nextLondon: true, dueCount: 3, learnedToday: 0, goal: 5 };
+    expect(upNextStatusLine(base)).toBe("Next position · 3 due to review · 0 learned today (goal 5)");
+    expect(upNextStatusLine({ ...base, reviewedToday: 0 })).toBe(upNextStatusLine(base));
+    expect(upNextStatusLine({ ...base, reviewedToday: 8 })).toBe(
+      "Next position · 3 due to review · 8 reviewed today · 0 learned today (goal 5)",
+    );
+  });
+});
+
 describe("upNextStatusLine", () => {
   it("shows the next line, due reviews and learned-today goal progress", () => {
     expect(
@@ -247,7 +258,7 @@ describe("session and set summaries", () => {
         endedEarly: true,
         xp: 15,
       }),
-    ).toBe("Last session: 1 passed, 0 to revisit (ended after 1 of 2) · +15 XP");
+    ).toBe("Reviewed 1 of 2: 1 clean, 0 to retry today · +15 XP");
     expect(
       formatSessionSummary({
         total: 2,
@@ -257,7 +268,7 @@ describe("session and set summaries", () => {
         endedEarly: false,
         xp: 15,
       }),
-    ).toBe("Last session: 1 passed, 1 to revisit (2 lines) · +15 XP");
+    ).toBe("Reviewed 2 positions: 1 clean, 1 to retry today · +15 XP");
     expect(
       formatSessionSummary({
         total: 1,
@@ -267,7 +278,7 @@ describe("session and set summaries", () => {
         endedEarly: false,
         xp: 0,
       }),
-    ).toBe("Last session: 1 passed, 0 to revisit (1 line)");
+    ).toBe("Reviewed 1 position: 1 clean, 0 to retry today");
   });
 
   it("formats from-your-games session done lines", () => {
@@ -829,7 +840,7 @@ describe("review session bookkeeping", () => {
     });
     expect(
       formatSessionSummary(summarizeSession(afterFail, false)),
-    ).toContain("2 lines");
+    ).toContain("2 positions");
   });
 
   it("summarises ungraded London exit early while Drill early exit stays ended early", () => {
@@ -850,7 +861,7 @@ describe("review session bookkeeping", () => {
       xp: 10,
     });
     expect(formatSessionSummary(drillSummary)).toContain(
-      "ended after 1 of 2",
+      "Reviewed 1 of 2",
     );
   });
 });

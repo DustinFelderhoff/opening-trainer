@@ -279,6 +279,12 @@ export function TodayScreen({
   const unintroducedCount = unintroducedLineIds(repertoire, progress).length;
   const hasUnintroduced = unintroducedCount > 0 || londonNext;
   const introducedToday = introducedTodayCount(progress, today);
+  // Scheduled reviews done today, counted per position (the saved review log keeps recent days).
+  const reviewedToday = new Set(
+    progress.reviews
+      .filter((entry) => entry.date === today && entry.mode === "session")
+      .map((entry) => entry.lineId),
+  ).size;
   const remainingNew = remainingNewAllowance(progress, today, newLineLimit);
   const nextStart = startLearningSession(repertoire, progress, mainLines);
   const nextLineName = nextStart
@@ -539,6 +545,7 @@ export function TodayScreen({
     dueCount,
     learnedToday: introducedToday,
     goal: newLineLimit,
+    reviewedToday,
   });
   const canPrimary =
     primary.kind === "focus" ||
@@ -674,9 +681,13 @@ export function TodayScreen({
         )}
 
         {lastSummary && (
-          <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          <Alert
+            tone={lastSummary.failed > 0 || lastSummary.endedEarly ? "info" : "success"}
+            title={lastSummary.endedEarly ? "Review paused" : "Review done"}
+            className="mt-3"
+          >
             {formatSessionSummary(lastSummary)}
-          </p>
+          </Alert>
         )}
         {lastSet && (
           <p className="mt-1 text-sm leading-relaxed text-ink-soft">
