@@ -1,4 +1,6 @@
 import {
+  lazy,
+  Suspense,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -42,6 +44,11 @@ interface LondonEntryComponentProps {
   onMatchesChange?: (matches: boolean) => void;
   onContentLoaded?: () => void;
 }
+
+// Weak spots and milestones: loaded on demand, renders nothing until there is activity.
+const ProgressInsights = lazy(() =>
+  import("../components/ProgressInsights").then((module) => ({ default: module.ProgressInsights })),
+);
 
 const loadLondonEntry = () =>
   import("../components/LondonOpeningsEntry").then(
@@ -449,6 +456,12 @@ export function OpeningsScreen({
             );
           })}
       </div>
+
+      {!isSearching && (
+        <Suspense fallback={null}>
+          <ProgressInsights progress={progress} onPractise={(nodeId, openingId) => onOpenLondon?.(nodeId, openingId)} />
+        </Suspense>
+      )}
 
       {(stickyLondon || stickyLine) && (
         <StickyNext label="Openings next step">
