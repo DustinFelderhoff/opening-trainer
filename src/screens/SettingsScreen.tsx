@@ -9,7 +9,7 @@ import {
   TrashIcon,
   UploadIcon,
 } from "../components/Icons";
-import { exportJSON, progressSummary, readProgressFile } from "../lib/storage";
+import { exportJSON, importedActivity, progressSummary, readProgressFile } from "../lib/storage";
 import {
   coachPackStatusLine,
   type CoachPack,
@@ -195,9 +195,13 @@ export function SettingsScreen({
     }
   };
 
-  const handleExport = () => {
+  const handleExport = async () => {
     try {
-      const json = exportJSON(progress);
+      // Activity (weak-spot counters, daily summaries, milestones) rides along when it can be read.
+      const activity = await import("../lib/activity/transfer")
+        .then((module) => module.exportActivity())
+        .catch(() => undefined);
+      const json = exportJSON(progress, new Date(), activity);
       const blob = new Blob([json], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -308,6 +312,13 @@ export function SettingsScreen({
     setBusy(true);
     try {
       await onReplaceProgress(pendingImport);
+      // Activity from the same file; failing here must not undo the progress import.
+      const activity = importedActivity.get(pendingImport);
+      if (activity) {
+        await import("../lib/activity/transfer")
+          .then((module) => module.importActivity(activity))
+          .catch(() => undefined);
+      }
       setPendingImport(null);
     } catch {
       showNotice(

@@ -346,12 +346,18 @@ export async function clearProgress(): Promise<void> {
 }
 
 /** Serialises progress for moving between phone and PC (export format v2). */
-export function exportJSON(data: ProgressData, now: Date = new Date()): string {
+export function exportJSON(
+  data: ProgressData,
+  now: Date = new Date(),
+  activity?: Record<string, unknown>,
+): string {
   return JSON.stringify(
     {
       app: APP_ID,
       version: EXPORT_VERSION,
       exportedAt: now.toISOString(),
+      // Additive and optional, so the export version stays 2 and older apps still read the file.
+      ...(activity ? { activity } : {}),
       progress: {
         cards: data.cards,
         reviews: data.reviews,
@@ -602,5 +608,12 @@ export function importJSON(json: string): ProgressData {
   if (version === 2 && isRecord(raw.profile)) {
     base.profile = readProfile(raw.profile);
   }
+  // Optional additive part (added after export v2): older files simply do not have it.
+  if (isRecord(parsed.activity)) {
+    importedActivity.set(base, parsed.activity);
+  }
   return base;
 }
+
+/** The activity part of an imported file, keyed by the ProgressData it came with. */
+export const importedActivity = new WeakMap<ProgressData, Record<string, unknown>>();
