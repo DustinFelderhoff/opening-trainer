@@ -1,0 +1,1 @@
+{"schema":1,"engine":"stockfish-17.1-lite-single","depth":14,"maxPlies":10,"slipWinPctLoss":12,"note":"[nodeId, the opponent's tempting mistake (UCI), your winning line (UCI, space separated), win% they give up, your move before it (SAN)]","items":[]}

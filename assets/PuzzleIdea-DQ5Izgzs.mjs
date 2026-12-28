@@ -1,1 +1,0 @@
-import{t as e}from"./puzzleIdea-DW4TVz7P.mjs";import{Rt as t}from"./index-tyQ2ts5O.js";var n=t();function r({fen:t,solverColor:r,solution:i,enabled:a,visible:o=!0}){if(!a||!o)return null;let s=e({fen:t,solverColor:r,solution:i});return n.jsx(`p`,{"data-puzzle-idea":``,className:`text-body leading-snug text-ink-soft`,children:s})}export{r as PuzzleIdeaLine};
