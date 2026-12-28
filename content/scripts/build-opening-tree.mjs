@@ -94,8 +94,13 @@ function loadDataset() {
 
 const dataset = loadDataset();
 const start = SPEC.startMoves;
+// An opening that can start many ways (the London) also names the variations it takes by name.
+const nameMatch = SPEC.nameMatch ? new RegExp(SPEC.nameMatch) : null;
 const lines = dataset.filter(
-  (row) => row.moves.length >= start.length && start.every((san, index) => row.moves[index] === san),
+  (row) =>
+    row.moves.length >= start.length &&
+    start.every((san, index) => row.moves[index] === san) &&
+    (!nameMatch || nameMatch.test(row.name)),
 );
 if (lines.length === 0) throw new Error(`No dataset lines start with ${start.join(" ")}`);
 

@@ -137,7 +137,7 @@ function buildOpeningPath(
       subtitle,
       units: [],
       available: false,
-      unavailableReason: `No ${openingLabel} lines were found in the repertoire.`,
+      unavailableReason: `${openingLabel} practice now lives on Today and Openings.`,
     };
   }
   const units: FocusUnit[] = lines.map((line, index) => {

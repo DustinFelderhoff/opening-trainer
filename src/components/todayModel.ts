@@ -439,7 +439,7 @@ export function sessionDoneLine(
 
 export type PrimaryAction =
   | { kind: "focus"; label: FocusFlowLabel }
-  | { kind: "learn"; label: "Learn next line" | "Next London position" }
+  | { kind: "learn"; label: "Learn next line" | "Next position" }
   | { kind: "review"; label: "Review due lines" | "Review due positions" }
   | { kind: "none"; label: "" };
 
@@ -465,7 +465,7 @@ export function pickPrimaryAction(input: {
   if (input.hasUnintroduced) {
     return {
       kind: "learn",
-      label: input.londonNext ? "Next London position" : "Learn next line",
+      label: input.londonNext ? "Next position" : "Learn next line",
     };
   }
   if (input.hasDue) {
@@ -498,7 +498,7 @@ export function upNextStatusLine(input: {
     goal,
   } = input;
   const next = nextLondon
-    ? "Next London position"
+    ? "Next position"
     : nextLineIsGeneric
       ? "Next line"
       : nextLineName

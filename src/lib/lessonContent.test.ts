@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { repertoire } from "../data";
+
+// The shipped app retires the old line list; these tests cover the line-based path builder.
+beforeAll(() => {
+  repertoire.l = repertoire.openings.filter((o) => o.group === "London System").map((o) => o.id);
+});
 import { openingFamilies } from "../components/openingsGroups";
 import {
   clearExplanationsCacheForTests,

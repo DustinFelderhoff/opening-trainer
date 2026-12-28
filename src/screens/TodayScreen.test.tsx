@@ -27,7 +27,8 @@ const londonContent = parseLondonContent(
 )!;
 
 afterEach(() => {
-  delete repertoire.l;
+  // These tests cover the line-list Today flow, so only the London lines are retired here.
+  repertoire.l = repertoire.openings.filter((o) => o.group === "London System").map((o) => o.id);
 });
 
 const { buttons } = vi.hoisted(() => ({
@@ -336,9 +337,9 @@ describe("TodayScreen review primary", () => {
     const labels = primaryLabels(stale);
     expect(labels.hero[0]).toBe("Review due lines");
     expect(labels.sticky).toEqual(["Review due lines"]);
-    expect(labels.hero).toContain("Next London position");
+    expect(labels.hero).toContain("Next position");
     expect(stale).toContain(
-      "Next London position · 1 due to review · 0 learned today (goal 5)",
+      "Next position · 1 due to review · 0 learned today (goal 5)",
     );
     expect(stale).toContain("One London position at a time");
     expect(stale).not.toContain("Start focus flow");
@@ -350,7 +351,7 @@ describe("TodayScreen review primary", () => {
     for (const button of reviewButtons) button.onClick?.();
     expect(onStartReview).toHaveBeenCalledTimes(2);
     const londonButtons = buttons.filter(
-      (button) => button.label === "Next London position",
+      (button) => button.label === "Next position",
     );
     expect(londonButtons).toHaveLength(1);
     londonButtons[0].onClick?.();
@@ -419,7 +420,7 @@ describe("TodayScreen review primary", () => {
     expect(onMixedReview).toHaveBeenCalledTimes(2);
   });
 
-  it("shows Next London position only for today's London new item and uses London copy", () => {
+  it("shows Next position only for today's London new item and uses London copy", () => {
     buttons.length = 0;
     const onStartLearning = vi.fn();
     const progress = allIntroducedNothingDue();
@@ -430,16 +431,16 @@ describe("TodayScreen review primary", () => {
       onStartLearning,
       onOpenFocusFlow: undefined,
     });
-    expect(london.match(/>Next London position<\/button>/g)?.length).toBe(2);
+    expect(london.match(/>Next position<\/button>/g)?.length).toBe(2);
     expect(london.slice(london.indexOf('aria-label="Today next step"'))).toContain(
-      "Next London position",
+      "Next position",
     );
     expect(london).toContain("One London position at a time");
     expect(london).toContain("Every repertoire line is already in your rotation.");
     expect(london).not.toContain("One line at a time");
     expect(london).not.toContain("Learn next line");
     const learnButtons = buttons.filter(
-      (button) => button.label === "Next London position",
+      (button) => button.label === "Next position",
     );
     expect(learnButtons).toHaveLength(2);
     for (const button of learnButtons) button.onClick?.();
@@ -464,7 +465,7 @@ describe("TodayScreen review primary", () => {
       onStartReview: noop,
     });
     expect(withNewLine).toContain("Learn next line");
-    expect(withNewLine).not.toContain("Next London position");
+    expect(withNewLine).not.toContain("Next position");
     expect(withNewLine).toContain(
       "Next line · 0 due to review · 0 learned today (goal 5)",
     );
@@ -542,9 +543,9 @@ describe("TodayScreen review primary", () => {
       a: false,
       l: londonContent.tree.root,
     });
-    expect(newResult.out.match(/>Next London position<\/button>/g)?.length).toBe(2);
+    expect(newResult.out.match(/>Next position<\/button>/g)?.length).toBe(2);
     expect(newResult.out.slice(newResult.out.indexOf('aria-label="Today next step"'))).toContain(
-      "Next London position",
+      "Next position",
     );
 
     const dueProgress = withLondon();
@@ -583,7 +584,7 @@ describe("TodayScreen review primary", () => {
     const nothingResult = await run(nothingProgress);
     expect(nothingResult.info).toMatchObject({ t: null, a: false, l: null });
     expect(nothingResult.out).toContain("All caught up");
-    expect(nothingResult.out).not.toContain("Next London position");
+    expect(nothingResult.out).not.toContain("Next position");
     expect(nothingResult.out).not.toContain("Review due positions");
   });
 });

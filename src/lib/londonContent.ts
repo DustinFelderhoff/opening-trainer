@@ -1,4 +1,3 @@
-import { repertoire } from "../data";
 import { LEGACY_LONDON_CACHE_NAMES, LONDON_CACHE_NAME } from "./londonCache";
 import { LONDON_SPEC, contentBase, type OpeningSpec } from "./openingSpec";
 import {
@@ -644,12 +643,6 @@ async function doLoad(baseHref: string | undefined, spec: OpeningSpec): Promise<
         // Cache Storage may be unavailable; data is still valid in memory.
       }
     }
-  }
-  // The old line list belongs to London only; other openings never touch it.
-  if (spec.id === LONDON_SPEC.id) {
-    repertoire.l = Array.isArray(content.tree.legacyLines)
-      ? content.tree.legacyLines.map((line) => line.lineId)
-      : [];
   }
   return { ok: true, content };
 }

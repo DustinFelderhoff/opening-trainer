@@ -20,6 +20,9 @@ const html = (node: ReactNode) => renderToStaticMarkup(node);
 const noop = () => {};
 type Props = ComponentProps<typeof OpeningsScreen>;
 
+// The shipped app retires the whole line list (every opening has a tree); these tests exercise
+// the line-family list itself, so they keep the old lines visible.
+repertoire.l = repertoire.openings.filter((o) => o.group === "London System").map((o) => o.id);
 const openingLines = repertoire.openings.filter(
   (line) => line.group !== "London System",
 );

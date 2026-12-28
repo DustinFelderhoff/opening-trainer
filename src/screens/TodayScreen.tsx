@@ -619,7 +619,7 @@ export function TodayScreen({
               onClick={onStartLearning}
               className="mt-2"
             >
-              {londonNext ? "Next London position" : "Learn next line"}
+              {londonNext ? "Next position" : "Learn next line"}
             </Button>
           )}
         {dueCount > 0 && primary.kind !== "review" && (

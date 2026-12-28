@@ -25,8 +25,9 @@ export const LONDON_SPEC: OpeningSpec = {
   title: "London",
   side: "white",
   cardPrefix: "london",
-  contentFolder: "london",
+  contentFolder: "openings/london",
   choiceBadge: "London choice",
+  legacyFamily: "London System",
 };
 
 /** Every opening that has a generated tree under `content/openings/<id>/`. */

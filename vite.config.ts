@@ -450,7 +450,6 @@ function contentAssetsPlugin(): Plugin {
       // Generated openings (content/openings/<id>/) are served the same way, one folder each.
       const openingsDir = join(CONTENT_ROOT, "openings");
       const folders = [
-        "london",
         ...(existsSync(openingsDir)
           ? readdirSync(openingsDir)
               .filter((id) => /^[a-z0-9-]+$/.test(id) && existsSync(join(openingsDir, id, "tree.json")))

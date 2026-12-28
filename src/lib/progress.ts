@@ -1,5 +1,5 @@
 import { emptyProfile } from "./profile";
-import { specForCard } from "./openingSpec";
+import { OPENING_SPECS, specForCard } from "./openingSpec";
 import {
   applyReviewPass,
   completePotdAttempt,
@@ -64,13 +64,18 @@ export function lineStatus(progress: ProgressData, lineId: string): LineStatus {
   return isMastered(card) ? "mastered" : "learning";
 }
 
+/**
+ * Old line-list ids that no longer exist as lessons: every opening now has a tree built from the
+ * Lichess lines, so the retired line families (all of them) are skipped everywhere.
+ */
 export function legacyLondonLineIds(repertoire: Repertoire): string[] {
-  return (
-    repertoire.l ??
-    repertoire.openings
-      .filter((opening) => opening.group === "London System")
-      .map((opening) => opening.id)
+  if (repertoire.l) return repertoire.l;
+  const retired = new Set(
+    OPENING_SPECS.map((spec) => spec.legacyFamily).filter((name): name is string => Boolean(name)),
   );
+  return repertoire.openings
+    .filter((opening) => retired.has(opening.group ?? ""))
+    .map((opening) => opening.id);
 }
 
 export function knownLineIds(repertoire: Repertoire): Set<string> {

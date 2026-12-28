@@ -722,7 +722,7 @@ describe("London Today labels", () => {
         londonNext: true,
         londonDue: true,
       }),
-    ).toEqual({ kind: "learn", label: "Next London position" });
+    ).toEqual({ kind: "learn", label: "Next position" });
     expect(
       pickPrimaryAction({
         hasFocusFlow: false,
@@ -757,7 +757,7 @@ describe("London Today labels", () => {
         goal: 5,
       }),
     ).toBe(
-      "Next London position · 2 due to review · 1 learned today (goal 5)",
+      "Next position · 2 due to review · 1 learned today (goal 5)",
     );
     expect(
       upNextStatusLine({

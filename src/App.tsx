@@ -519,9 +519,9 @@ export default function App() {
   useEffect(() => {
     if (!progress) return;
     let active = true;
-    void import("./lib/londonSync")
+    void import("./lib/londonOpeningsSync")
       .then((module) =>
-        module.syncLondon(progress, todayISO(), {
+        module.syncOpenings(progress, todayISO(), {
           getCurrent: () => progressRef.current ?? progress,
         }),
       )
@@ -536,7 +536,7 @@ export default function App() {
           progressRef.current = result.progress;
           setProgress(result.progress);
         }
-        setLondonToday(result.info.l);
+        setLondonToday(result.next);
       })
       .catch(() => undefined);
     return () => {
@@ -631,11 +631,13 @@ export default function App() {
   const handleStartLearning = () => {
     setNotice(null);
     setPendingCardReturn(null);
-    if (londonToday) {
+    const nextSpec = londonToday ? specForCard(londonToday) : null;
+    if (londonToday && nextSpec) {
       setSession(null);
       setView({
         kind: "london",
-        nodeId: londonToday,
+        openingId: nextSpec.id,
+        nodeId: londonToday.slice(nextSpec.cardPrefix.length + 1),
         scheduled: false,
         returnTo: "today",
       });

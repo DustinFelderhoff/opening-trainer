@@ -34,8 +34,15 @@ import type { Repertoire } from "./types";
 
 // Keep bundled legacy London lines as non-London fixtures for generic path
 // tests; the bundled data marks them London System and hides them from paths.
+// The line-based path builder below is tested against the old line list (London retired only);
+// the shipped app retires every family, which the first describe below covers.
+bundledRepertoire.l = bundledRepertoire.openings
+  .filter((line) => line.group === "London System")
+  .map((line) => line.id);
+
 const repertoire: Repertoire = {
   ...bundledRepertoire,
+  l: [],
   openings: bundledRepertoire.openings.map((opening) =>
     opening.group === "London System"
       ? { ...opening, group: "London fixture" }
@@ -79,6 +86,22 @@ function fakeCoachPack(puzzles: CoachPuzzle[], crushPuzzles: CoachPuzzle[]): Coa
   return { puzzles, crushPuzzles } as unknown as CoachPack;
 }
 
+describe("buildFocusPaths with the line list retired (as shipped)", () => {
+  it("marks the London and Caro-Kann paths unavailable and points to Today and Openings", () => {
+    const saved = bundledRepertoire.l;
+    delete bundledRepertoire.l;
+    const paths = buildFocusPaths({ repertoire: bundledRepertoire, band: "1200" as never });
+    bundledRepertoire.l = saved;
+    for (const id of ["london", "caro-kann"] as const) {
+      const path = paths.find((entry) => entry.id === id);
+      expect(path?.available).toBe(false);
+      expect(path?.unavailableReason).toContain("Today and Openings");
+    }
+  });
+});
+
+
+
 describe("buildFocusPaths", () => {
   const paths = buildFocusPaths({ repertoire, band: "1000-1199", coachPack: null });
 
@@ -99,7 +122,7 @@ describe("buildFocusPaths", () => {
       coachPack: null,
     });
     expect(paths[0].available).toBe(false);
-    expect(paths[0].unavailableReason).toContain("No London lines");
+    expect(paths[0].unavailableReason).toContain("London practice now lives");
     for (const node of focusPathNodes(paths[0])) {
       expect(node.lineId).toBeUndefined();
     }

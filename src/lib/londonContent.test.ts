@@ -465,15 +465,16 @@ describe("loadLondonContent", () => {
       "opening-trainer-london-chunks-v1",
     ]);
     expect(storage.opened).toEqual([LONDON_CACHE_NAME]);
-    expect(repertoire.l).toEqual([]);
+    // Loading never touches the retired line list any more.
+    expect(repertoire.l).toEqual(["stale-id"]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
-      "https://example.test/app/content/london/tree",
-      "https://example.test/app/content/london/patterns",
+      "https://example.test/app/content/openings/london/tree",
+      "https://example.test/app/content/openings/london/patterns",
     ]);
     expect(cache.puts).toEqual([
-      "https://example.test/app/content/london/tree",
-      "https://example.test/app/content/london/patterns",
+      "https://example.test/app/content/openings/london/tree",
+      "https://example.test/app/content/openings/london/patterns",
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -482,11 +483,11 @@ describe("loadLondonContent", () => {
     const fixture = minimalFixture();
     const v1 = new MemoryCache();
     v1.entries.set(
-      "https://example.test/app/content/london/tree.json",
+      "https://example.test/app/content/openings/london/tree.json",
       jsonResponse({ ...fixture.tree, schema: 1 }),
     );
     v1.entries.set(
-      "https://example.test/app/content/london/patterns.json",
+      "https://example.test/app/content/openings/london/patterns.json",
       jsonResponse({ ...fixture.patterns, schema: 1 }),
     );
     const v2 = new MemoryCache();
@@ -512,7 +513,7 @@ describe("loadLondonContent", () => {
       ["patterns", { ...fixture.patterns, schema: 1 }],
     ] as const) {
       cache.entries.set(
-        `https://example.test/app/content/london/${name}`,
+        `https://example.test/app/content/openings/london/${name}`,
         jsonResponse(data),
       );
     }
@@ -525,15 +526,15 @@ describe("loadLondonContent", () => {
     const result = await loadLondonContent("https://example.test/app/");
     expect(result).toMatchObject({ ok: true });
     expect(cache.deletes).toContain(
-      "https://example.test/app/content/london/tree",
+      "https://example.test/app/content/openings/london/tree",
     );
     expect(cache.deletes).toContain(
-      "https://example.test/app/content/london/patterns",
+      "https://example.test/app/content/openings/london/patterns",
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(cache.puts).toEqual([
-      "https://example.test/app/content/london/tree",
-      "https://example.test/app/content/london/patterns",
+      "https://example.test/app/content/openings/london/tree",
+      "https://example.test/app/content/openings/london/patterns",
     ]);
   });
 
@@ -542,7 +543,7 @@ describe("loadLondonContent", () => {
     const fixture = minimalFixture();
     const cache = new MemoryCache();
     cache.entries.set(
-      "https://example.test/app/content/london/tree",
+      "https://example.test/app/content/openings/london/tree",
       jsonResponse({
         format: "london-next-compact/1",
         schema: 2,
@@ -554,7 +555,7 @@ describe("loadLondonContent", () => {
       }),
     );
     cache.entries.set(
-      "https://example.test/app/content/london/patterns",
+      "https://example.test/app/content/openings/london/patterns",
       jsonResponse({
         format: "london-next-compact/1",
         schema: 2,
@@ -571,7 +572,7 @@ describe("loadLondonContent", () => {
       loadLondonContent("https://example.test/app/"),
     ).resolves.toMatchObject({ ok: true });
     expect(cache.deletes).toContain(
-      "https://example.test/app/content/london/tree",
+      "https://example.test/app/content/openings/london/tree",
     );
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(cache.puts).toHaveLength(2);
@@ -594,8 +595,8 @@ describe("loadLondonContent", () => {
       fetchMock.mock.calls.every(([url]) => !url.endsWith(".json")),
     ).toBe(true);
     expect(cache.puts).toEqual([
-      "https://example.test/app/content/london/tree",
-      "https://example.test/app/content/london/patterns",
+      "https://example.test/app/content/openings/london/tree",
+      "https://example.test/app/content/openings/london/patterns",
     ]);
   });
 
