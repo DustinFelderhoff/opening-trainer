@@ -22,13 +22,15 @@ const specPath = path.resolve(ROOT, args[at + 1]);
 const dir = path.dirname(specPath);
 const SPEC = JSON.parse(readFileSync(specPath, "utf8"));
 
-const MAX_PLIES = 10; // positions up to this many half-moves deep
+// Defaults match the London method; a spec with a short tree can loosen them under "mistakes".
+const TUNE = SPEC.mistakes ?? {};
+const MAX_PLIES = TUNE.maxPlies ?? 10; // positions up to this many half-moves deep
 const DEPTH = 14;
-const OPPONENT_LINES = 10;
-const PER_POSITION = 3;
-const SLIP_WIN_PCT_LOSS = 12; // same cut-off the coach uses for puzzles
-const UNIQUE_WIN_GAP = 5;
-const UNIQUE_CP_GAP = 80;
+const OPPONENT_LINES = TUNE.opponentLines ?? 10;
+const PER_POSITION = TUNE.perPosition ?? 3;
+const SLIP_WIN_PCT_LOSS = TUNE.slipWinPctLoss ?? 12; // same cut-off the coach uses for puzzles
+const UNIQUE_WIN_GAP = TUNE.uniqueWinGap ?? 5;
+const UNIQUE_CP_GAP = TUNE.uniqueCpGap ?? 80;
 const PV_PLIES = 4;
 
 const tree = JSON.parse(readFileSync(path.join(dir, "tree.json"), "utf8"));

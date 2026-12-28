@@ -1,1 +1,33 @@
-{"id":"kings-indian","title":"King's Indian Defense","shortTitle":"King's Indian","side":"black","startMoves":["d4","Nf6","c4","g6"],"rootMoves":["d4"],"maxLinePlies":14,"extPlies":14,"maxNodes":400,"depthEarly":16,"depthLate":13,"earlyPlies":10,"multiPv":8,"toleranceCp":15,"minShare":0.06,"minGames":300}
+{
+    "id":  "kings-indian",
+    "title":  "King\u0027s Indian Defense",
+    "shortTitle":  "King\u0027s Indian",
+    "side":  "black",
+    "startMoves":  [
+                       "d4",
+                       "Nf6",
+                       "c4",
+                       "g6"
+                   ],
+    "rootMoves":  [
+                      "d4"
+                  ],
+    "maxLinePlies":  14,
+    "extPlies":  14,
+    "maxNodes":  400,
+    "depthEarly":  16,
+    "depthLate":  13,
+    "earlyPlies":  10,
+    "multiPv":  8,
+    "toleranceCp":  15,
+    "minShare":  0.06,
+    "minGames":  300,
+    "mistakes":  {
+                     "maxPlies":  14,
+                     "opponentLines":  16,
+                     "slipWinPctLoss":  8,
+                     "uniqueWinGap":  3,
+                     "uniqueCpGap":  50,
+                     "perPosition":  4
+                 }
+}

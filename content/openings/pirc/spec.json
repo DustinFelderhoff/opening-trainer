@@ -1,1 +1,33 @@
-{"id":"pirc","title":"Pirc Defense","shortTitle":"Pirc","side":"black","startMoves":["e4","d6","d4","Nf6"],"rootMoves":["e4"],"maxLinePlies":14,"extPlies":14,"maxNodes":400,"depthEarly":16,"depthLate":13,"earlyPlies":10,"multiPv":8,"toleranceCp":15,"minShare":0.06,"minGames":300}
+{
+    "id":  "pirc",
+    "title":  "Pirc Defense",
+    "shortTitle":  "Pirc",
+    "side":  "black",
+    "startMoves":  [
+                       "e4",
+                       "d6",
+                       "d4",
+                       "Nf6"
+                   ],
+    "rootMoves":  [
+                      "e4"
+                  ],
+    "maxLinePlies":  14,
+    "extPlies":  14,
+    "maxNodes":  400,
+    "depthEarly":  16,
+    "depthLate":  13,
+    "earlyPlies":  10,
+    "multiPv":  8,
+    "toleranceCp":  15,
+    "minShare":  0.06,
+    "minGames":  300,
+    "mistakes":  {
+                     "maxPlies":  14,
+                     "opponentLines":  16,
+                     "slipWinPctLoss":  8,
+                     "uniqueWinGap":  3,
+                     "uniqueCpGap":  50,
+                     "perPosition":  4
+                 }
+}
