@@ -8,7 +8,7 @@ import {
   type NextStepInput,
   type WeakSpot,
 } from "./nextStep";
-import type { LondonTree } from "./londonContent";
+import type { LondonFamily, LondonTree } from "./londonContent";
 import { LONDON_SPEC } from "./openingSpec";
 import { newCard } from "./srs";
 import type { Card } from "./types";
@@ -132,10 +132,12 @@ describe("familyProgress", () => {
       { id: "a-fam", firstMove: "d5", label: "Classical", note: "", rootNode: "x-1", teachingOrder: 1, ownCount: 3, nodeCount: 3, nodes: ["x-1", "x-2", "x-5"] },
     ],
   } as unknown as LondonTree;
+  // The caller passes families already in teaching order.
+  const sorted = [...(tree.families as unknown as LondonFamily[])].sort((a, b) => a.teachingOrder - b.teachingOrder);
   const card = (id: string, reps: number): Card => ({ ...newCard(`london:${id}`, "2026-12-29"), reps });
 
   it("counts positions recalled at least once and finds the first one left, in teaching order", () => {
-    const result = familyProgress(LONDON_SPEC, tree, {
+    const result = familyProgress(LONDON_SPEC, sorted, {
       "london:x-1": card("x-1", 2),
       "london:x-2": card("x-2", 0),
       "london:x-5": card("x-5", 1),
@@ -146,7 +148,7 @@ describe("familyProgress", () => {
   });
 
   it("a fully learned family has nothing left", () => {
-    const result = familyProgress(LONDON_SPEC, tree, { "london:x-3": card("x-3", 1), "london:x-4": card("x-4", 3) });
+    const result = familyProgress(LONDON_SPEC, sorted, { "london:x-3": card("x-3", 1), "london:x-4": card("x-4", 3) });
     expect(result[1]).toMatchObject({ learned: 2, firstUnlearnedNodeId: null });
   });
 });

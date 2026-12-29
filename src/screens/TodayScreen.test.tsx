@@ -503,3 +503,42 @@ describe("TodayScreen review feedback", () => {
     expect(out).not.toContain("reviewed today");
   });
 });
+describe("TodayScreen next step card", () => {
+  const step = {
+    eyebrow: "Your next step",
+    kind: "review" as const,
+    headline: "Review 3 due positions",
+    reason: "1 is a position you missed lately.",
+    button: "Start review",
+    action: { type: "review" as const },
+  };
+
+  it("shows the headline, reason and one primary button, and hides the duplicate review button", () => {
+    const out = renderScreen({ nextStep: step, onNextStepAction: noop });
+    expect(out).toContain('data-testid="next-step"');
+    expect(out).toContain("Your next step");
+    expect(out).toContain("Review 3 due positions");
+    expect(out).toContain("1 is a position you missed lately.");
+    // The reason has an id the button points at (the test's Button stub drops other attributes).
+    expect(out).toContain('id="next-step-reason"');
+    expect(out.split("Start review").length - 1).toBe(2); // hero + sticky bar, same action
+    expect(out).not.toContain("Review due lines");
+  });
+
+  it("keeps today's primary button when there is no step yet (loading or offline)", () => {
+    const out = renderScreen({ nextStep: null, onNextStepAction: noop });
+    expect(out).not.toContain('data-testid="next-step"');
+    expect(out).toContain("Review due lines");
+  });
+
+  it("keeps the other action reachable as a secondary button", () => {
+    const out = renderScreen({
+      london: "london:x-1",
+      onStartLearning: noop,
+      nextStep: { ...step },
+      onNextStepAction: noop,
+    });
+    expect(out).toContain("Next position");
+    expect(out).toContain("Review 3 due positions");
+  });
+});

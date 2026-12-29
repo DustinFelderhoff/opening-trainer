@@ -1,6 +1,5 @@
 import { nextStepCopy } from "../copy/nextStep";
-import type { LondonTree } from "./londonContent";
-import { orderedFamilies } from "./londonTree";
+import type { LondonFamily } from "./londonContent";
 import { cardIdFor, type OpeningSpec } from "./openingSpec";
 import type { Card } from "./types";
 
@@ -14,6 +13,8 @@ export type NextStepAction =
   | { type: "puzzles" };
 
 export interface NextStep {
+  /** Card label; carried here so the main bundle needs no copy of its own. */
+  eyebrow: string;
   kind: "review" | "fix" | "family" | "next" | "start" | "caughtUp";
   headline: string;
   reason: string;
@@ -58,13 +59,17 @@ export interface NextStepInput {
 /** Families at least this far along count as "close to finished". */
 export const CLOSE_TO_FINISHED = 0.5;
 
-/** Family completion from the saved cards: a position is learned once it has been recalled once. */
+/**
+ * Family completion from the saved cards: a position is learned once it has been recalled once.
+ * `families` is the tree's families already in teaching order (the caller loads `orderedFamilies`
+ * lazily, because London-named modules must only ever be dynamically imported).
+ */
 export function familyProgress(
   spec: OpeningSpec,
-  tree: LondonTree,
+  families: LondonFamily[],
   cards: Record<string, Card>,
 ): FamilyProgress[] {
-  return orderedFamilies(tree).map((family) => {
+  return families.map((family) => {
     let learned = 0;
     let firstUnlearned: string | null = null;
     for (const nodeId of family.nodes) {
@@ -107,6 +112,7 @@ export function chooseNextStep(input: NextStepInput): NextStep {
   if (input.dueCount > 0) {
     const missed = Math.min(input.dueCount, input.weak.filter((spot) => spot.due).length);
     return {
+      eyebrow: copy.eyebrow,
       kind: "review",
       headline: copy.review.headline(input.dueCount),
       reason: copy.review.reason(missed),
@@ -117,6 +123,7 @@ export function chooseNextStep(input: NextStepInput): NextStep {
   const weak = input.weak[0];
   if (weak) {
     return {
+      eyebrow: copy.eyebrow,
       kind: "fix",
       headline: copy.fix.headline(weak.openingTitle),
       reason: copy.fix.reason(weak.wrong),
@@ -127,6 +134,7 @@ export function chooseNextStep(input: NextStepInput): NextStep {
   const family = closestFamily(input.families);
   if (family && family.firstUnlearnedNodeId) {
     return {
+      eyebrow: copy.eyebrow,
       kind: "family",
       headline: copy.family.headline(family.total - family.learned, family.familyLabel),
       reason: copy.family.reason,
@@ -140,6 +148,7 @@ export function chooseNextStep(input: NextStepInput): NextStep {
     // A brand-new profile just learns its first position; later, a new opening says so.
     if (opening && !opening.started && anyStarted) {
       return {
+        eyebrow: copy.eyebrow,
         kind: "start",
         headline: copy.start.headline(opening.title),
         reason: copy.start.reason,
@@ -148,6 +157,7 @@ export function chooseNextStep(input: NextStepInput): NextStep {
       };
     }
     return {
+      eyebrow: copy.eyebrow,
       kind: "next",
       headline: copy.next.headline(opening?.title ?? input.nextNewOpeningTitle ?? "next opening"),
       reason: copy.next.reason,
@@ -155,6 +165,7 @@ export function chooseNextStep(input: NextStepInput): NextStep {
       action: { type: "learn" },
     };
   }  return {
+    eyebrow: copy.eyebrow,
     kind: "caughtUp",
     headline: copy.caughtUp.headline,
     reason: copy.caughtUp.reason,

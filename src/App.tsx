@@ -29,6 +29,7 @@ import {
   type ShowLineContext,
 } from "./components/todayModel";
 import { repertoire } from "./data";
+import type { NextStep, NextStepAction } from "./lib/nextStep";
 import type { DecodedPuzzlePack, PuzzleRecord } from "./lib/codec";
 import type { CoachOpeningCard, CoachPack } from "./lib/coachPack";
 import { dueCoachOpeningCardIds, dueCoachPuzzleIds } from "./lib/coachPack";
@@ -580,6 +581,65 @@ export default function App() {
   const londonScheduled = (lineId: string) => {
     const due = progressRef.current?.cards[lineId]?.due;
     return Boolean(due && due <= now);
+  };
+
+  // Today's coached next step: gathered lazily, only while Today is showing.
+  const onTodayTab = view.kind === "tabs" && view.tab === "today";
+  // Kept with the progress it was computed from, so a stale step is never shown after a change.
+  const [nextStepFor, setNextStepFor] = useState<{ step: NextStep; basis: ProgressData } | null>(null);
+  const nextStep = nextStepFor && nextStepFor.basis === progress ? nextStepFor.step : null;
+  useEffect(() => {
+    if (!onTodayTab || !progress) return;
+    let live = true;
+    void import("./lib/nextStepData")
+      .then((module) => module.computeNextStep(progress, repertoire, todayISO()))
+      .then((step) => {
+        if (live) setNextStepFor({ step, basis: progress });
+      })
+      .catch(() => {
+        if (live) setNextStepFor(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [onTodayTab, progress, londonToday]);
+
+  const handleNextStepAction = (action: NextStepAction) => {
+    setNotice(null);
+    setPendingCardReturn(null);
+    switch (action.type) {
+      case "review":
+        handleReviewDue();
+        return;
+      case "learn":
+        handleStartLearning();
+        return;
+      case "puzzles":
+        setSession(null);
+        setView({ kind: "tabs", tab: "puzzles" });
+        return;
+      case "position":
+      case "family":
+        setSession(null);
+        setView({
+          kind: "london",
+          openingId: action.openingId,
+          nodeId: action.nodeId,
+          scheduled: false,
+          returnTo: "today",
+        });
+        return;
+      case "opening":
+        setSession(null);
+        setView({
+          kind: "london",
+          openingId: action.openingId,
+          nodeId: undefined,
+          scheduled: false,
+          returnTo: "today",
+        });
+        return;
+    }
   };
 
   const handleStartLearning = () => {
@@ -1307,6 +1367,8 @@ export default function App() {
           onCheckpointAttempt={handleCheckpointAttempt}
           onStartReview={handleReviewDue}
           onStartLearning={handleStartLearning}
+          nextStep={onTodayTab ? nextStep : null}
+          onNextStepAction={handleNextStepAction}
           coachRun={coachRun}
           onAnalyseGames={() => {
             void handleAnalyseGames();

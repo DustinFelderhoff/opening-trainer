@@ -65,6 +65,7 @@ import {
   type SessionSummary,
   type ShowLineContext,
 } from "../components/todayModel";
+import type { NextStep, NextStepAction } from "../lib/nextStep";
 import type { CoachOutcome } from "../lib/coachErrors";
 import type { MainLinesContent } from "../lib/lessonContent";
 import { CheckpointPlayer } from "./CheckpointPlayer";
@@ -146,6 +147,9 @@ interface TodayScreenProps {
   onCheckpointAttempt: (checkpointId: string, correct: boolean) => void;
   onStartReview: () => void;
   onStartLearning?: () => void;
+  /** The coached next step (lazy). While null, Today shows its plain primary button. */
+  nextStep?: NextStep | null;
+  onNextStepAction?: (action: NextStepAction) => void;
   coachRun?: {
     kind?: CoachOutcome | null;
     running: boolean;
@@ -211,6 +215,8 @@ export function TodayScreen({
   onCheckpointAttempt,
   onStartReview,
   onStartLearning,
+  nextStep = null,
+  onNextStepAction,
   coachRun,
   onAnalyseGames,
   onCancelAnalysis,
@@ -557,7 +563,12 @@ export function TodayScreen({
       : primary.kind === "review"
         ? onStartReview
         : onOpenFocusFlow;
-  const primaryAction = { label: primary.label, onClick: primaryOnClick };
+  const stepActive = Boolean(nextStep && onNextStepAction);
+  const stepActionType = stepActive ? nextStep!.action.type : null;
+  const primaryAction =
+    stepActive && nextStep
+      ? { label: nextStep.button, onClick: () => onNextStepAction?.(nextStep.action) }
+      : { label: primary.label, onClick: primaryOnClick };
   const showFromGames = Boolean(
     coachPack && (mappedPersonal.length > 0 || validOpeningCards.length > 0),
   );
@@ -607,7 +618,26 @@ export function TodayScreen({
 
         <p className="mt-1 text-base font-semibold text-ink">{upNextLine}</p>
 
-        {canPrimary && (
+        {stepActive && nextStep && (
+          <div className="mt-2" data-testid="next-step">
+            <Eyebrow as="p">{nextStep.eyebrow}</Eyebrow>
+            <p className="mt-1 text-base font-semibold text-ink">{nextStep.headline}</p>
+            <p id="next-step-reason" className="text-sm text-ink-soft">
+              {nextStep.reason}
+            </p>
+            <Button
+              variant="primary"
+              block
+              icon={<PlayIcon className="h-5 w-5" />}
+              onClick={primaryAction.onClick}
+              aria-describedby="next-step-reason"
+              className="mt-2"
+            >
+              {primaryAction.label}
+            </Button>
+          </div>
+        )}
+        {!stepActive && canPrimary && (
           <Button
             variant="primary"
             block
@@ -618,8 +648,15 @@ export function TodayScreen({
             {primaryAction.label}
           </Button>
         )}
-        {((primary.kind === "focus" && hasUnintroduced) ||
-          (primary.kind === "review" && londonNext)) &&
+        {stepActive && primary.kind === "focus" && onOpenFocusFlow && (
+          <Button variant="secondary" block onClick={onOpenFocusFlow} className="mt-2">
+            {primary.label}
+          </Button>
+        )}
+        {(stepActive
+          ? (hasUnintroduced || londonNext) && stepActionType !== "learn"
+          : (primary.kind === "focus" && hasUnintroduced) ||
+            (primary.kind === "review" && londonNext)) &&
           onStartLearning && (
             <Button
               variant="secondary"
@@ -630,7 +667,7 @@ export function TodayScreen({
               {londonNext ? "Next position" : "Learn next line"}
             </Button>
           )}
-        {dueCount > 0 && primary.kind !== "review" && (
+        {dueCount > 0 && (stepActive ? stepActionType !== "review" : primary.kind !== "review") && (
           <Button
             variant="secondary"
             block
@@ -1140,7 +1177,7 @@ export function TodayScreen({
 
       <InstallRow />
 
-      {canPrimary && (
+      {(stepActive || canPrimary) && (
         <StickyNext label="Today next step">
           <Button
             variant="primary"
