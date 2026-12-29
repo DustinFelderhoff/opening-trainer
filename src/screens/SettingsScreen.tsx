@@ -1,8 +1,13 @@
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AppVersionSection } from "../components/AppVersionSection";
 import { ExplainSettings } from "../components/ExplainSettings";
 import { PlayOnSettings } from "../components/PlayOnSettings";
+
+// One quiet storage line; loaded on demand so it adds nothing to the main bundle.
+const StorageUsage = lazy(() =>
+  import("../components/StorageUsage").then((module) => ({ default: module.StorageUsage })),
+);
 import { Card } from "../components/Card";
 import { UsernameField } from "../components/UsernameField";
 import {
@@ -403,6 +408,9 @@ export function SettingsScreen({
                 ? "Saved progress storage: Persisted — protected from automatic cleanup."
                 : "Saved progress storage: Not persisted — export a backup regularly."}
         </p>
+        <Suspense fallback={null}>
+          <StorageUsage />
+        </Suspense>
 
         <div className="mt-4 space-y-2">
           <Button
