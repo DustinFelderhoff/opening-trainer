@@ -29,8 +29,11 @@ describe("ExplainSettings", () => {
     );
     const switches = out.match(/<button[^>]*role="switch"[^>]*>.*?<\/button>/g) ?? [];
     expect(switches).toHaveLength(3);
-    expect(switches[2]).toContain('aria-checked="false"');
-    expect(switches[2]).toContain("Who is ahead");
+    expect(switches[2]).toContain('aria-checked="true"');
+    expect(switches[2]).toContain("Evaluation bar");
+    expect(switches[2]).toContain(
+      "Show the evaluation bar in Crush and Play on.",
+    );
     expect(switches[0]).toContain('aria-checked="true"');
     expect(switches[0]).toContain("Opening lessons");
     expect(switches[0]).toContain("min-h-12");

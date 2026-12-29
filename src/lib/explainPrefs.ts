@@ -5,7 +5,7 @@ export type ExplainPrefKey = "explainOpeningLessons" | "explainPuzzlesCrush" | "
 export const EXPLAIN_DEFAULTS = {
   explainOpeningLessons: true,
   explainPuzzlesCrush: false,
-  showEvalBar: false,
+  showEvalBar: true,
 } as const;
 
 export const EXPLAIN_PREFS_EVENT = "explain-prefs-changed";

@@ -27,11 +27,11 @@ describe("explainPrefs", () => {
     vi.unstubAllGlobals();
   });
 
-  it("defaults opening lessons ON; puzzles/Crush and the who-is-ahead bar OFF", () => {
+  it("defaults opening lessons ON, puzzles/Crush OFF and the evaluation bar ON", () => {
     expect(EXPLAIN_DEFAULTS).toEqual({
       explainOpeningLessons: true,
       explainPuzzlesCrush: false,
-      showEvalBar: false,
+      showEvalBar: true,
     });
   });
 
@@ -48,6 +48,8 @@ describe("explainPrefs", () => {
       await expect(readExplainPref("explainPuzzlesCrush")).resolves.toBe(false);
       mocks.getMetaValue.mockResolvedValueOnce(invalid);
       await expect(readExplainPref("explainOpeningLessons")).resolves.toBe(true);
+      mocks.getMetaValue.mockResolvedValueOnce(invalid);
+      await expect(readExplainPref("showEvalBar")).resolves.toBe(true);
     }
   });
 
@@ -56,6 +58,18 @@ describe("explainPrefs", () => {
     await expect(readExplainPref("explainOpeningLessons")).resolves.toBe(true);
     mocks.getMetaValue.mockRejectedValueOnce(new Error("blocked"));
     await expect(readExplainPref("explainPuzzlesCrush")).resolves.toBe(false);
+    mocks.getMetaValue.mockRejectedValueOnce(new Error("blocked"));
+    await expect(readExplainPref("showEvalBar")).resolves.toBe(true);
+  });
+
+  it("reads a saved OFF evaluation bar and writes it through meta only", async () => {
+    mocks.getMetaValue.mockResolvedValueOnce(false);
+    await expect(readExplainPref("showEvalBar")).resolves.toBe(false);
+    expect(mocks.getMetaValue).toHaveBeenCalledWith("showEvalBar");
+
+    mocks.setMetaValue.mockResolvedValueOnce(undefined);
+    await writeExplainPref("showEvalBar", true);
+    expect(mocks.setMetaValue).toHaveBeenCalledWith("showEvalBar", true);
   });
 
   it("writes the boolean only through setMetaValue and notifies this tab", async () => {

@@ -6,7 +6,7 @@ export type { ExplainPrefKey };
 export const EXPLAIN_FEATURE_DEFAULTS: Record<ExplainPrefKey, boolean> = {
   explainOpeningLessons: true,
   explainPuzzlesCrush: false,
-  showEvalBar: false,
+  showEvalBar: true,
 };
 
 const EXPLAIN_PREFS_EVENT_NAME = "explain-prefs-changed";

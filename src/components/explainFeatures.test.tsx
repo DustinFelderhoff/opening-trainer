@@ -28,7 +28,7 @@ describe("explainFeatures", () => {
     expect(EXPLAIN_FEATURE_DEFAULTS).toEqual({
       explainOpeningLessons: true,
       explainPuzzlesCrush: false,
-      showEvalBar: false,
+      showEvalBar: true,
     });
     expect(
       renderToStaticMarkup(<Probe prefKey="explainOpeningLessons" />),

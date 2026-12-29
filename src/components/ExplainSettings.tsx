@@ -29,8 +29,8 @@ const ROWS: Array<{
   },
   {
     key: "showEvalBar",
-    label: "Who is ahead",
-    description: "Show a small bar of who is ahead after you answer a Crush puzzle.",
+    label: "Evaluation bar",
+    description: "Show the evaluation bar in Crush and Play on.",
   },
 ];
 
