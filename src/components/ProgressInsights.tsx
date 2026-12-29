@@ -1,12 +1,37 @@
 import { useEffect, useState } from "react";
 import { progressCopy } from "../copy/progressInsights";
-import { syncMilestones, type Milestone } from "../lib/activity/milestones";
+import { syncMilestones, type FamilyRef, type Milestone } from "../lib/activity/milestones";
 import type { PositionStats } from "../lib/activity/model";
 import { loadWeakSpots } from "../lib/activity/store";
-import { specForCard } from "../lib/openingSpec";
+import { cardIdFor, specForCard } from "../lib/openingSpec";
 import { todayISO } from "../lib/srs";
 import type { ProgressData } from "../lib/types";
 import { Button, Eyebrow } from "./ui";
+
+/** Every family of every opening, with its card ids. The trees do not change while the app runs. */
+let familiesPromise: Promise<FamilyRef[]> | null = null;
+function loadFamilies(): Promise<FamilyRef[]> {
+  if (!familiesPromise) {
+    // London-named modules must only ever be dynamically imported (offline precache rule).
+    familiesPromise = Promise.all([import("../lib/londonOpeningPosition"), import("../lib/londonTree")])
+      .then(async ([position, tree]) => {
+        const loaded = await position.loadAllOpeningTrees();
+        return loaded.flatMap(({ spec, tree: opening }) =>
+          tree.orderedFamilies(opening).map((family) => ({
+            openingId: spec.id,
+            familyId: family.id,
+            label: family.label,
+            cardIds: family.nodes.map((nodeId) => cardIdFor(spec, nodeId)),
+          })),
+        );
+      })
+      .catch(() => {
+        familiesPromise = null;
+        return [] as FamilyRef[];
+      });
+  }
+  return familiesPromise;
+}
 
 export interface ProgressInsightsProps {
   progress?: ProgressData;
@@ -32,7 +57,8 @@ export function ProgressInsights({ progress, onPractise }: ProgressInsightsProps
   useEffect(() => {
     if (!cards) return;
     let live = true;
-    void syncMilestones(cards, todayISO())
+    void loadFamilies()
+      .then((families) => syncMilestones(cards, todayISO(), families))
       .then((rows) => live && setMilestones(rows))
       .catch(() => undefined);
     return () => {

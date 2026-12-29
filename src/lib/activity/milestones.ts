@@ -10,6 +10,35 @@ export interface Milestone {
   day: string;
   /** Opening id, or null for an overall milestone. */
   opening: string | null;
+  /** Family name for family milestones (kept so the title needs no tree). */
+  label?: string;
+}
+
+/** A family in an opening: its name and the card id of every position in it. */
+export interface FamilyRef {
+  openingId: string;
+  familyId: string;
+  label: string;
+  cardIds: string[];
+}
+
+/** Family milestones: every position learned (recalled once), and every position solid. */
+export function earnedFamilyMilestones(
+  cards: Record<string, Card>,
+  families: FamilyRef[],
+): Array<{ id: string; opening: string; label: string }> {
+  const earned: Array<{ id: string; opening: string; label: string }> = [];
+  for (const family of families) {
+    if (family.cardIds.length === 0) continue;
+    const rows = family.cardIds.map((id) => cards[id]);
+    if (!rows.every((card) => card && card.reps >= 1)) continue;
+    const key = `${family.openingId}:${family.familyId}`;
+    earned.push({ id: `family-learned:${key}`, opening: family.openingId, label: family.label });
+    if (rows.every((card) => card && isMastered(card))) {
+      earned.push({ id: `family-solid:${key}`, opening: family.openingId, label: family.label });
+    }
+  }
+  return earned;
 }
 
 /** Solid-position counts that earn a milestone inside one opening. */
@@ -41,7 +70,11 @@ export function earnedMilestoneIds(cards: Record<string, Card>): Array<{ id: str
 }
 
 /** Records any newly earned milestones, once each. Returns the full list, oldest first. */
-export async function syncMilestones(cards: Record<string, Card>, today: string): Promise<Milestone[]> {
+export async function syncMilestones(
+  cards: Record<string, Card>,
+  today: string,
+  families: FamilyRef[] = [],
+): Promise<Milestone[]> {
   const db = await getActivityDb();
   const tx = db.transaction("milestones", "readwrite");
   const store = tx.objectStore("milestones");
@@ -49,6 +82,11 @@ export async function syncMilestones(cards: Record<string, Card>, today: string)
   for (const earned of earnedMilestoneIds(cards)) {
     if (!existing.has(earned.id)) {
       await store.put({ id: earned.id, day: today, opening: earned.opening } as Milestone);
+    }
+  }
+  for (const earned of earnedFamilyMilestones(cards, families)) {
+    if (!existing.has(earned.id)) {
+      await store.put({ id: earned.id, day: today, opening: earned.opening, label: earned.label } as Milestone);
     }
   }
   const all = (await store.getAll()) as Milestone[];

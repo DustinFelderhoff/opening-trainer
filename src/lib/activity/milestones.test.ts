@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { progressCopy } from "../../copy/progressInsights";
 import { clearProgress } from "../storage";
 import type { Card } from "../types";
-import { earnedMilestoneIds, syncMilestones } from "./milestones";
+import { earnedFamilyMilestones, earnedMilestoneIds, syncMilestones } from "./milestones";
 
 const card = (lineId: string, intervalDays: number, reps = 1): Card => ({
   lineId,
@@ -65,5 +65,40 @@ describe("progress copy", () => {
       expect(line).not.toMatch(/engine|stockfish|\bcp\b|\beval|\bdepth\b|\[CONFIRM/i);
     }
     expect(lines[6]).toBe("25 solid positions in King's Indian");
+  });
+});
+
+describe("family milestones", () => {
+  const family = { openingId: "pirc", familyId: "classical", label: "Classical", cardIds: ["pirc:x-1", "pirc:x-2"] };
+  const rows = (reps: number, interval: number): Record<string, Card> => ({
+    "pirc:x-1": card("pirc:x-1", interval, reps),
+    "pirc:x-2": card("pirc:x-2", interval, reps),
+  });
+
+  beforeEach(async () => {
+    await clearProgress();
+  });
+
+  it("learned needs every position recalled once; solid needs every position at 21 days", () => {
+    expect(earnedFamilyMilestones(rows(0, 0), [family])).toEqual([]);
+    expect(earnedFamilyMilestones({ "pirc:x-1": card("pirc:x-1", 1, 1) }, [family])).toEqual([]);
+    expect(earnedFamilyMilestones(rows(1, 3), [family]).map((m) => m.id)).toEqual(["family-learned:pirc:classical"]);
+    expect(earnedFamilyMilestones(rows(4, 30), [family]).map((m) => m.id)).toEqual([
+      "family-learned:pirc:classical",
+      "family-solid:pirc:classical",
+    ]);
+    expect(earnedFamilyMilestones(rows(4, 30), [{ ...family, cardIds: [] }])).toEqual([]);
+  });
+
+  it("records them once, with the family name, and titles read plainly", async () => {
+    const first = await syncMilestones(rows(1, 3), "2026-12-29", [family]);
+    expect(first.find((m) => m.id === "family-learned:pirc:classical")).toMatchObject({ day: "2026-12-29", label: "Classical" });
+    const later = await syncMilestones(rows(4, 30), "2027-01-20", [family]);
+    expect(later.find((m) => m.id === "family-learned:pirc:classical")?.day).toBe("2026-12-29");
+    expect(later.find((m) => m.id === "family-solid:pirc:classical")?.day).toBe("2027-01-20");
+    const learned = later.find((m) => m.id.startsWith("family-learned"))!;
+    const solid = later.find((m) => m.id.startsWith("family-solid"))!;
+    expect(progressCopy.milestoneTitle(learned)).toBe("Learned Classical in Pirc");
+    expect(progressCopy.milestoneTitle(solid)).toBe("Classical is solid in Pirc");
   });
 });
