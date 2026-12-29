@@ -10,11 +10,12 @@ import {
   isWeak,
   makeEvent,
   POSITION_ATTEMPT,
+  PUZZLE_ATTEMPT,
   rankWeak,
   type ActivityEvent,
   type PositionAttemptData,
 } from "./model";
-import { flushActivity, recordPositionAttempt, resetRecorderForTests } from "./recorder";
+import { flushActivity, recordPositionAttempt, recordPuzzleAttempt, resetRecorderForTests } from "./recorder";
 import {
   countEvents,
   loadAllStats,
@@ -189,5 +190,44 @@ describe("activity store", () => {
     expect(await countEvents()).toBeLessThanOrEqual(31 * 40);
     expect((await loadAllStats()).length).toBe(300);
     expect((await loadDayRollups()).length).toBe(365);
+  });
+});
+
+describe("puzzle activity", () => {
+  beforeEach(async () => {
+    resetRecorderForTests();
+    await clearProgress();
+  });
+
+  const puzzle = (day: string, solved: boolean, firstTry: boolean, attempts = 1) =>
+    makeEvent(PUZZLE_ATTEMPT, "lx-0001", { solved, firstTry, attempts }, day)!;
+
+  it("only accepts a finished puzzle with a positive whole attempt count", () => {
+    expect(makeEvent(PUZZLE_ATTEMPT, "lx-1", { solved: true, firstTry: true, attempts: 1 }, "2026-12-29")).not.toBeNull();
+    expect(makeEvent(PUZZLE_ATTEMPT, "lx-1", { solved: true, firstTry: true, attempts: 0 }, "2026-12-29")).toBeNull();
+    expect(makeEvent(PUZZLE_ATTEMPT, "lx-1", { solved: true, firstTry: true, attempts: 1.5 }, "2026-12-29")).toBeNull();
+    expect(makeEvent(PUZZLE_ATTEMPT, "lx-1", { solved: "yes", firstTry: true, attempts: 1 }, "2026-12-29")).toBeNull();
+  });
+
+  it("adds to the day rollup, leaves position counters alone, and ages out like any event", async () => {
+    await recordEvents([puzzle("2026-12-29", true, true), puzzle("2026-12-29", true, false, 3), puzzle("2026-12-29", false, false, 2)], "2026-12-29");
+    expect(await loadAllStats()).toEqual([]);
+    const [day] = await loadDayRollups();
+    expect(day).toMatchObject({ day: "2026-12-29", puzzles: 3, puzzlesFirstTry: 1, attempts: 0 });
+    // Old rollups without puzzle fields still read as zero.
+    await recordEvents([attempt("2026-12-30", { outcome: "pass", mode: "session" })], "2026-12-30");
+    const days = (await loadDayRollups()).sort((a, b) => a.day.localeCompare(b.day));
+    expect(days[1].puzzles ?? 0).toBe(0);
+    await recordEvents([puzzle("2026-10-01", true, true)], "2026-10-01");
+    expect(await pruneEvents("2026-12-30")).toBe(1);
+  });
+
+  it("the recorder takes puzzle attempts without throwing", async () => {
+    recordPuzzleAttempt("lx-9", { solved: true, firstTry: true, attempts: 1 });
+    expect(() => recordPuzzleAttempt("lx-9", { solved: true, firstTry: true, attempts: 0 })).not.toThrow();
+    await flushActivity();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await flushActivity();
+    expect((await loadDayRollups()).reduce((sum, day) => sum + (day.puzzles ?? 0), 0)).toBe(1);
   });
 });

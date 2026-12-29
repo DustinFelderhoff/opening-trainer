@@ -1,6 +1,7 @@
 import { getActivityDb } from "../storage";
 import {
   applyAttempt,
+  applyPuzzleToDay,
   applyToDay,
   clampDay,
   daysBefore,
@@ -8,6 +9,7 @@ import {
   emptyDayRollup,
   emptyStats,
   POSITION_ATTEMPT,
+  PUZZLE_ATTEMPT,
   rankWeak,
   RETENTION_DAYS,
   type ActivityEvent,
@@ -35,6 +37,14 @@ export async function recordEvents(events: ActivityEvent[], today: string): Prom
   for (const raw of events) {
     const event: ActivityEvent = { ...raw, day: clampDay(raw.day, today) };
     await eventsStore.put(event);
+    if (event.kind === PUZZLE_ATTEMPT) {
+      const key = dayRollupKey(event.day);
+      const roll =
+        rolls.get(key) ??
+        (((await rollupStore.get(key)) as DayRollup | undefined) ?? emptyDayRollup(event.day));
+      rolls.set(key, applyPuzzleToDay(roll, event));
+      continue;
+    }
     if (event.kind !== POSITION_ATTEMPT || !event.subject) continue;
 
     let current = stats.get(event.subject);

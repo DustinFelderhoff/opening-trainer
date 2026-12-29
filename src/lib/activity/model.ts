@@ -48,6 +48,15 @@ export interface PositionAttemptData {
 
 export const POSITION_ATTEMPT = "position.attempt";
 
+/** One finished puzzle. The subject is the puzzle id, not a position. */
+export interface PuzzleAttemptData {
+  solved: boolean;
+  firstTry: boolean;
+  attempts: number;
+}
+
+export const PUZZLE_ATTEMPT = "puzzle.attempt";
+
 /** Adding a feature's activity is one entry here; storage, pruning and export do not change. */
 export const KIND_REGISTRY: Record<string, KindSpec> = {
   [POSITION_ATTEMPT]: {
@@ -57,6 +66,16 @@ export const KIND_REGISTRY: Record<string, KindSpec> = {
       (data.mode === "session" || data.mode === "practice") &&
       (data.wrong === undefined || typeof data.wrong === "string"),
   },
+};
+
+KIND_REGISTRY[PUZZLE_ATTEMPT] = {
+  v: 1,
+  validate: (data) =>
+    typeof data.solved === "boolean" &&
+    typeof data.firstTry === "boolean" &&
+    typeof data.attempts === "number" &&
+    Number.isInteger(data.attempts) &&
+    data.attempts >= 1,
 };
 
 export function isKnownKind(kind: string): boolean {
@@ -207,12 +226,24 @@ export interface DayRollup {
   hints: number;
   /** Positions practised for the first time that day. */
   newPositions: number;
+  /** Puzzles finished that day, and how many were solved first try (absent in older records). */
+  puzzles?: number;
+  puzzlesFirstTry?: number;
 }
 
 export const dayRollupKey = (day: string) => `day:${day}`;
 
 export function emptyDayRollup(day: string): DayRollup {
   return { key: dayRollupKey(day), day, attempts: 0, passes: 0, misses: 0, hints: 0, newPositions: 0 };
+}
+
+export function applyPuzzleToDay(roll: DayRollup, event: ActivityEvent): DayRollup {
+  const data = event.data as unknown as PuzzleAttemptData;
+  return {
+    ...roll,
+    puzzles: (roll.puzzles ?? 0) + 1,
+    puzzlesFirstTry: (roll.puzzlesFirstTry ?? 0) + (data.solved && data.firstTry ? 1 : 0),
+  };
 }
 
 export function applyToDay(roll: DayRollup, event: ActivityEvent, firstTime: boolean): DayRollup {

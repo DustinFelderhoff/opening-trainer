@@ -1,5 +1,12 @@
 import { todayISO } from "../srs";
-import { makeEvent, POSITION_ATTEMPT, type ActivityEvent, type PositionAttemptData } from "./model";
+import {
+  makeEvent,
+  POSITION_ATTEMPT,
+  PUZZLE_ATTEMPT,
+  type ActivityEvent,
+  type PositionAttemptData,
+  type PuzzleAttemptData,
+} from "./model";
 import { pruneEvents, recordEvents } from "./store";
 
 /**
@@ -58,8 +65,17 @@ export async function flushActivity(): Promise<void> {
 
 /** One finished position: a pass, a miss (with the wrong move) or a hint. */
 export function recordPositionAttempt(subject: string, data: PositionAttemptData): void {
+  record(POSITION_ATTEMPT, subject, data as unknown as Record<string, unknown>);
+}
+
+/** One finished puzzle (solved or not, first try or not). */
+export function recordPuzzleAttempt(puzzleId: string, data: PuzzleAttemptData): void {
+  record(PUZZLE_ATTEMPT, puzzleId, data as unknown as Record<string, unknown>);
+}
+
+function record(kind: string, subject: string, data: Record<string, unknown>): void {
   try {
-    const event = makeEvent(POSITION_ATTEMPT, subject, data as unknown as Record<string, unknown>, todayISO());
+    const event = makeEvent(kind, subject, data, todayISO());
     if (!event) return;
     buffer.push(event);
     if (buffer.length > MAX_BUFFER) buffer = buffer.slice(-MAX_BUFFER);

@@ -895,6 +895,16 @@ export default function App() {
     const current = progressRef.current;
     if (!current) return { xpGained: 0, unlockedBadgeIds: [] };
     const today = todayISO();
+    // Activity record (lazy, best effort): one event per finished puzzle.
+    void import("./lib/activity/recorder")
+      .then((module) =>
+        module.recordPuzzleAttempt(puzzle.id, {
+          solved: payload.solved,
+          firstTry: payload.firstTrySolved,
+          attempts: Math.max(1, Math.floor(payload.attempts) || 1),
+        }),
+      )
+      .catch(() => undefined);
     if (puzzle.id.startsWith("pz-") || puzzle.source === "coach-pack") {
       const result = commitCoachPuzzleAttempt(
         current,
