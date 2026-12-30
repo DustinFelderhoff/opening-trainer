@@ -69,6 +69,12 @@ export function getActivityDb(): Promise<IDBPDatabase<TrainerDB>> {
 }
 
 let dbPromise: Promise<IDBPDatabase<TrainerDB>> | null = null;
+/**
+ * Settled chain of writes started on this tab. A read or an export must never
+ * see the database before an earlier save has landed (saves are fire-and-forget
+ * in the UI). The chain itself never rejects, so a failed save cannot wedge it.
+ */
+let writesDone: Promise<void> = Promise.resolve();
 
 export interface UpgradeDbLike {
   objectStoreNames: { contains(name: string): boolean };
@@ -222,6 +228,7 @@ export async function saveCheckpointGateCache(
 
 /** Loads cards, the review log, streak, introduction dates, rewards and profile. */
 export async function loadProgress(): Promise<ProgressData> {
+  await writesDone;
   const db = await getDB();
   const tx = db.transaction(["cards", "reviews", "meta"], "readonly");
   const cardsRequest = tx.objectStore("cards").getAll();
@@ -303,7 +310,20 @@ function sameCard(a: Card, b: Card): boolean {
 }
 
 /** Replaces the persisted snapshot in IndexedDB with `data` (writing only the differences). */
-export async function saveProgress(
+export function saveProgress(
+  data: ProgressData,
+  extraMeta?: Record<string, unknown>,
+): Promise<void> {
+  const done = writeProgress(data, extraMeta);
+  const settled = done.then(
+    () => undefined,
+    () => undefined,
+  );
+  writesDone = writesDone.then(() => settled);
+  return done;
+}
+
+async function writeProgress(
   data: ProgressData,
   extraMeta?: Record<string, unknown>,
 ): Promise<void> {
@@ -408,6 +428,19 @@ export function exportJSON(
     null,
     2,
   );
+}
+
+/**
+ * Serialises the persisted snapshot for export. Reads from storage (after any
+ * in-flight save) instead of an in-memory snapshot that may still be the empty
+ * initial state while the app's async progress load is running.
+ */
+export async function exportProgressJSON(
+  now: Date = new Date(),
+  activity?: Record<string, unknown>,
+  appVersion: string = __APP_VERSION__,
+): Promise<string> {
+  return exportJSON(await loadProgress(), now, activity, appVersion);
 }
 
 export interface ProgressSummary {
