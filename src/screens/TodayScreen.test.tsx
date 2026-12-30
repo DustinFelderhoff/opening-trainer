@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { repertoire } from "../data";
 import type { DailyPlan } from "../lib/plan";
 import { emptyProgress } from "../lib/progress";
+import { emptyRewards } from "../lib/rewards";
 import { newCard } from "../lib/srs";
 import type { ProgressData } from "../lib/types";
 import { initialTodayUi, TodayScreen } from "./TodayScreen";
@@ -580,5 +581,23 @@ describe("TodayScreen next step card", () => {
     });
     expect(out).toContain("Next position");
     expect(out).toContain("Review 3 due positions");
+  });
+
+  it("shows chess-piece tier, level, XP progress and daily goal target", () => {
+    const fresh = renderScreen();
+    expect(fresh).toContain("Pawn · Level 0");
+    expect(fresh).toContain("0 XP");
+    expect(fresh).toContain("120 XP to Level 1");
+    expect(fresh).toContain("Training progress, not a chess rating.");
+
+    const progress = dueOnlyProgress();
+    const rewards = emptyRewards();
+    rewards.xp = 2_616;
+    rewards.xpBySource = { ...rewards.xpBySource, position: 2_616 };
+    progress.rewards = rewards;
+    const out = renderScreen({ progress });
+    expect(out).toContain("Knight · Level 5");
+    expect(out).toContain("2616 XP");
+    expect(out).toContain("1232 XP to Level 6");
   });
 });

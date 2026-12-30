@@ -18,10 +18,10 @@ vi.mock("../lib/storage", async (importOriginal) => {
 import { emptyProgress } from "../lib/progress";
 import { SettingsScreen } from "./SettingsScreen";
 
-function renderSettings() {
+function renderSettings(progress = emptyProgress()) {
   return renderToStaticMarkup(
     <SettingsScreen
-      progress={emptyProgress()}
+      progress={progress}
       coachPack={null}
       coachRun={{ running: false, text: "", percent: 0, result: null, error: null }}
       onAnalyseGames={() => {}}
@@ -57,5 +57,38 @@ describe("SettingsScreen", () => {
     expect(out).toContain('aria-label="Settings next step"');
     expect(out).toContain(">Done<");
     expect(out).not.toMatch(/Engine:/i);
+  });
+
+  it("shows tier, level, XP sources, daily goal target and the PracticeXP credit", () => {
+    const out = renderSettings();
+    expect(out).toContain("Pawn · Level 0");
+    expect(out).toContain("0 XP total");
+    expect(out).toContain("120 XP to Level 1");
+    expect(out).toContain("Positions");
+    expect(out).toContain("Accuracy");
+    expect(out).toContain("Milestones");
+    expect(out).toContain("Daily goal");
+    expect(out).toContain("Reviews");
+    expect(out).toContain("Mastery");
+    expect(out).toContain("Puzzles");
+    expect(out).toContain("Streak");
+    expect(out).toContain("Puzzle of the day");
+    expect(out).toContain("Daily goal: 10 positions");
+    expect(out).toContain("A target, not a cap");
+    expect(out).toContain("PracticeXP");
+    expect(out).toContain("MIT licence");
+    expect(out).not.toMatch(/weekly recap|speed bonus/i);
+  });
+
+  it("recomputes the level from legacy XP under the new curve", () => {
+    const progress = emptyProgress();
+    progress.rewards = {
+      ...progress.rewards!,
+      xp: 53_600,
+      xpBySource: { ...progress.rewards!.xpBySource, review: 53_600 },
+    };
+    const out = renderSettings(progress);
+    expect(out).toContain("Rook · Level 19");
+    expect(out).toContain("53600 XP total");
   });
 });

@@ -281,6 +281,19 @@ describe("applyOpeningsPendingScroll", () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 120, left: 0, behavior: "auto" });
   });
 
+  it("shows the chess-piece tier, level and XP above the list", () => {
+    const progress = emptyProgress();
+    progress.rewards = {
+      ...progress.rewards!,
+      xp: 11_627,
+      xpBySource: { ...progress.rewards!.xpBySource, position: 11_627 },
+    };
+    const out = renderScreen({ progress });
+    expect(out).toContain("Bishop · Level 10");
+    expect(out).toContain("11627 XP");
+    expect(out).toContain("Training progress, not a chess rating.");
+  });
+
   it("falls back to scrollY when the row is absent or no line id was saved", () => {
     const scrollTo = vi.fn();
     applyOpeningsPendingScroll(

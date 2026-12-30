@@ -34,8 +34,10 @@ import {
   plannedFocus,
   plannedPuzzleBand,
   puzzleBandStats,
+  tierForLevel,
   xpForLevel,
 } from "../lib/rewards";
+import { xpCopy } from "../copy/xp";
 import type { PuzzleAttemptPayload, PuzzleAttemptReward } from "../lib/puzzle";
 import { OpeningCardPlayer } from "./OpeningCardPlayer";
 import { activeStreak, emptyStreakMeta, streakStatus } from "../lib/streak";
@@ -257,6 +259,7 @@ export function TodayScreen({
   const rewardsXp = rewards.xp;
   const level = levelProgress(rewardsXp);
   const nextLevelXp = xpForLevel(level.level + 1);
+  const tierName = tierForLevel(level.level).name;
   const plannedBand = plan?.puzzles.band ?? plannedPuzzleBand(progress.profile, rewards);
   const planned = plan?.puzzles.focus ?? plannedFocus(rewards);
   const potdPuzzle = corePack ? selectPuzzleOfDayRecord(corePack, today) : null;
@@ -999,7 +1002,7 @@ export function TodayScreen({
           )}
         </div>
         <p className="text-base font-semibold text-ink">
-          {streakDays}-day streak · Level {level.level}
+          {streakDays}-day streak · {xpCopy.tierLevel(tierName, level.level)}
           {completionTotals
             ? ` · ${todayProgressCopy.overall(
                 completionTotals.learned,
@@ -1011,15 +1014,18 @@ export function TodayScreen({
         <ProgressBar
           value={Math.round(level.fraction * 100)}
           max={100}
-          label={`Progress to level ${level.level + 1} (training progress, not a chess rating)`}
+          label={xpCopy.tierProgressLabel(level.level + 1)}
           className="mt-1.5"
         />
         <p className="mt-1 text-sm leading-snug text-ink-soft">{streakHeadline}</p>
         <p className="mt-1 text-sm leading-snug text-ink-soft">
           Longest {progress.streak.longest}{" "}
           {progress.streak.longest === 1 ? "day" : "days"} · {level.xp} XP ·{" "}
-          {nextLevelXp - level.xp} XP to level {level.level + 1} ·{" "}
+          {xpCopy.toNextLevel(nextLevelXp - level.xp, level.level + 1)} ·{" "}
           {introducedToday} new today
+        </p>
+        <p className="mt-1 text-sm leading-snug text-ink-soft">
+          {xpCopy.tierDisclaimer}
         </p>
       </section>
 

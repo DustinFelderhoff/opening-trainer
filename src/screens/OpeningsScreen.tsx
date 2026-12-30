@@ -14,6 +14,13 @@ import type { PendingScroll } from "../components/todayModel";
 import type { MainLinesContent } from "../lib/lessonContent";
 import { distinguishingMovesByLine, lineButtonLabel } from "../lib/moveText";
 import { knownLineIds, lineStatus, todayISO, type LineStatus } from "../lib/progress";
+import {
+  emptyRewards,
+  levelProgress,
+  tierForLevel,
+  xpForLevel,
+} from "../lib/rewards";
+import { xpCopy } from "../copy/xp";
 import type { Color, ProgressData } from "../lib/types";
 import { CheckIcon, CloseIcon, SearchIcon } from "../components/Icons";
 import {
@@ -211,6 +218,10 @@ export function OpeningsScreen({
   const stickyLine = stickyFamily
     ? pickContinueLine(stickyFamily, progress, today)
     : null;
+  const rewards = progress.rewards ?? emptyRewards();
+  const level = levelProgress(rewards.xp);
+  const tierName = tierForLevel(level.level).name;
+  const nextLevelXp = xpForLevel(level.level + 1);
 
   useLayoutEffect(() => {
     if (!isSearching && wasSearchingRef.current) {
@@ -233,6 +244,30 @@ export function OpeningsScreen({
         title="Openings"
         subtitle="Tap a line to learn it · Drill tests memory"
       />
+
+      <section
+        aria-label="Your level"
+        className="rounded-2xl border border-paper-deep bg-card p-3 shadow-sm"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <p className="text-base font-semibold text-ink">
+            {xpCopy.tierLevel(tierName, level.level)}
+          </p>
+          <p className="text-sm font-semibold tabular-nums text-ink-soft">
+            {xpCopy.xpTotal(level.xp)}
+          </p>
+        </div>
+        <ProgressBar
+          value={Math.round(level.fraction * 100)}
+          max={100}
+          label={xpCopy.tierProgressLabel(level.level + 1)}
+          className="mt-1.5"
+        />
+        <p className="mt-1 text-sm leading-snug text-ink-soft">
+          {xpCopy.toNextLevel(nextLevelXp - level.xp, level.level + 1)} ·{" "}
+          {xpCopy.tierDisclaimer}
+        </p>
+      </section>
 
       <SegmentedControl
         label="Opening colour"

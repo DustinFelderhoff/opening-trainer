@@ -26,10 +26,14 @@ import { coachOutcomeTone, type CoachOutcome } from "../lib/coachErrors";
 import { NEW_LINES_CHOICES, plural } from "../lib/progress";
 import {
   BADGE_DEFINITIONS,
+  PRACTICEXP,
   emptyRewards,
   levelProgress,
+  tierForLevel,
   xpForLevel,
 } from "../lib/rewards";
+import { xpCopy } from "../copy/xp";
+import { xpSettingsCopy } from "../copy/xpSettings";
 import { todayISO } from "../lib/srs";
 import { activeStreak, emptyStreakMeta } from "../lib/streak";
 import type { ProgressData } from "../lib/types";
@@ -155,16 +159,21 @@ export function SettingsScreen({
   const rewards = progress.rewards ?? emptyRewards();
   const level = levelProgress(rewards.xp);
   const nextLevelXp = xpForLevel(level.level + 1);
+  const tierName = tierForLevel(level.level).name;
   const bestRetention = Math.max(
     0,
     ...Object.values(rewards.bestInterval),
   );
   const sourceRows: Array<{ label: string; value: number }> = [
-    { label: "Reviews", value: rewards.xpBySource.review },
-    { label: "Mastery", value: rewards.xpBySource.mastery },
-    { label: "Puzzles", value: rewards.xpBySource.puzzle },
-    { label: "Streak", value: rewards.xpBySource.streak },
-    { label: "Puzzle of the day", value: rewards.xpBySource.potd },
+    { label: xpSettingsCopy.sourcePositions, value: rewards.xpBySource.position },
+    { label: xpSettingsCopy.sourceAccuracy, value: rewards.xpBySource.accuracy },
+    { label: xpSettingsCopy.sourceMilestones, value: rewards.xpBySource.milestone },
+    { label: xpSettingsCopy.sourceDailyGoal, value: rewards.xpBySource.dailyGoal },
+    { label: xpSettingsCopy.sourceReviews, value: rewards.xpBySource.review },
+    { label: xpSettingsCopy.sourceMastery, value: rewards.xpBySource.mastery },
+    { label: xpSettingsCopy.sourcePuzzles, value: rewards.xpBySource.puzzle },
+    { label: xpSettingsCopy.sourceStreak, value: rewards.xpBySource.streak },
+    { label: xpSettingsCopy.sourcePotd, value: rewards.xpBySource.potd },
   ];
 
   const handleSaveUsername = async () => {
@@ -596,12 +605,12 @@ export function SettingsScreen({
       >
         <h2 className="font-display text-xl font-semibold text-ink">Rewards</h2>
         <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Training progress only — levels and badges are not a chess rating.
+          {xpSettingsCopy.settingsNote}
         </p>
         <div className="mt-3 rounded-2xl bg-paper p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <p className="font-display text-2xl font-semibold text-ink">
-              Level {level.level}
+              {xpCopy.tierLevel(tierName, level.level)}
             </p>
             <p className="text-sm font-semibold text-ink-soft">
               {rewards.xp} XP total
@@ -610,19 +619,23 @@ export function SettingsScreen({
           <ProgressBar
             value={Math.round(level.fraction * 100)}
             max={100}
-            label={`Progress to level ${level.level + 1}`}
+            label={xpCopy.tierProgressLabel(level.level + 1)}
             className="mt-2"
           />
           <p className="mt-2 text-sm text-ink-soft">
-            {nextLevelXp - rewards.xp} XP to level {level.level + 1}
+            {xpCopy.toNextLevel(nextLevelXp - rewards.xp, level.level + 1)}
             {bestRetention > 0
               ? ` · Best retention ${bestRetention} ${bestRetention === 1 ? "day" : "days"}`
               : ""}
           </p>
+          <p className="mt-1 text-sm text-ink-soft">
+            {xpSettingsCopy.dailyGoal(PRACTICEXP.dailyGoal.positions)}
+          </p>
+          <p className="text-sm text-ink-soft">{xpSettingsCopy.dailyGoalNote}</p>
         </div>
 
         <Eyebrow as="p" className="mt-4">
-          XP by source
+          {xpSettingsCopy.xpBySourceHeading}
         </Eyebrow>
         <dl className="mt-2 grid grid-cols-1 gap-2 min-[300px]:grid-cols-2">
           {sourceRows.map((row) => (
@@ -736,6 +749,18 @@ export function SettingsScreen({
               chess.js
             </a>
             <p>BSD-2-Clause licence. Move legality, SAN, PGN and FEN handling.</p>
+          </li>
+          <li>
+            <p className="font-semibold text-ink">{xpSettingsCopy.creditTitle}</p>
+            <a
+              href="https://github.com/rooster117/PracticeXP"
+              target="_blank"
+              rel="noreferrer"
+              className={ABOUT_LINK_CLASS}
+            >
+              {xpSettingsCopy.creditLinkLabel}
+            </a>
+            <p>{xpSettingsCopy.creditBody}</p>
           </li>
           <li>
             <p className="font-semibold text-ink">cm-chessboard</p>
