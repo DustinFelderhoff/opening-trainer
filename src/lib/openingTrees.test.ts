@@ -126,7 +126,11 @@ describe("generated opening trees", () => {
         const nodeId = stack.pop() as string;
         if (seen.has(nodeId)) continue;
         seen.add(nodeId);
-        for (const reply of tree.nodes[nodeId].replies) stack.push(reply.child);
+        const node = tree.nodes[nodeId];
+        for (const reply of node.replies) stack.push(reply.child);
+        for (const branch of node.alternateBranches ?? []) {
+          for (const reply of branch.replies) stack.push(reply.child);
+        }
       }
       expect(seen.size).toBe(Object.keys(tree.nodes).length);
     });

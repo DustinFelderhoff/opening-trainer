@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { Chess } from "chess.js";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -6,6 +7,7 @@ import {
   type LondonContent,
 } from "../lib/londonContent";
 import { missMessage } from "../lib/londonTree";
+import { OPENING_SPECS } from "../lib/openingSpec";
 import { commitLondonNodeGrade, introduceLondonNode, isLondonNodeMastered, londonFamilyMastery, londonNodeStatus, londonPatternMastery, londonTreeMastery } from "../lib/londonSrs";
 import { emptyProgress } from "../lib/progress";
 import type { ProgressData } from "../lib/types";
@@ -1277,5 +1279,86 @@ describe("LondonTrainerView", () => {
     const out = renderView(initialTrainerState(tree, normal.id));
     expect(out).not.toContain("bg-amber-soft text-amber-text");
     expect(out).not.toContain("bg-brick-soft text-brick-text");
+  });
+
+  const openingTree = (folder: string) => {
+    const read = (name: string) =>
+      JSON.parse(
+        readFileSync(
+          new URL(`../../content/${folder}/${name}.json`, import.meta.url),
+          "utf8",
+        ),
+      );
+    return parseLondonContent(read("tree"), read("patterns"))!.tree;
+  };
+
+  it("continues into an alternate subtree and ends only at its leaf", () => {
+    let found: { tree: typeof tree; parentId: string; san: string; childId: string } | null =
+      null;
+    for (const spec of OPENING_SPECS) {
+      const candidate = openingTree(spec.contentFolder);
+      for (const node of Object.values(candidate.nodes)) {
+        for (const branch of node.alternateBranches ?? []) {
+          const child = branch.replies[0] && candidate.nodes[branch.replies[0].child];
+          if (child && child.alt && child.replies.length === 0) {
+            found = { tree: candidate, parentId: node.id, san: branch.san, childId: child.id };
+            break;
+          }
+        }
+        if (found) break;
+      }
+      if (found) break;
+    }
+    expect(found).not.toBeNull();
+    const { tree: opening, parentId, san, childId } = found!;
+    const parent = opening.nodes[parentId];
+    const move = new Chess(parent.fen).move(san);
+    const result = applyTrainerAttempt(
+      opening,
+      initialTrainerState(opening, parentId),
+      move.from,
+      move.to,
+    );
+    expect(result.outcome).toBe("correct");
+    expect(result.next.nodeId).toBe(childId);
+    expect(result.next.mode).not.toBe("leaf");
+    expect(result.next.altPlayed).toBeUndefined();
+    const child = opening.nodes[childId];
+    const follow = new Chess(child.fen).move(child.correct);
+    const ended = applyTrainerAttempt(opening, result.next, follow.from, follow.to);
+    expect(ended.outcome).toBe("correct");
+    expect(ended.next.mode).toBe("leaf");
+  });
+
+  it("ends in place on an alternative with no expanded subtree", () => {
+    let found: { tree: typeof tree; nodeId: string; san: string } | null = null;
+    for (const spec of OPENING_SPECS) {
+      const candidate = openingTree(spec.contentFolder);
+      for (const node of Object.values(candidate.nodes)) {
+        const expanded = new Set(
+          (node.alternateBranches ?? []).map((branch) => branch.san),
+        );
+        const plain = (node.lineAlternatives ?? []).find((item) => !expanded.has(item));
+        if (plain) {
+          found = { tree: candidate, nodeId: node.id, san: plain };
+          break;
+        }
+      }
+      if (found) break;
+    }
+    expect(found).not.toBeNull();
+    const { tree: opening, nodeId, san } = found!;
+    const node = opening.nodes[nodeId];
+    const move = new Chess(node.fen).move(san);
+    const result = applyTrainerAttempt(
+      opening,
+      initialTrainerState(opening, nodeId),
+      move.from,
+      move.to,
+    );
+    expect(result.outcome).toBe("correct");
+    expect(result.next.nodeId).toBe(nodeId);
+    expect(result.next.mode).toBe("leaf");
+    expect(result.next.altPlayed).toBe(san);
   });
 });

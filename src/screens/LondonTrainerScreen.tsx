@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
+import { lineAlternativeCopy } from "../copy/lineAlternatives";
 import { reviewCopy } from "../copy/review";
 import { ChessBoard, type AttemptOutcome } from "../components/ChessBoard";
 import {
@@ -40,6 +41,7 @@ import {
   type LondonTree,
 } from "../lib/londonContent";
 import {
+  alternateChild,
   correctMove,
   familyForNode,
   fenAfterMove,
@@ -323,7 +325,16 @@ export function applyTrainerAttempt(
   }
   const result = judgeMove(node, from, to);
   if (result.outcome === "correct" && result.alternative && result.san) {
-    // Another Lichess line move: correct, but the lines carry on differently, so this ends here.
+    // Another Lichess line move: continue into its own subtree when the lines carry on.
+    const child = alternateChild(tree, node, result.san);
+    if (child) {
+      return {
+        outcome: "correct",
+        next: openTrainerNode(tree, { ...state, graded: true }, child.id, progress, spec),
+        introduce: state.mode === "walkthrough",
+        grade: !state.failed,
+      };
+    }
     return {
       outcome: "correct",
       next: {
@@ -686,7 +697,7 @@ export function LondonTrainerView({
           .join(" ")
       : "";
     bodyText = state.altPlayed
-      ? `${state.altPlayed} is also played in the Lichess lines. They go on another way from here.`
+      ? lineAlternativeCopy.endText(state.altPlayed)
       : plan
         ? `Middlegame plan: ${plan.name}.${planFields ? ` ${planFields}` : ""}`
         : "Line complete. Next position is ready.";
@@ -699,7 +710,7 @@ export function LondonTrainerView({
     }
     coach = {
       heading: state.altPlayed
-        ? "Another line move"
+        ? lineAlternativeCopy.heading
         : review && review.remaining === 0
           ? reviewCopy.doneHeading
           : "Branch complete",

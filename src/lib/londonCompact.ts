@@ -161,6 +161,32 @@ export function decodeLondonCompact(
         }
         return { san: reply[0], child: reply[1] };
       });
+      let alternateBranches: Array<{ san: string; replies: Array<{ san: string; child: string }> }> | undefined;
+      if (cn.ra !== undefined) {
+        if (!Array.isArray(cn.ra)) return null;
+        alternateBranches = cn.ra.map((branch: any) => {
+          if (
+            !Array.isArray(branch) ||
+            branch.length !== 2 ||
+            typeof branch[0] !== "string" ||
+            !Array.isArray(branch[1])
+          ) {
+            throw new Error("invalid alternate branch");
+          }
+          const altReplies = branch[1].map((reply: any) => {
+            if (
+              !Array.isArray(reply) ||
+              reply.length !== 2 ||
+              typeof reply[0] !== "string" ||
+              typeof reply[1] !== "string"
+            ) {
+              throw new Error("invalid alternate reply");
+            }
+            return { san: reply[0], child: reply[1] };
+          });
+          return { san: branch[0], replies: altReplies };
+        });
+      }
       nodes[id] = {
         id,
         family: null,
@@ -183,6 +209,8 @@ export function decodeLondonCompact(
         ...(Array.isArray(cn.la)
           ? { lineAlternatives: cn.la.filter((san: unknown): san is string => typeof san === "string") }
           : {}),
+        ...(alternateBranches ? { alternateBranches } : {}),
+        ...(cn.alt === 1 ? { alt: true } : {}),
         replies,
         terminal: replies.length === 0,
         ...(cn.mg ? { middlegamePlan: cn.mg } : {}),
@@ -195,6 +223,11 @@ export function decodeLondonCompact(
       if (node.parent !== null && !nodes[node.parent]) return null;
       for (const reply of node.replies) {
         if (!nodes[reply.child]) return null;
+      }
+      for (const branch of node.alternateBranches ?? []) {
+        for (const reply of branch.replies) {
+          if (!nodes[reply.child]) return null;
+        }
       }
       if (typeof node.why !== "string" || typeof node.prompt !== "string") return null;
     }
@@ -212,7 +245,12 @@ export function decodeLondonCompact(
         seen.add(id);
         for (const reply of nodes[id].replies) stack.push(reply.child);
       }
-      const list = [...seen];
+      const list =
+        family.id === "other-lines"
+          ? Object.values(nodes)
+              .filter((node) => node.alt)
+              .map((node) => node.id)
+          : [...seen];
       for (const id of list) {
         const node = nodes[id];
         node.families.push(family.id);

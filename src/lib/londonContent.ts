@@ -48,6 +48,12 @@ export interface LondonAlias {
   fromId?: string;
 }
 
+/** Replies after another Lichess line move; each leads to a position in its own subtree. */
+export interface LondonAlternateBranch {
+  san: string;
+  replies: LondonReply[];
+}
+
 export interface LondonNode {
   id: string;
   family: string | null;
@@ -73,8 +79,12 @@ export interface LondonNode {
     | "side-lesson";
   engine: LondonEngineLine;
   alternatives: LondonAlternative[];
-  /** Other moves the Lichess lines make here; accepted as correct, but the position ends there. */
+  /** Other moves the Lichess lines make here; accepted as correct. */
   lineAlternatives?: string[];
+  /** Expanded continuations for qualifying alternatives; absent when the lines stop here. */
+  alternateBranches?: LondonAlternateBranch[];
+  /** True for positions reached only through an alternative line move ("Other lines"). */
+  alt?: boolean;
   replies: LondonReply[];
   terminal: boolean;
   middlegamePlan?: string;
@@ -356,6 +366,27 @@ function isValidNode(
     )
   ) {
     return false;
+  }
+  if (value.alt !== undefined && typeof value.alt !== "boolean") return false;
+  if (value.alternateBranches !== undefined) {
+    if (
+      !Array.isArray(value.alternateBranches) ||
+      !value.alternateBranches.every(
+        (branch) =>
+          isRecord(branch) &&
+          isString(branch.san) &&
+          Array.isArray(branch.replies) &&
+          branch.replies.every(
+            (reply) =>
+              isRecord(reply) &&
+              isString(reply.san) &&
+              isString(reply.child) &&
+              isRecord(nodes[reply.child]),
+          ),
+      )
+    ) {
+      return false;
+    }
   }
   if (typeof value.terminal !== "boolean") return false;
   if (value.family !== null && !isString(value.family)) return false;

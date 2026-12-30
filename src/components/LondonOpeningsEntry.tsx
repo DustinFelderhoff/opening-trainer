@@ -28,7 +28,11 @@ export interface LondonOpeningsEntryProps {
 }
 
 /** How a family's first reply reads: `1...d5` for a White opening, `2.d4` for a Black one. */
-function familyMoveLabel(spec: OpeningSpec, family: { firstMove: string; label: string }): string {
+function familyMoveLabel(
+  spec: OpeningSpec,
+  family: { id?: string; firstMove: string; label: string },
+): string {
+  if (family.id === "other-lines") return family.label;
   return spec.id === LONDON_SPEC.id ? `1...${family.firstMove}` : family.label;
 }
 

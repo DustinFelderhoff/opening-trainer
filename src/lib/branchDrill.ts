@@ -120,6 +120,19 @@ export function branchScenarios(
  * Rebuilds a scenario from its id at the given depth. A shorter id is extended
  * along the main reply; a longer one is cut.
  */
+function linkToChild(
+  node: LondonNode,
+  childId: string,
+): { san: string; child: string } | undefined {
+  const main = node.replies.find((reply) => reply.child === childId);
+  if (main) return main;
+  for (const branch of node.alternateBranches ?? []) {
+    const alternate = branch.replies.find((reply) => reply.child === childId);
+    if (alternate) return alternate;
+  }
+  return undefined;
+}
+
 export function scenarioById(
   tree: LondonTree,
   id: string,
@@ -129,14 +142,12 @@ export function scenarioById(
   const ids = id.split(">");
   if (!root || ids.some((part) => !tree.nodes[part])) return null;
   const limit = maxNodesFor(depth);
-  const first = root.replies.find((reply) => reply.child === ids[0]);
+  const first = linkToChild(root, ids[0]);
   if (!first) return null;
   const nodes = [ids[0]];
   const replies = [first.san];
   for (let i = 1; i < ids.length; i += 1) {
-    const link = tree.nodes[nodes[i - 1]].replies.find(
-      (reply) => reply.child === ids[i],
-    );
+    const link = linkToChild(tree.nodes[nodes[i - 1]], ids[i]);
     if (!link) return null;
     nodes.push(ids[i]);
     replies.push(link.san);
@@ -596,20 +607,36 @@ export function runAttempt(
     };
   }
   if (result.outcome !== "correct") return { outcome: "ignored", run, grade: null };
-  // Another move the Lichess lines make here is correct too; the lines go on differently from it,
-  // so the book ends and the live engine plays on from that position.
+  // Another move the Lichess lines make here is correct too. When the lines carry on with it,
+  // follow its own subtree; otherwise the book (or chosen depth) ends here.
   const playedSan = result.alternative && result.san ? result.san : node.correct;
   const fen = fenAfterMove(node.fen, playedSan);
   const lastMove = result.uci
     ? { from: result.uci.slice(0, 2), to: result.uci.slice(2, 4), san: playedSan }
     : null;
-  const hasBook = !result.alternative && run.step + 1 < scenario.nodes.length;
+  let alternateScenarioId: string | null = null;
+  if (result.alternative && result.san) {
+    const prefix = scenario.nodes.slice(0, run.step + 1);
+    if (prefix.length + 1 <= maxNodesFor(run.depth)) {
+      const branch = (node.alternateBranches ?? []).find(
+        (item) => item.san === result.san,
+      );
+      const reply = branch?.replies.find(
+        (item) => tree.nodes[item.child] && !prefix.includes(item.child),
+      );
+      if (reply) alternateScenarioId = [...prefix, reply.child].join(">");
+    }
+  }
+  const hasBook =
+    alternateScenarioId !== null ||
+    (!result.alternative && run.step + 1 < scenario.nodes.length);
   const moveNo = hasBook ? run.moveNo : run.moveNo + 1;
   const goesOn = !hasBook && playsOn(run, fen);
   return {
     outcome: "correct",
     run: {
       ...run,
+      scenarioId: alternateScenarioId ?? run.scenarioId,
       fen,
       lastMove,
       phase: hasBook || goesOn ? "reply" : "done",

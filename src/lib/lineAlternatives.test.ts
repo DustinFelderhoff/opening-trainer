@@ -1,10 +1,19 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { Chess } from "chess.js";
 import { describe, expect, it } from "vitest";
 import { parseLondonContent } from "./londonContent";
-import { judgeMove } from "./londonTree";
+import { judgeMove, teachingSequence } from "./londonTree";
 import { OPENING_SPECS } from "./openingSpec";
-import { branchScenarios, runAttempt, runReply, startRun } from "./branchDrill";
+import {
+  branchScenarios,
+  runAttempt,
+  runNode,
+  runReply,
+  scenarioById,
+  startRun,
+} from "./branchDrill";
+
 
 function load(folder: string) {
   const read = (name: string) => {
@@ -66,6 +75,88 @@ describe("other Lichess line moves are accepted", () => {
     // The position after the alternative, never the taught move.
     expect(result.run.fen).toBe(fenAfter(node.fen, alt));
     expect(result.run.phase === "reply" || result.run.phase === "done").toBe(true);
+  });
+
+  it("expanded alternate branches are tagged, reachable and kept after main lines", () => {
+    for (const spec of OPENING_SPECS) {
+      const tree = load(spec.contentFolder)!.tree;
+      const altNodes = Object.values(tree.nodes).filter((node) => node.alt);
+      expect(altNodes.length, spec.id).toBeGreaterThan(0);
+      for (const node of Object.values(tree.nodes)) {
+        for (const branch of node.alternateBranches ?? []) {
+          expect(node.lineAlternatives, `${node.id} ${branch.san}`).toContain(branch.san);
+          expect(branch.replies.length, `${node.id} ${branch.san}`).toBeGreaterThan(0);
+          for (const reply of branch.replies) {
+            expect(tree.nodes[reply.child], `${node.id} ${branch.san} ${reply.san}`).toBeTruthy();
+          }
+        }
+      }
+      const ordered = teachingSequence(tree);
+      const lastMain = ordered.map((node) => Boolean(node.alt)).lastIndexOf(false);
+      const firstAlt = ordered.map((node) => Boolean(node.alt)).indexOf(true);
+      expect(firstAlt, spec.id).toBeGreaterThan(lastMain);
+      // The appended family comes after every main-line family.
+      const lastFamily = tree.families[tree.families.length - 1];
+      expect(lastFamily.id).toBe("other-lines");
+      expect(lastFamily.label).toBe("Other lines");
+      expect(lastFamily.teachingOrder).toBe(tree.families.length);
+      for (const node of altNodes) {
+        expect(node.families, node.id).toContain("other-lines");
+        expect(node.positionKey.length).toBeGreaterThan(0);
+        if (node.id !== "root") {
+          const expected = `x-${createHash("sha1").update(node.positionKey).digest("hex").slice(0, 8)}`;
+          expect(node.id, node.id).toBe(expected);
+        }
+      }
+    }
+  });
+
+  it("the replies drill continues into the alternate subtree after the opponent replies", () => {
+    let found: {
+      tree: typeof caro.tree;
+      scenario: ReturnType<typeof branchScenarios>[number];
+      index: number;
+      san: string;
+      childId: string;
+    } | null = null;
+    for (const spec of OPENING_SPECS) {
+      const tree = load(spec.contentFolder)!.tree;
+      for (const scenario of branchScenarios(tree, 8)) {
+        for (let index = 0; index < scenario.nodes.length; index += 1) {
+          const node = tree.nodes[scenario.nodes[index]];
+          for (const branch of node.alternateBranches ?? []) {
+            if (branch.replies.length > 0) {
+              found = { tree, scenario, index, san: branch.san, childId: branch.replies[0].child };
+              break;
+            }
+          }
+          if (found) break;
+        }
+        if (found) break;
+      }
+      if (found) break;
+    }
+    expect(found).not.toBeNull();
+    const { tree, scenario, index, san, childId } = found!;
+    const depth = 8;
+    let run = startRun(tree, scenario, depth);
+    for (let step = 0; step < index; step += 1) {
+      const node = tree.nodes[scenario.nodes[step]];
+      const move = new Chess(node.fen).move(node.correct);
+      const played = runAttempt(tree, scenario, run, move.from, move.to);
+      run = runReply(tree, scenario, played.run);
+    }
+    const node = tree.nodes[scenario.nodes[index]];
+    const alt = new Chess(node.fen).move(san);
+    const played = runAttempt(tree, scenario, run, alt.from, alt.to);
+    expect(played.outcome).toBe("correct");
+    expect(played.run.engine).toBe(false);
+    expect(played.run.phase).toBe("reply");
+    const next = scenarioById(tree, played.run.scenarioId, depth);
+    expect(next).not.toBeNull();
+    expect(next!.nodes[next!.nodes.length - 1]).toBe(childId);
+    const replied = runReply(tree, next!, played.run);
+    expect(runNode(tree, next!, replied)?.id).toBe(childId);
   });
 });
 

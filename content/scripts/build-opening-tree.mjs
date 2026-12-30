@@ -39,6 +39,11 @@ const OUT_DIR = path.dirname(specPath);
 const OFFLINE = flag("offline");
 const MAX_NODES = Number(option("max-nodes") ?? SPEC.maxNodes ?? 400);
 const LEARNER = SPEC.side === "white" ? "w" : "b";
+// Alternative line moves (`la`) become learnable subtrees when masters play them often enough.
+// These are builder defaults, never a cap on what the learner may practise.
+const ALT_SHARE_CUTOFF = Number(option("alt-share") ?? SPEC.altShare ?? 0.1);
+const ALT_DEPTH_CAP = Number(option("alt-depth") ?? SPEC.altDepth ?? 8);
+const OTHER_LINES_FAMILY = "other-lines";
 
 // ---------- helpers ----------
 
@@ -134,6 +139,12 @@ for (const row of lines) {
 
 const explorerPath = path.join(OUT_DIR, "explorer-cache.json");
 const explorerCache = existsSync(explorerPath) ? JSON.parse(readFileSync(explorerPath, "utf8")) : {};
+// Same-board fallback for alternative-move shares (exact FEN first).
+const explorerByBoard = new Map();
+for (const [fen, entry] of Object.entries(explorerCache)) {
+  const board = fen.split(" ").slice(0, 4).join(" ");
+  if (!explorerByBoard.has(board)) explorerByBoard.set(board, entry);
+}
 let explorerDirty = false;
 let lastRequest = 0;
 let networkFailures = 0;
@@ -167,6 +178,8 @@ async function explorer(fen) {
         })),
       };
       explorerCache[fen] = entry;
+      const board = fen.split(" ").slice(0, 4).join(" ");
+      if (!explorerByBoard.has(board)) explorerByBoard.set(board, entry);
       explorerDirty = true;
       if (explorerDirty && Object.keys(explorerCache).length % 20 === 0) saveExplorer();
       return entry;
@@ -195,6 +208,7 @@ const engine = new Engine({ hashMb: 64 });
 async function analyse(fen, depth) {
   const key = `${fen}|${depth}|${SPEC.multiPv}`;
   if (evalCache[key]) return evalCache[key];
+  await engine.start();
   const result = await engine.analyse(fen, { depth, multipv: SPEC.multiPv, timeoutMs: 120000 });
   const lines = result.lines.map((line) => ({ u: line.pvUci[0], cp: cpOf(line.score) }));
   evalCache[key] = lines;
@@ -487,8 +501,285 @@ async function processNode(item) {
   });
 }
 
+// ---------- other lines (alternative Lichess line moves) ----------
+// Every alternative move (`la`) that masters play at or above ALT_SHARE_CUTOFF gets its own
+// subtree built from the same Lichess lines, up to ALT_DEPTH_CAP plies from the branch node.
+// The explorer cache only supplies the game share; it never adds a move.
+
+function statsShare(entry, san) {
+  if (!entry || !(entry.total > 0)) return null;
+  const move = entry.moves.find((item) => item.san === san);
+  if (!move) return 0;
+  return move.n / entry.total;
+}
+
+function lineInfoFor(moves) {
+  const chess = replay(moves);
+  const key = positionKey(chess);
+  const fen = chess.fen();
+  const orderingStats = moves.length <= SPEC.extPlies ? explorerCache[fen] ?? null : null;
+  const book = new Map();
+  for (const [san, count] of nextByPos.get(key) ?? []) book.set(san, { lines: count, games: 0 });
+  if (orderingStats && orderingStats.total > 0) {
+    for (const move of orderingStats.moves) {
+      if (move.n / orderingStats.total >= SPEC.minShare) {
+        const entry = book.get(move.san) ?? { lines: 0, games: 0 };
+        entry.games = move.n;
+        book.set(move.san, entry);
+      }
+    }
+  }
+  const lineMoves = [...(nextByPos.get(key) ?? [])]
+    .filter(([san]) => {
+      try {
+        new Chess(fen).move(san);
+        return true;
+      } catch {
+        return false;
+      }
+    })
+    .sort(
+      (a, b) =>
+        b[1] - a[1] || (book.get(b[0])?.games ?? 0) - (book.get(a[0])?.games ?? 0) || a[0].localeCompare(b[0]),
+    );
+  const chosen = forced.has(key) ? forced.get(key) : lineMoves[0]?.[0];
+  if (!chosen) throw new Error(`no line move at ${fen} (${SPEC.id})`);
+  const la = lineMoves.map(([san]) => san).filter((san) => san !== chosen);
+  const shareEntry = explorerCache[fen] ?? explorerByBoard.get(key) ?? null;
+  const shareMap = new Map();
+  for (const san of la) shareMap.set(san, statsShare(shareEntry, san));
+  return { key, fen, chosen, la, lineMoves, shareMap };
+}
+
+function repliesAfter(movesBefore, moveSan) {
+  const before = replay(movesBefore);
+  const after = new Chess(before.fen());
+  after.move(moveSan);
+  const afterKey = positionKey(after);
+  const replies = new Map();
+  for (const [san, count] of nextByPos.get(afterKey) ?? []) replies.set(san, { lines: count, games: 0 });
+  const opponentStats = movesBefore.length + 1 <= SPEC.extPlies ? explorerCache[after.fen()] ?? null : null;
+  if (opponentStats) {
+    for (const entry of opponentStats.moves) {
+      const known = replies.get(entry.san);
+      if (known) known.games = entry.n;
+    }
+  }
+  const ordered = [...replies.entries()].sort(
+    (a, b) => b[1].games - a[1].games || b[1].lines - a[1].lines || a[0].localeCompare(b[0]),
+  );
+  const replyIndex = movesBefore.length + 1;
+  const out = [];
+  for (const [san, weight] of ordered) {
+    if (replyIndex < SPEC.startMoves.length && san !== SPEC.startMoves[replyIndex]) continue;
+    let next;
+    try {
+      next = new Chess(after.fen());
+      next.move(san);
+    } catch {
+      continue;
+    }
+    if (next.moves().length === 0) continue;
+    const childKey = positionKey(next);
+    const carryOn = [...(nextByPos.get(childKey) ?? [])].some(([mv]) => {
+      try {
+        new Chess(next.fen()).move(mv);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (!carryOn && !forced.has(childKey)) continue;
+    out.push({ san, childKey, childMoves: [...movesBefore, moveSan, san], games: weight.games, lines: weight.lines });
+  }
+  return out;
+}
+
+function buildExtraNode(extra) {
+  const { moves, info } = extra;
+  const chosen = info.chosen;
+  const fen = replay(moves).fen();
+  const move = new Chess(fen).move(chosen);
+  const after = new Chess(fen);
+  after.move(chosen);
+  const afterKey = positionKey(after);
+  const name = specificName(nameByPos.get(afterKey)) ?? specificName(nameByPos.get(info.key));
+  const depth = moves.length <= SPEC.earlyPlies ? SPEC.depthEarly : SPEC.depthLate;
+  let e;
+  let al = [];
+  const evalKey = `${fen}|${depth}|${SPEC.multiPv}`;
+  if (evalCache[evalKey]) {
+    const options = [];
+    for (const row of evalCache[evalKey]) {
+      try {
+        const board = new Chess(fen);
+        const mv = board.move({ from: row.u.slice(0, 2), to: row.u.slice(2, 4), promotion: row.u[4] });
+        options.push({ san: mv.san, cp: row.cp });
+      } catch {
+        // ignore an unreadable cached engine line
+      }
+    }
+    if (options.length > 0) {
+      const best = options[0];
+      const found = options.find((option) => option.san === chosen);
+      let chosenCp = found?.cp;
+      if (chosenCp === undefined) {
+        const replyDepth = Math.max(8, depth - 2);
+        const reply = evalCache[`${after.fen()}|${replyDepth}|${SPEC.multiPv}`];
+        chosenCp = reply && reply.length ? -reply[0].cp : best.cp - 60;
+      }
+      e = {
+        d: depth,
+        bm: best.san,
+        bc: best.cp,
+        pc: chosenCp,
+        lc: Math.max(0, best.cp - chosenCp),
+        lb: null,
+        ln: 1,
+      };
+      al = options
+        .filter((option) => option.san !== chosen)
+        .slice(0, 3)
+        .map((option) => [option.san, option.cp, Math.max(0, best.cp - option.cp)]);
+    }
+  }
+  if (!e) {
+    // No cached entry: keep a deterministic line-only card (no engine run).
+    e = { d: depth, bm: chosen, bc: 30, pc: 30, lc: 0, lb: null, ln: 1 };
+    al = [];
+  }
+  return {
+    p: extra.parentId,
+    m: moves,
+    c: chosen,
+    pt: classify(move),
+    w: reasonFor(move, name),
+    e,
+    al,
+    ...(info.lineMoves.length > 1 ? { la: info.la } : {}),
+    r: extra.mainChildren.map((child) => [child.san, child.childId]),
+    alt: 1,
+  };
+}
+
+function specificName(value) {
+  return value && value.includes(": ") ? value : null;
+}
+
+function expandOtherLines() {
+  const refs = new Map(); // position key -> baseline or extra node
+  for (const [id, node] of nodes) {
+    const info = lineInfoFor(node.m);
+    refs.set(info.key, { kind: "baseline", id, key: info.key, moves: node.m, info });
+  }
+  const extras = new Map(); // position key -> extra node state
+  const altLinks = new Map(); // source node id -> [{ altSan, replies: [{ san, childId }] }]
+  const altQueue = [];
+  const mainQueue = [];
+  const altQueued = new Set();
+
+  const queueAlt = (key) => {
+    if (altQueued.has(key)) return;
+    altQueued.add(key);
+    altQueue.push(key);
+  };
+
+  const ensureExtra = (childKey, childMoves, parentId, allowance, info) => {
+    const ref = refs.get(childKey);
+    if (ref) {
+      if (ref.kind === "extra" && allowance > ref.extra.allowance) {
+        ref.extra.allowance = allowance;
+        if (allowance > ref.extra.expandedAllowance) mainQueue.push(childKey);
+      }
+      return ref;
+    }
+    const id = nodeIdFor(childKey);
+    const extra = {
+      id,
+      key: childKey,
+      moves: childMoves,
+      info: info ?? lineInfoFor(childMoves),
+      parentId,
+      allowance,
+      expandedAllowance: -Infinity,
+      mainChildren: [],
+    };
+    const extraRef = { kind: "extra", id, key: childKey, moves: childMoves, info: extra.info, extra };
+    extras.set(childKey, extra);
+    refs.set(childKey, extraRef);
+    mainQueue.push(childKey);
+    queueAlt(childKey);
+    return extraRef;
+  };
+
+  const addAltLink = (sourceId, altSan, replies) => {
+    if (replies.length === 0) return;
+    const list = altLinks.get(sourceId) ?? [];
+    list.push({ altSan, replies });
+    altLinks.set(sourceId, list);
+  };
+
+  const processAlt = (key) => {
+    const ref = refs.get(key);
+    if (!ref) return;
+    const info = ref.info;
+    if (!info || info.la.length === 0) return;
+    const movePly = ref.moves.length;
+    const branchAllowance = movePly + ALT_DEPTH_CAP;
+    const childPly = movePly + 2;
+    if (childPly > branchAllowance) return;
+    for (const altSan of info.la) {
+      const share = info.shareMap.get(altSan);
+      if (share === null || share === undefined) continue;
+      if (share < ALT_SHARE_CUTOFF) continue;
+      const replies = repliesAfter(ref.moves, altSan);
+      const included = [];
+      for (const reply of replies) {
+        if (childPly > branchAllowance) continue;
+        const res = ensureExtra(reply.childKey, reply.childMoves, ref.id, branchAllowance, null);
+        included.push({ san: reply.san, childId: res.id });
+      }
+      addAltLink(ref.id, altSan, included);
+    }
+  };
+
+  const processMain = (key) => {
+    const ref = refs.get(key);
+    if (!ref || ref.kind !== "extra") return;
+    const extra = ref.extra;
+    if (!(extra.allowance > extra.expandedAllowance)) return;
+    extra.expandedAllowance = extra.allowance;
+    const childPly = extra.moves.length + 2;
+    if (childPly > extra.allowance) return;
+    const replies = repliesAfter(extra.moves, extra.info.chosen);
+    for (const reply of replies) {
+      const res = ensureExtra(reply.childKey, reply.childMoves, extra.id, extra.allowance, null);
+      if (!extra.mainChildren.some((child) => child.san === reply.san && child.childId === res.id)) {
+        extra.mainChildren.push({ san: reply.san, childId: res.id });
+      }
+    }
+  };
+
+  for (const ref of refs.values()) {
+    if (ref.kind === "baseline") queueAlt(ref.key);
+  }
+  while (altQueue.length > 0 || mainQueue.length > 0) {
+    while (altQueue.length > 0) processAlt(altQueue.shift());
+    while (mainQueue.length > 0) processMain(mainQueue.shift());
+  }
+
+  for (const extra of extras.values()) {
+    nodes.set(extra.id, buildExtraNode(extra));
+  }
+  for (const [sourceId, links] of altLinks) {
+    const node = nodes.get(sourceId);
+    if (!node) continue;
+    node.ra = links.map((link) => [link.altSan, link.replies.map((reply) => [reply.san, reply.childId])]);
+  }
+  return extras;
+}
+
 async function main() {
-  await engine.start();
   enqueue(SPEC.rootMoves);
   let done = 0;
   while (queue.length > 0) {
@@ -498,7 +789,7 @@ async function main() {
     done += 1;
     if (done % 10 === 0) console.log(`nodes ${done}, queued ${queue.length}`);
   }
-  await engine.close();
+  if (engine.proc) await engine.close();
   saveEval();
   saveExplorer();
 
@@ -510,6 +801,8 @@ async function main() {
     }
   }
   nodes.get("root").p = null;
+
+  const extras = expandOtherLines();
 
   // Families: one per opponent reply at the first position where the opponent can choose
   // (the "hub"), most played first. Before the hub the opening's defining moves are fixed.
@@ -542,6 +835,20 @@ async function main() {
       _games: games,
     };
   });
+
+  if (extras.size > 0) {
+    // Alternate line subtrees are taught only after every main-line family.
+    families.push({
+      id: OTHER_LINES_FAMILY,
+      firstMove: "Other lines",
+      label: "Other lines",
+      note: "More moves the Lichess lines play, with their replies.",
+      rootNode: extras.values().next().value.id,
+      teachingOrder: families.length + 1,
+      ownCount: 0,
+      _games: 0,
+    });
+  }
 
   // Coverage of the dataset lines by the tree.
   const coverage = [];
@@ -679,7 +986,7 @@ main().catch(async (error) => {
   try {
     saveEval();
     saveExplorer();
-    await engine.close();
+    if (engine.proc) await engine.close();
   } catch {
     // ignore
   }

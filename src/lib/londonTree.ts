@@ -6,6 +6,7 @@ import type {
   LondonNode,
   LondonPattern,
   LondonPatterns,
+  LondonReply,
   LondonSideFamily,
   LondonSideLesson,
   LondonTree,
@@ -145,6 +146,27 @@ export function judgeMove(
   return judgeMoveAt(node.fen, node.correct, from, to, promotion, node.lineAlternatives);
 }
 
+/** First opponent reply after another line move, when that move has an expanded subtree. */
+export function alternateReply(
+  tree: LondonTree,
+  node: LondonNode,
+  san: string,
+): LondonReply | null {
+  const branch = (node.alternateBranches ?? []).find((item) => item.san === san);
+  if (!branch) return null;
+  return branch.replies.find((reply) => Boolean(tree.nodes[reply.child])) ?? null;
+}
+
+/** The node reached after another line move and the opponent's first reply. */
+export function alternateChild(
+  tree: LondonTree,
+  node: LondonNode,
+  san: string,
+): LondonNode | null {
+  const reply = alternateReply(tree, node, san);
+  return reply ? (tree.nodes[reply.child] ?? null) : null;
+}
+
 /** Families in teachingOrder (`...d5` first). */
 export function orderedFamilies(tree: LondonTree): LondonFamily[] {
   const order = new Map(
@@ -241,6 +263,10 @@ export function teachingSequence(tree: LondonTree): LondonNode[] {
   }
   for (const family of orderedFamilies(tree)) {
     visit(family.rootNode);
+  }
+  // Alternate line positions come after every main-line family, in their stored order.
+  for (const node of Object.values(tree.nodes)) {
+    if (node.alt && !seen.has(node.id)) visit(node.id);
   }
   sequenceCache.set(tree, out);
   return out;
