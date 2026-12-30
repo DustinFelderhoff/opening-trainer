@@ -1,4 +1,4 @@
-import { withTimeout } from "./moveTimeout";
+import { abortError, withTimeout } from "./moveTimeout";
 import {
   MAIA_MOVE_TIMEOUT_MS,
   PLAY_ON_ELO,
@@ -48,12 +48,6 @@ export interface PlayOnDeps {
 
 const UCI_RE = /^[a-h][1-8][a-h][1-8][qrbn]?$/;
 
-function makeAbortError(): Error {
-  const error = new Error("Play on request aborted.");
-  error.name = "AbortError";
-  return error;
-}
-
 /** Number of plies already played in a FEN (0 for the starting position). */
 export function maiaPlyCount(fen: string): number {
   const parts = fen.trim().split(/\s+/);
@@ -80,7 +74,7 @@ export async function playOnMove(
   deps: PlayOnDeps,
 ): Promise<string> {
   const { signal } = options;
-  if (signal?.aborted) throw makeAbortError();
+  if (signal?.aborted) throw abortError();
   const engineEasy = (child?: AbortSignal) =>
     deps.engineMove(fen, {
       elo: PLAY_ON_ELO.easy,
@@ -95,7 +89,7 @@ export async function playOnMove(
     );
   } catch (error) {
     if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
-    return withTimeout((child) => engineEasy(child), PLAY_ON_RETRY_TIMEOUT_MS, signal);
+    return withTimeout(engineEasy, PLAY_ON_RETRY_TIMEOUT_MS, signal);
   }
 }
 
@@ -143,7 +137,7 @@ async function dispatchPlayOnMove(
       signal,
       timeoutMs: MAIA_MOVE_TIMEOUT_MS,
     });
-    if (signal?.aborted) throw makeAbortError();
+    if (signal?.aborted) throw abortError();
     if (typeof uci !== "string" || !UCI_RE.test(uci.trim())) {
       throw new Error("Human-like opponent returned no move.");
     }

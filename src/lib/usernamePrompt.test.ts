@@ -15,7 +15,7 @@ vi.mock("./storage", async (importOriginal) => {
 });
 
 import { emptyProgress } from "./progress";
-import { exportJSON } from "./storage";
+import { exportJSON } from "./progressExport";
 import {
   USERNAME_PROMPT_KEY,
   dismissUsernamePrompt,

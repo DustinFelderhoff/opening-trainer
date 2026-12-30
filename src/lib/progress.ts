@@ -123,17 +123,9 @@ function isRetiredLondonCard(lineId: string): boolean {
   return nodeId.startsWith("side:") || RETIRED_MOVE_CHANGED_LONDON_IDS.has(nodeId);
 }
 
-/** The clean pass a position already earned today, if any (any grading mode). */
-export function cleanPassToday(
-  reviews: ReviewEntry[],
-  lineId: string,
-  today: string,
-): ReviewEntry | null {
-  return (
-    reviews.find(
-      (review) => review.lineId === lineId && review.date === today && review.passed,
-    ) ?? null
-  );
+/** Positions with a clean pass today (any grading mode). */
+export function cleanPassesToday(reviews: ReviewEntry[], today: string): Set<string> {
+  return new Set(reviews.filter((r) => r.date === today && r.passed).map((r) => r.lineId));
 }
 
 /** Line ids of due cards (repertoire + London tree nodes), most overdue first. */
@@ -145,11 +137,7 @@ export function dueLineIds(
   const known = knownLineIds(repertoire);
   // A clean pass today already advanced this position; a stale or imported due
   // date must not put it back in the queue for a same-day re-pass.
-  const passedToday = new Set(
-    progress.reviews
-      .filter((review) => review.date === today && review.passed)
-      .map((review) => review.lineId),
-  );
+  const passedToday = cleanPassesToday(progress.reviews, today);
   return Object.values(progress.cards)
     .filter(
       (card) =>
@@ -386,9 +374,9 @@ export function commitGrade(
   const base = existing ?? newCard(lineId, today);
   // One clean pass per position per local day grows the interval once. A late
   // or repeated attempt is graded as practice: no second growth, XP or streak day.
-  const repeatCleanPass = passed && cleanPassToday(progress.reviews, lineId, today) !== null;
-  const effectiveMode: ReviewMode = repeatCleanPass ? "practice" : mode;
-  const card = grade(base, passed, today, repeatCleanPass);
+  const repeat = passed && cleanPassesToday(progress.reviews, today).has(lineId);
+  if (repeat) mode = "practice";
+  const card = repeat ? base : grade(base, passed, today);
   const alreadyIntroduced = progress.introduced[lineId] !== undefined;
   const firstIntroduction = !existing && !alreadyIntroduced;
   const introduced = alreadyIntroduced
@@ -397,7 +385,7 @@ export function commitGrade(
   // A Day is kept only by a graded Today-queue attempt on a due/new item; solo
   // practice and non-due re-drills never touch the streak or grace bookkeeping.
   const dueBeforeAttempt = existing ? existing.due <= today : true;
-  const qualifiesForStreak = effectiveMode === "session" && dueBeforeAttempt;
+  const qualifiesForStreak = mode === "session" && dueBeforeAttempt;
   const meta = progress.streakMeta ?? emptyStreakMeta();
   const streakResult = qualifiesForStreak
     ? recordKeptDay(progress.streak, meta, today)
@@ -408,14 +396,14 @@ export function commitGrade(
     lineId,
     date: today,
     passed,
-    mode: effectiveMode,
+    mode: mode,
     timestamp,
   };
   const cards = { ...progress.cards, [lineId]: card };
   const reviews = [...progress.reviews, review];
   const oldRewards = progress.rewards ?? emptyRewards();
   let rewards: RewardsData = oldRewards;
-  if (effectiveMode === "session") {
+  if (mode === "session") {
     // PracticeXP economy (work/xp/practicexp-economy-20261229.md):
     // one payout per position per local day, clean pass only; legacy position
     // awarders (review, mastery +50, streak gate) no longer run here.
@@ -423,7 +411,7 @@ export function commitGrade(
     const attempt = applyPositionAttempt(candidate, {
       subject: lineId,
       day: today,
-      mode: effectiveMode,
+      mode: mode,
       outcome: passed ? "pass" : "miss",
       intervalAfterDays: card.intervalDays,
       firstEverPass: base.reps === 0,

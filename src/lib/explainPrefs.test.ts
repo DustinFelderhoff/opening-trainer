@@ -109,9 +109,7 @@ describe("explainPrefs", () => {
   });
 
   it("does not touch progress data helpers", async () => {
-    const storage = await vi.importActual<typeof import("./storage")>("./storage");
     expect("saveProgress" in mocks).toBe(false);
-    expect(typeof storage.exportJSON).toBe("function");
     mocks.setMetaValue.mockResolvedValueOnce(undefined);
     await writeExplainPref("explainOpeningLessons", false);
     expect(mocks.setMetaValue).toHaveBeenCalledWith("explainOpeningLessons", false);

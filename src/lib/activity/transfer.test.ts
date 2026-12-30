@@ -1,6 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { clearProgress, exportJSON, importedActivity, importJSON } from "../storage";
+import { exportJSON } from "../progressExport";
+import { clearProgress, importedActivity, importJSON } from "../storage";
 import { makeEvent, POSITION_ATTEMPT } from "./model";
 import { syncMilestones } from "./milestones";
 import { countEvents, loadAllStats, loadDayRollups, recordEvents } from "./store";

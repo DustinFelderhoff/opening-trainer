@@ -16,7 +16,7 @@ import {
   TrashIcon,
   UploadIcon,
 } from "../components/Icons";
-import { exportProgressJSON, importedActivity, progressSummary, readProgressFile } from "../lib/storage";
+import { importedActivity, progressSummary, readProgressFile } from "../lib/storage";
 import {
   coachPackStatusLine,
   type CoachPack,
@@ -219,6 +219,7 @@ export function SettingsScreen({
         .catch(() => undefined);
       // Read the saved snapshot (and wait for any in-flight save): the Export
       // button can be tapped before the app's async progress load has settled.
+      const { exportProgressJSON } = await import("../lib/progressExport");
       const json = await exportProgressJSON(new Date(), activity, __APP_VERSION__);
       const blob = new Blob([json], { type: "application/json" });
       const url = URL.createObjectURL(blob);

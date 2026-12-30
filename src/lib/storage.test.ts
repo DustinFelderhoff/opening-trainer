@@ -1,6 +1,6 @@
+import { exportJSON } from "./progressExport";
 import { describe, expect, it } from "vitest";
 import {
-  exportJSON,
   importJSON,
   NEWER_DATABASE_MESSAGE,
   progressSummary,

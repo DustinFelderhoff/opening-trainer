@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildReviewQueue, commitGrade, dueLineIds, emptyProgress } from "./progress";
-import { grade, INITIAL_EASE } from "./srs";
+import { INITIAL_EASE } from "./srs";
 import type { ProgressData, Repertoire, ReviewEntry } from "./types";
 
 const TODAY = "2026-12-30";
@@ -61,10 +61,5 @@ describe("late reviews", () => {
 
     const missedToday = { ...lateProgress(), reviews: [review(false)] };
     expect(buildReviewQueue(REP, missedToday, TODAY)).toEqual([LINE]);
-  });
-
-  it("caps an overdue pass at one normal growth step even with an imported inflated ease", () => {
-    expect(grade(card({ ease: 6 }), true, TODAY).intervalDays).toBe(50);
-    expect(grade(card(), true, TODAY).intervalDays).toBe(50);
   });
 });

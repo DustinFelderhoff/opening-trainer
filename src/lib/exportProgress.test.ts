@@ -1,10 +1,9 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { emptyProgress } from "./progress";
+import { exportJSON, exportProgressJSON } from "./progressExport";
 import {
   clearProgress,
-  exportJSON,
-  exportProgressJSON,
   importJSON,
   loadProgress,
   saveProgress,

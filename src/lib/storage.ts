@@ -35,7 +35,7 @@ const ACTIVITY_KEY_PATHS: Record<ActivityStoreName, string> = {
   milestones: "id",
   activityMeta: "key",
 };
-const APP_ID = "opening-trainer";
+export const APP_ID = "opening-trainer";
 export const EXPORT_VERSION = 2;
 export const SUPPORTED_IMPORT_VERSIONS = [1, 2] as const;
 
@@ -74,7 +74,7 @@ let dbPromise: Promise<IDBPDatabase<TrainerDB>> | null = null;
  * see the database before an earlier save has landed (saves are fire-and-forget
  * in the UI). The chain itself never rejects, so a failed save cannot wedge it.
  */
-let writesDone: Promise<void> = Promise.resolve();
+let lastSave: Promise<void> | undefined;
 
 export interface UpgradeDbLike {
   objectStoreNames: { contains(name: string): boolean };
@@ -228,7 +228,7 @@ export async function saveCheckpointGateCache(
 
 /** Loads cards, the review log, streak, introduction dates, rewards and profile. */
 export async function loadProgress(): Promise<ProgressData> {
-  await writesDone;
+  await lastSave?.catch(() => {});
   const db = await getDB();
   const tx = db.transaction(["cards", "reviews", "meta"], "readonly");
   const cardsRequest = tx.objectStore("cards").getAll();
@@ -314,13 +314,7 @@ export function saveProgress(
   data: ProgressData,
   extraMeta?: Record<string, unknown>,
 ): Promise<void> {
-  const done = writeProgress(data, extraMeta);
-  const settled = done.then(
-    () => undefined,
-    () => undefined,
-  );
-  writesDone = writesDone.then(() => settled);
-  return done;
+  return (lastSave = writeProgress(data, extraMeta));
 }
 
 async function writeProgress(
@@ -398,49 +392,6 @@ export async function clearProgress(): Promise<void> {
     ...ACTIVITY_STORES.map((name) => tx.objectStore(name).clear()),
   ]);
   await tx.done;
-}
-
-/** Serialises progress for moving between phone and PC (export format v2). */
-export function exportJSON(
-  data: ProgressData,
-  now: Date = new Date(),
-  activity?: Record<string, unknown>,
-  appVersion: string = __APP_VERSION__,
-): string {
-  return JSON.stringify(
-    {
-      app: APP_ID,
-      version: EXPORT_VERSION,
-      exportedAt: now.toISOString(),
-      // Additive and optional fields, so the export version stays 2 and older files still import.
-      ...(appVersion ? { appVersion } : {}),
-      ...(activity ? { activity } : {}),
-      progress: {
-        cards: data.cards,
-        reviews: data.reviews,
-        streak: data.streak,
-        introduced: data.introduced,
-        rewards: data.rewards ?? emptyRewards(),
-        profile: data.profile ?? emptyProfile(),
-        streakMeta: data.streakMeta ?? emptyStreakMeta(),
-      },
-    },
-    null,
-    2,
-  );
-}
-
-/**
- * Serialises the persisted snapshot for export. Reads from storage (after any
- * in-flight save) instead of an in-memory snapshot that may still be the empty
- * initial state while the app's async progress load is running.
- */
-export async function exportProgressJSON(
-  now: Date = new Date(),
-  activity?: Record<string, unknown>,
-  appVersion: string = __APP_VERSION__,
-): Promise<string> {
-  return exportJSON(await loadProgress(), now, activity, appVersion);
 }
 
 export interface ProgressSummary {

@@ -1,16 +1,12 @@
 /** Bounded waits for opponent replies: a hung request must never leave the board dead. */
 
-export function abortError(message = "Play on request aborted."): Error {
-  const error = new Error(message);
-  error.name = "AbortError";
+function namedError(name: string): Error {
+  const error = new Error(name);
+  error.name = name;
   return error;
 }
 
-function timeoutError(): Error {
-  const error = new Error("Opponent move timed out.");
-  error.name = "TimeoutError";
-  return error;
-}
+export const abortError = (): Error => namedError("AbortError");
 
 /**
  * Runs `work` with a derived signal and a hard deadline. The derived signal is
@@ -31,7 +27,7 @@ export async function withTimeout<T>(
   const deadline = new Promise<never>((_resolve, reject) => {
     controller.signal.addEventListener(
       "abort",
-      () => reject(signal?.aborted ? abortError() : timeoutError()),
+      () => reject(signal?.aborted ? abortError() : namedError("TimeoutError")),
       { once: true },
     );
     timer = setTimeout(() => controller.abort(), timeoutMs);
