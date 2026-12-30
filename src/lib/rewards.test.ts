@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyReviewPass,
   completePotdAttempt,
   emptyRewards,
   ensurePuzzleOfDay,
@@ -26,7 +25,6 @@ import type {
   ProfileData,
   PuzzleLogEntry,
   ReviewEntry,
-  Streak,
 } from "./types";
 
 const SAMPLE_ENTRY: PuzzleLogEntry = {
@@ -46,9 +44,21 @@ describe("rewards defaults and sanitising", () => {
     expect(emptyRewards()).toEqual({
       version: 1,
       xp: 0,
-      xpBySource: { review: 0, mastery: 0, puzzle: 0, streak: 0, potd: 0 },
+      xpBySource: {
+        review: 0,
+        mastery: 0,
+        puzzle: 0,
+        streak: 0,
+        potd: 0,
+        position: 0,
+        accuracy: 0,
+        milestone: 0,
+        dailyGoal: 0,
+      },
       granted: {},
       bestInterval: {},
+      positionDay: {},
+      dailyGoalDay: null,
       streakXpDate: null,
       stats: { passedReviews: 0, retainedReviews: 0, firstTrySolves: 0, hardSolves: 0 },
       puzzleLog: {},
@@ -75,7 +85,17 @@ describe("rewards defaults and sanitising", () => {
       badges: { "first-recall": "2026-12-19", nope: "2026-12-19" },
     });
     expect(rewards.xp).toBe(12);
-    expect(rewards.xpBySource).toEqual({ review: 10, mastery: 0, puzzle: 0, streak: 2, potd: 0 });
+    expect(rewards.xpBySource).toEqual({
+      review: 10,
+      mastery: 0,
+      puzzle: 0,
+      streak: 2,
+      potd: 0,
+      position: 0,
+      accuracy: 0,
+      milestone: 0,
+      dailyGoal: 0,
+    });
     expect(rewards.granted).toEqual({ ok: "2026-12-19" });
     expect(rewards.bestInterval).toEqual({ l1: 21, l2: 0 });
     expect(rewards.streakXpDate).toBeNull();
@@ -155,178 +175,6 @@ describe("rewards defaults and sanitising", () => {
     expect(rewards.potdLog["2026-01-01"]).toBeUndefined();
     expect(rewards.potdLog["2026-02-09"]).toBeDefined();
     expect(Object.keys(rewards.checkpointLog)).toEqual(["london-poisoned-e3"]);
-  });
-});
-
-describe("review XP high-water, mastery and streak bonus", () => {
-  const TODAY = "2026-12-20";
-  const freshStreak = (lastReviewDate: string, current = 1): Streak => ({
-    current,
-    longest: current,
-    lastReviewDate,
-  });
-  const reviewInput = (overrides: Partial<Parameters<typeof applyReviewPass>[1]> = {}) => ({
-    lineId: "l1",
-    date: TODAY,
-    intervalAfterDays: 1,
-    mode: "session" as const,
-    due: true,
-    failedEarlierToday: false,
-    firstAttemptToday: true,
-    ...overrides,
-  });
-
-  it("pays the first payable pass 5, then 2/6/15 by resulting interval", () => {
-    const start = emptyRewards();
-    const first = applyReviewPass(start, reviewInput({ intervalAfterDays: 1 }), {
-      streak: freshStreak(TODAY, 1),
-      today: TODAY,
-      todayReviewPass: true,
-    });
-    expect(first.xpBySource.review).toBe(5);
-    // Streak bonus 2 * min(activeStreak=1, 8).
-    expect(first.xpBySource.streak).toBe(2);
-    expect(first.xp).toBe(7);
-    expect(first.bestInterval).toEqual({ l1: 1 });
-    expect(first.granted[`review:l1:${TODAY}`]).toBe(TODAY);
-    expect(first.stats.passedReviews).toBe(1);
-    expect(first.stats.retainedReviews).toBe(0);
-
-    const second = applyReviewPass(
-      first,
-      reviewInput({ date: "2026-12-21", intervalAfterDays: 3 }),
-      {
-        streak: freshStreak("2026-12-21", 2),
-        today: "2026-12-21",
-        todayReviewPass: true,
-      },
-    );
-    expect(second.xpBySource.review).toBe(5 + 2);
-    expect(second.xpBySource.streak).toBe(2 + 4);
-    expect(second.bestInterval.l1).toBe(3);
-
-    const third = applyReviewPass(
-      second,
-      reviewInput({ date: "2026-12-22", intervalAfterDays: 8 }),
-      {
-        streak: freshStreak("2026-12-22", 3),
-        today: "2026-12-22",
-        todayReviewPass: true,
-      },
-    );
-    expect(third.xpBySource.review).toBe(7 + 6);
-    expect(third.xpBySource.streak).toBe(6 + 6);
-
-    const retained = applyReviewPass(
-      third,
-      reviewInput({ date: "2026-12-23", intervalAfterDays: 21 }),
-      {
-        streak: freshStreak("2026-12-23", 4),
-        today: "2026-12-23",
-        todayReviewPass: true,
-      },
-    );
-    expect(retained.xpBySource.review).toBe(13 + 15);
-    expect(retained.xpBySource.mastery).toBe(50);
-    expect(retained.granted["mastery:l1"]).toBe("2026-12-23");
-    expect(retained.stats.retainedReviews).toBe(1);
-
-    const later = applyReviewPass(
-      retained,
-      reviewInput({ date: "2026-12-24", intervalAfterDays: 50 }),
-      {
-        streak: freshStreak("2026-12-24", 5),
-        today: "2026-12-24",
-        todayReviewPass: true,
-      },
-    );
-    expect(later.xpBySource.review).toBe(28 + 15);
-    expect(later.xpBySource.mastery).toBe(50);
-    expect(later.granted["mastery:l1"]).toBe("2026-12-23");
-  });
-
-  it("returns the same rewards object for every non-payable / no-XP no-op", () => {
-    const rewards = emptyRewards();
-    const baseCtx = {
-      streak: freshStreak(TODAY, 1),
-      today: TODAY,
-      todayReviewPass: false,
-    };
-    expect(applyReviewPass(rewards, reviewInput({ mode: "practice" }), baseCtx)).toBe(rewards);
-    expect(applyReviewPass(rewards, reviewInput({ due: false }), baseCtx)).toBe(rewards);
-    expect(applyReviewPass(rewards, reviewInput({ failedEarlierToday: true }), baseCtx)).toBe(
-      rewards,
-    );
-    expect(applyReviewPass(rewards, reviewInput({ firstAttemptToday: false }), baseCtx)).toBe(
-      rewards,
-    );
-    const paid = applyReviewPass(rewards, reviewInput(), {
-      ...baseCtx,
-      todayReviewPass: true,
-      streak: freshStreak(TODAY, 0),
-    });
-    // No streak bonus when activeStreak is 0; review still pays 5.
-    expect(paid.xpBySource.review).toBe(5);
-    expect(paid.xpBySource.streak).toBe(0);
-    const noHighWater = applyReviewPass(
-      paid,
-      reviewInput({ lineId: "l1", intervalAfterDays: 1 }),
-      { ...baseCtx, today: "2026-12-21" },
-    );
-    expect(noHighWater).toBe(paid);
-    const sameDay = applyReviewPass(
-      paid,
-      reviewInput({ intervalAfterDays: 2 }),
-      baseCtx,
-    );
-    expect(sameDay).toBe(paid);
-  });
-
-  it("caps the streak bonus at 16 and gates it on passing Today review + an XP event", () => {
-    const highStreak = applyReviewPass(emptyRewards(), reviewInput(), {
-      streak: freshStreak(TODAY, 20),
-      today: TODAY,
-      todayReviewPass: true,
-    });
-    expect(highStreak.xpBySource.streak).toBe(16);
-
-    const noPass = applyReviewPass(emptyRewards(), reviewInput(), {
-      streak: freshStreak(TODAY, 3),
-      today: TODAY,
-      todayReviewPass: false,
-    });
-    expect(noPass.xpBySource.streak).toBe(0);
-
-    // A 0-XP pass pays the streak bonus when an XP event already happened today.
-    const prior = emptyRewards();
-    prior.granted["puzzle:li-1"] = TODAY;
-    prior.puzzleLedger = ["li-1"];
-    prior.xpBySource.puzzle = 8;
-    prior.xp = 8;
-    const bonusOnly = applyReviewPass(
-      prior,
-      reviewInput({ intervalAfterDays: 1 }),
-      { streak: freshStreak(TODAY, 2), today: TODAY, todayReviewPass: true },
-    );
-    // This is actually the line's first payable pass (5 XP) plus streak 4.
-    expect(bonusOnly.xpBySource.review).toBe(5);
-    expect(bonusOnly.xpBySource.streak).toBe(4);
-
-    const zeroReview = { ...bonusOnly, bestInterval: { l1: 5 } };
-    const zeroBonus = applyReviewPass(
-      zeroReview,
-      reviewInput({ intervalAfterDays: 1, lineId: "l1" }),
-      { streak: freshStreak(TODAY, 2), today: TODAY, todayReviewPass: true },
-    );
-    expect(zeroBonus).toBe(zeroReview); // streak already paid today
-
-    const empty = emptyRewards();
-    const noEventYet = applyReviewPass(
-      empty,
-      reviewInput({ mode: "practice" }),
-      { streak: freshStreak(TODAY, 2), today: TODAY, todayReviewPass: true },
-    );
-    expect(noEventYet).toBe(empty);
   });
 });
 
@@ -683,40 +531,25 @@ describe("puzzle, POTD, checkpoints and badges", () => {
 });
 
 describe("levels and starting band", () => {
-  it("follows the exact piecewise XP curve and boundaries", () => {
+  it("follows the PracticeXP curve (work/xp/practicexp-economy-20261229.md)", () => {
     expect(xpForLevel(0)).toBe(0);
-    expect(xpForLevel(1)).toBe(320);
-    expect(xpForLevel(10)).toBe(17_600);
-    expect(xpForLevel(11)).toBe(19_600);
-    expect(xpForLevel(20)).toBe(37_600);
-    for (const [xp, level] of [
-      [0, 0],
-      [319, 0],
-      [320, 1],
-      [959, 1],
-      [960, 2],
-      [4_799, 4],
-      [4_800, 5],
-      [17_599, 9],
-      [17_600, 10],
-      [19_599, 10],
-      [19_600, 11],
-      [27_599, 14],
-      [27_600, 15],
-      [37_600, 20],
-    ] as const) {
-      expect(levelForXp(xp)).toBe(level);
-    }
+    expect(xpForLevel(1)).toBe(120);
+    expect(xpForLevel(5)).toBe(2_616);
+    expect(xpForLevel(10)).toBe(11_627);
+    expect(xpForLevel(15)).toBe(28_503);
+    expect(xpForLevel(20)).toBe(54_238);
+    expect(levelForXp(120)).toBe(1);
+    expect(levelForXp(11_627)).toBe(10);
     let previous = -1;
-    for (let xp = 0; xp <= 40_000; xp += 500) {
+    for (let xp = 0; xp <= 60_000; xp += 500) {
       const level = levelForXp(xp);
       expect(level).toBeGreaterThanOrEqual(previous);
       previous = level;
     }
-    const progress = levelProgress(17_600);
-    expect(progress.level).toBe(10);
+    const progress = levelProgress(2_616);
+    expect(progress.level).toBe(5);
     expect(progress.into).toBe(0);
-    expect(progress.span).toBe(2_000);
+    expect(progress.span).toBe(xpForLevel(6) - xpForLevel(5));
     expect(progress.fraction).toBe(0);
   });
 

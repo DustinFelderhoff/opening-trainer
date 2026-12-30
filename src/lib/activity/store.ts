@@ -1,9 +1,11 @@
+import { specForCard } from "../openingSpec";
 import { getActivityDb } from "../storage";
 import {
   applyAttempt,
   applyPuzzleToDay,
   applyToDay,
   clampDay,
+  CLEAN_PASSES_TO_CLEAR,
   daysBefore,
   dayRollupKey,
   emptyDayRollup,
@@ -16,6 +18,7 @@ import {
   type DayRollup,
   type PositionStats,
 } from "./model";
+import type { Milestone } from "./milestones";
 
 /** Soft cap on stored events (~150 bytes each, so about 3 MB). Oldest go first past it. */
 export const MAX_EVENTS = 20000;
@@ -27,10 +30,12 @@ export const MAX_EVENTS = 20000;
 export async function recordEvents(events: ActivityEvent[], today: string): Promise<void> {
   if (events.length === 0) return;
   const db = await getActivityDb();
-  const tx = db.transaction(["events", "positionStats", "rollups"], "readwrite");
+  const tx = db.transaction(["events", "positionStats", "rollups", "milestones"], "readwrite");
   const eventsStore = tx.objectStore("events");
   const statsStore = tx.objectStore("positionStats");
   const rollupStore = tx.objectStore("rollups");
+  const milestoneStore = tx.objectStore("milestones");
+  const milestoneIds = new Set((await milestoneStore.getAllKeys()) as string[]);
 
   const stats = new Map<string, PositionStats>();
   const rolls = new Map<string, DayRollup>();
@@ -54,7 +59,22 @@ export async function recordEvents(events: ActivityEvent[], today: string): Prom
       firstTime = !saved;
       current = saved ?? emptyStats(event.subject, event.day);
     }
-    stats.set(event.subject, applyAttempt(current, event));
+    const updated = applyAttempt(current, event);
+    stats.set(event.subject, updated);
+    if (
+      updated.lastMissDay !== null &&
+      updated.cleanSince >= CLEAN_PASSES_TO_CLEAR
+    ) {
+      const milestoneId = `weak-cleared:${event.subject}`;
+      if (!milestoneIds.has(milestoneId)) {
+        milestoneIds.add(milestoneId);
+        await milestoneStore.put({
+          id: milestoneId,
+          day: event.day,
+          opening: specForCard(event.subject)?.id ?? null,
+        } as Milestone);
+      }
+    }
 
     const rollKey = dayRollupKey(event.day);
     let roll = rolls.get(rollKey);

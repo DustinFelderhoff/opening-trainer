@@ -1,16 +1,22 @@
 import { emptyProfile } from "./profile";
 import { OPENING_SPECS, specForCard } from "./openingSpec";
 import {
-  applyReviewPass,
+  applyPositionAttempt,
+  awardDailyGoal,
+  awardMilestone,
+  cloneRewards,
   completePotdAttempt,
   emptyRewards,
   evaluateBadges,
   recordCheckpointAttempt,
   recordPuzzleAttempt,
+  sessionPositionsToday,
+  syncXp,
   todayReviewPass,
   type PotdAttemptInput,
   type PuzzleAttemptInput,
 } from "./rewards";
+import { earnedMilestoneIds } from "./activity/milestones";
 import { isMastered, isDue, newCard, todayISO, grade } from "./srs";
 import {
   activeStreak,
@@ -384,38 +390,59 @@ export function commitGrade(
   const reviews = [...progress.reviews, review];
   const oldRewards = progress.rewards ?? emptyRewards();
   let rewards: RewardsData = oldRewards;
-  if (passed && mode === "session") {
-    const failedEarlierToday = progress.reviews.some(
-      (entry) =>
-        entry.lineId === lineId && entry.date === today && entry.passed === false,
-    );
-    const firstAttemptToday = !progress.reviews.some(
-      (entry) => entry.lineId === lineId && entry.date === today,
-    );
-    rewards = applyReviewPass(
-      oldRewards,
-      {
-        lineId,
-        date: today,
-        intervalAfterDays: card.intervalDays,
-        mode,
-        due: dueBeforeAttempt,
-        failedEarlierToday,
-        firstAttemptToday,
-      },
-      {
-        streak,
-        today,
-        todayReviewPass: todayReviewPass(reviews, today),
-        streakMeta: streakResult.meta,
-      },
-    );
-    rewards = evaluateBadges(rewards, {
-      cards,
-      streak,
-      lineIdsByColor,
-      today,
+  if (mode === "session") {
+    // PracticeXP economy (work/xp/practicexp-economy-20261229.md):
+    // one payout per position per local day, clean pass only; legacy position
+    // awarders (review, mastery +50, streak gate) no longer run here.
+    const candidate = cloneRewards(oldRewards);
+    const attempt = applyPositionAttempt(candidate, {
+      subject: lineId,
+      day: today,
+      mode,
+      outcome: passed ? "pass" : "miss",
+      intervalAfterDays: card.intervalDays,
+      firstEverPass: base.reps === 0,
+      streakDays: activeStreak(streak, streakResult.meta, today),
     });
+    const goalXp = awardDailyGoal(candidate, {
+      day: today,
+      positionsDone: sessionPositionsToday(reviews, today),
+    });
+    let milestoneXp = 0;
+    for (const earned of earnedMilestoneIds(cards)) {
+      milestoneXp += awardMilestone(candidate, { milestoneId: earned.id, day: today });
+    }
+    let statsChanged = false;
+    if (attempt.paid) {
+      const bestBefore = oldRewards.bestInterval[lineId] ?? 0;
+      if (card.intervalDays > bestBefore) {
+        candidate.bestInterval[lineId] = card.intervalDays;
+      }
+      candidate.stats.passedReviews += 1;
+      if (card.intervalDays >= 21) {
+        candidate.stats.retainedReviews += 1;
+        const masteryKey = `mastery:${lineId}`;
+        if (!(masteryKey in oldRewards.granted)) {
+          candidate.granted[masteryKey] = today;
+        }
+      }
+      statsChanged = true;
+    }
+    const changed =
+      attempt.paid ||
+      attempt.blocked === "failure" ||
+      goalXp > 0 ||
+      milestoneXp > 0 ||
+      statsChanged;
+    if (changed) rewards = syncXp(candidate);
+    if (passed) {
+      rewards = evaluateBadges(rewards, {
+        cards,
+        streak,
+        lineIdsByColor,
+        today,
+      });
+    }
   }
   const xpGained = rewards.xp - oldRewards.xp;
   const masteryKey = `mastery:${lineId}`;

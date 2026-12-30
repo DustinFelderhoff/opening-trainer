@@ -96,7 +96,7 @@ describe("London SRS helpers", () => {
     });
     const rewards = result.progress.rewards!;
     expect(rewards.bestInterval["london:d5~Bf4"]).toBe(1);
-    expect(rewards.granted[`review:london:d5~Bf4:${TODAY}`]).toBe(TODAY);
+    expect(rewards.positionDay["london:d5~Bf4"]).toBe(TODAY);
     expect(result.xpGained).toBeGreaterThan(0);
     expect(result.progress.introduced["london:d5~Bf4"]).toBe(TODAY);
   });
@@ -219,9 +219,7 @@ describe("London SRS helpers", () => {
     );
     expect(first.review.mode).toBe("session");
     expect(first.xpGained).toBeGreaterThan(0);
-    expect(
-      first.progress.rewards?.granted[`review:london:d5~Bf4:${TODAY}`],
-    ).toBe(TODAY);
+    expect(first.progress.rewards?.positionDay["london:d5~Bf4"]).toBe(TODAY);
     expect(first.progress.rewards?.bestInterval["london:d5~Bf4"]).toBe(1);
     expect(first.progress.streak.current).toBe(1);
 
@@ -238,11 +236,13 @@ describe("London SRS helpers", () => {
     expect(second.xpGained).toBe(0);
     expect(second.progress.rewards).toBe(first.progress.rewards);
     expect(second.progress.streak).toEqual(first.progress.streak);
+    // No legacy review keys: positionDay is the once-per-day guard.
     expect(
       Object.keys(second.progress.rewards?.granted ?? {}).filter((key) =>
         key.startsWith("review:london:d5~Bf4:"),
       ),
-    ).toEqual([`review:london:d5~Bf4:${TODAY}`]);
+    ).toEqual([]);
+    expect(second.progress.rewards?.positionDay["london:d5~Bf4"]).toBe(TODAY);
   });
 
   it("non-due queue entry grades as practice and never pays XP or a streak day", () => {

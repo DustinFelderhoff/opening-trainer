@@ -115,8 +115,15 @@ describe("progress status and daily plan", () => {
       undefined,
       lineIdsByColor,
     );
-    expect(first.xpGained).toBe(7); // first payable pass 5 + streak bonus 2
-    expect(first.progress.rewards?.xpBySource).toMatchObject({ review: 5, streak: 2 });
+    // PracticeXP rules: learned 5 + accuracy 2 (work/xp/practicexp-economy-20261229.md).
+    expect(first.xpGained).toBe(7);
+    expect(first.progress.rewards?.xpBySource).toMatchObject({
+      review: 0,
+      position: 5,
+      accuracy: 2,
+      streak: 0,
+    });
+    expect(first.progress.rewards?.positionDay.l1).toBe(TODAY);
     expect(first.progress.rewards?.bestInterval.l1).toBe(1);
     expect(first.unlockedBadgeIds).toEqual(["first-recall"]);
     expect(first.progress.rewards?.badges["first-recall"]).toBe(TODAY);
@@ -172,11 +179,17 @@ describe("progress status and daily plan", () => {
       undefined,
       lineIdsByColor,
     );
-    // intervalAfter = round(10*2.5)=25, payable retained 15 + mastery 50 + streak 2.
+    // intervalAfter = round(10*2.5)=25: retained base 10 + accuracy 2; no legacy mastery XP.
     expect(mastered.intervalAfterDays).toBe(25);
     expect(mastered.bestInterval).toBe(25);
     expect(mastered.masteryBonus).toBe(true);
-    expect(mastered.xpGained).toBe(15 + 50 + 2);
+    expect(mastered.xpGained).toBe(10 + 2);
+    expect(mastered.progress.rewards?.xpBySource).toMatchObject({
+      review: 5,
+      position: 10,
+      accuracy: 2,
+      mastery: 0,
+    });
     expect(mastered.unlockedBadgeIds).toEqual(
       expect.arrayContaining(["first-mastery", "london-mastered"]),
     );

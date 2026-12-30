@@ -18,15 +18,25 @@ let buffer: ActivityEvent[] = [];
 let flushing: Promise<void> | null = null;
 let prunedThisSession = false;
 let listening = false;
+const flushListeners = new Set<() => void>();
 
 export function pendingEventCount(): number {
   return buffer.length;
+}
+
+/** Called after a batch of activity events has been stored (not on failures). */
+export function onActivityFlushed(listener: () => void): () => void {
+  flushListeners.add(listener);
+  return () => {
+    flushListeners.delete(listener);
+  };
 }
 
 export function resetRecorderForTests(): void {
   buffer = [];
   flushing = null;
   prunedThisSession = false;
+  flushListeners.clear();
 }
 
 function listenForPageHide(): void {
@@ -52,6 +62,13 @@ export async function flushActivity(): Promise<void> {
       if (!prunedThisSession) {
         prunedThisSession = true;
         await pruneEvents(today);
+      }
+      for (const listener of [...flushListeners]) {
+        try {
+          listener();
+        } catch {
+          // A listener must never affect training or recording.
+        }
       }
     } catch {
       // Keep the newest events for one more try; never surface an error to the board.

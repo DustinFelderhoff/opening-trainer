@@ -520,6 +520,70 @@ export default function App() {
       setStorageError(SAVE_ERROR_MESSAGE);
     });
   };
+  // Lazy PracticeXP milestone bridge: one-time upgrade claim (no retroactive XP),
+  // then award stored/earned milestone bonuses after session passes and activity flushes.
+  const milestoneInitRef = useRef<Promise<void> | null>(null);
+  const milestoneLoadedRef = useRef(false);
+  const ensureMilestoneInit = (): Promise<void> => {
+    if (milestoneInitRef.current) return milestoneInitRef.current;
+    milestoneInitRef.current = (async () => {
+      try {
+        const module = await import("./lib/activity/rewardSync");
+        const done = await getMetaValue("xpMilestonesClaimed").catch(() => undefined);
+        if (done === true) return;
+        const base = progressRef.current;
+        if (!base) return;
+        const next = await module.claimExistingMilestones(base, todayISO());
+        await setMetaValue("xpMilestonesClaimed", true).catch(() => undefined);
+        if (next !== base && progressRef.current === base) {
+          progressRef.current = next;
+          setProgress(next);
+          persist(next);
+        }
+      } catch {
+        milestoneInitRef.current = null;
+      }
+    })();
+    return milestoneInitRef.current;
+  };
+  const scheduleMilestoneSync = () => {
+    void ensureMilestoneInit()
+      .then(() => import("./lib/activity/rewardSync"))
+      .then(async (module) => {
+        const base = progressRef.current;
+        if (!base) return;
+        const next = await module.syncMilestoneRewards(base, todayISO());
+        if (next !== base && progressRef.current === base) {
+          progressRef.current = next;
+          setProgress(next);
+          persist(next);
+        }
+      })
+      .catch(() => undefined);
+  };
+  useEffect(() => {
+    if (!progress || milestoneLoadedRef.current) return;
+    milestoneLoadedRef.current = true;
+    void ensureMilestoneInit();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [progress]);
+  useEffect(() => {
+    let dispose: (() => void) | undefined;
+    let cancelled = false;
+    void import("./lib/activity/rewardSync")
+      .then(async (module) => {
+        if (cancelled) return;
+        const off = await module.onActivityRecorded(() => scheduleMilestoneSync());
+        if (cancelled) off();
+        else dispose = off;
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      dispose?.();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const openToday = () => {
     setView({ kind: "tabs", tab: "today" });
   };
@@ -778,6 +842,7 @@ export default function App() {
       lineIdsByColor,
     );
     applyResult(result);
+    if (mode === "session" && passed) scheduleMilestoneSync();
     return {
       xpGained: result.xpGained,
       masteryBonus: result.masteryBonus,

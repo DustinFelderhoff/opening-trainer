@@ -69,6 +69,13 @@ export function earnedMilestoneIds(cards: Record<string, Card>): Array<{ id: str
   return earned;
 }
 
+/** Reads the stored milestone rows (activity store). */
+export async function listMilestones(): Promise<Milestone[]> {
+  const db = await getActivityDb();
+  const all = (await db.getAll("milestones")) as Milestone[];
+  return all.sort((a, b) => a.day.localeCompare(b.day) || a.id.localeCompare(b.id));
+}
+
 /** Records any newly earned milestones, once each. Returns the full list, oldest first. */
 export async function syncMilestones(
   cards: Record<string, Card>,

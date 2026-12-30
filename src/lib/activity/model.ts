@@ -145,6 +145,8 @@ export interface PositionStats {
   lastMissDay: string | null;
   /** Clean passes in a row since the last miss or hint. */
   cleanSince: number;
+  /** Last local day a session attempt was evaluated (additive; older rows may omit it). */
+  lastSessionDay?: string | null;
   /** The wrong moves played most often, at most MAX_WRONG_MOVES. */
   wrong: WrongMove[];
 }
@@ -160,6 +162,7 @@ export function emptyStats(key: string, day: string): PositionStats {
     lastDay: day,
     lastMissDay: null,
     cleanSince: 0,
+    lastSessionDay: null,
     wrong: [],
   };
 }
@@ -178,11 +181,17 @@ export function applyAttempt(
   };
   if (data.outcome === "pass") {
     next.passes += 1;
-    if (next.lastMissDay !== null) next.cleanSince += 1;
+    // Only a paying session pass (first session attempt of the local day) counts
+    // toward clearing a weak spot; practice/replays never advance it.
+    const firstSessionToday =
+      data.mode === "session" && stats.lastSessionDay !== event.day;
+    if (data.mode === "session") next.lastSessionDay = event.day;
+    if (firstSessionToday && next.lastMissDay !== null) next.cleanSince += 1;
     return next;
   }
   next.cleanSince = 0;
   next.lastMissDay = event.day;
+  if (data.mode === "session") next.lastSessionDay = event.day;
   if (data.outcome === "hint") {
     next.hints += 1;
     return next;

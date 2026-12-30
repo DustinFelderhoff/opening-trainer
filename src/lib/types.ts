@@ -122,14 +122,24 @@ export interface RewardsData {
   version: 1;
   xp: number;
   xpBySource: {
+    /** Legacy sources: carried over, frozen for position attempts. */
     review: number;
     mastery: number;
     puzzle: number;
     streak: number;
     potd: number;
+    /** PracticeXP-style sources (absent in older saves -> 0). */
+    position: number;
+    accuracy: number;
+    milestone: number;
+    dailyGoal: number;
   };
   granted: Record<string, string>;
   bestInterval: Record<string, number>;
+  /** Subject -> last local day a session position attempt was evaluated. */
+  positionDay: Record<string, string>;
+  /** Last local day the once-per-day goal bonus was paid. */
+  dailyGoalDay: string | null;
   streakXpDate: string | null;
   stats: {
     passedReviews: number;

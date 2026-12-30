@@ -1,6 +1,5 @@
 import checkpointsFile from "../../content/plans/checkpoints.json";
 import { isIsoDate } from "./srs";
-import { activeStreak, emptyStreakMeta } from "./streak";
 import type {
   BandId,
   Card,
@@ -14,8 +13,41 @@ import type {
   ReviewEntry,
   RewardsData,
   Streak,
-  StreakMeta,
 } from "./types";
+import {
+  PRACTICEXP,
+  levelForXp,
+  levelProgress,
+  tierForLevel,
+  xpForLevel,
+  xpForStep,
+  baseXpFor,
+  positionBaseXp,
+  streakMultiplierPct,
+  applyPositionAttempt,
+  awardDailyGoal,
+  milestoneXp,
+  awardMilestone,
+  markMilestonesClaimed,
+} from "./xp";
+
+export {
+  PRACTICEXP,
+  levelForXp,
+  levelProgress,
+  tierForLevel,
+  xpForLevel,
+  xpForStep,
+  baseXpFor,
+  positionBaseXp,
+  streakMultiplierPct,
+  applyPositionAttempt,
+  awardDailyGoal,
+  milestoneXp,
+  awardMilestone,
+  markMilestonesClaimed,
+};
+export type { XpTier, PracticeXpDesign } from "./xp";
 
 export const MAX_PUZZLE_LOG_ENTRIES = 1000;
 export const MAX_POTD_LOG_ENTRIES = 400;
@@ -85,9 +117,21 @@ export function emptyRewards(): RewardsData {
   return {
     version: 1,
     xp: 0,
-    xpBySource: { review: 0, mastery: 0, puzzle: 0, streak: 0, potd: 0 },
+    xpBySource: {
+      review: 0,
+      mastery: 0,
+      puzzle: 0,
+      streak: 0,
+      potd: 0,
+      position: 0,
+      accuracy: 0,
+      milestone: 0,
+      dailyGoal: 0,
+    },
     granted: {},
     bestInterval: {},
+    positionDay: {},
+    dailyGoalDay: null,
     streakXpDate: null,
     stats: { passedReviews: 0, retainedReviews: 0, firstTrySolves: 0, hardSolves: 0 },
     puzzleLog: {},
@@ -211,13 +255,29 @@ export function readRewards(value: unknown): RewardsData {
     puzzle: nonNegInt(rawXpBySource.puzzle),
     streak: nonNegInt(rawXpBySource.streak),
     potd: nonNegInt(rawXpBySource.potd),
+    position: nonNegInt(rawXpBySource.position),
+    accuracy: nonNegInt(rawXpBySource.accuracy),
+    milestone: nonNegInt(rawXpBySource.milestone),
+    dailyGoal: nonNegInt(rawXpBySource.dailyGoal),
   };
   const xp =
     xpBySource.review +
     xpBySource.mastery +
     xpBySource.puzzle +
     xpBySource.streak +
-    xpBySource.potd;
+    xpBySource.potd +
+    xpBySource.position +
+    xpBySource.accuracy +
+    xpBySource.milestone +
+    xpBySource.dailyGoal;
+
+  const positionDay: Record<string, string> = {};
+  if (isRecord(value.positionDay)) {
+    for (const [subject, day] of Object.entries(value.positionDay)) {
+      if (subject.length > 0 && isIsoDateString(day)) positionDay[subject] = day;
+    }
+  }
+  const dailyGoalDay = isIsoDateString(value.dailyGoalDay) ? value.dailyGoalDay : null;
 
   const granted: Record<string, string> = {};
   if (isRecord(value.granted)) {
@@ -329,6 +389,8 @@ export function readRewards(value: unknown): RewardsData {
     xpBySource,
     granted,
     bestInterval,
+    positionDay,
+    dailyGoalDay,
     streakXpDate: isIsoDateString(value.streakXpDate) ? value.streakXpDate : null,
     stats,
     puzzleLog,
@@ -337,44 +399,6 @@ export function readRewards(value: unknown): RewardsData {
     badges,
     puzzleAggregates,
     puzzleLedger: [...ledgerSet].sort(),
-  };
-}
-
-export function xpForLevel(level: number): number {
-  if (level <= 0) return 0;
-  if (level <= 10) return 160 * level * (level + 1);
-  return 17_600 + 2_000 * (level - 10);
-}
-
-export function levelForXp(xp: number): number {
-  const safeXp = Number.isFinite(xp) && xp > 0 ? Math.floor(xp) : 0;
-  if (safeXp < xpForLevel(10)) {
-    let level = 0;
-    while (xpForLevel(level + 1) <= safeXp) level += 1;
-    return level;
-  }
-  return 10 + Math.floor((safeXp - 17_600) / 2_000);
-}
-
-export function levelProgress(xp: number): {
-  level: number;
-  xp: number;
-  into: number;
-  span: number;
-  fraction: number;
-} {
-  const safeXp = Number.isFinite(xp) && xp > 0 ? Math.floor(xp) : 0;
-  const level = levelForXp(safeXp);
-  const floor = xpForLevel(level);
-  const ceiling = xpForLevel(level + 1);
-  const span = ceiling - floor;
-  const into = safeXp - floor;
-  return {
-    level,
-    xp: safeXp,
-    into,
-    span,
-    fraction: span > 0 ? Math.min(1, Math.max(0, into / span)) : 0,
   };
 }
 
@@ -415,13 +439,15 @@ const BAND_XP: Record<BandId, number> = {
   "1600-1800": 14,
 };
 
-function cloneRewards(r: RewardsData): RewardsData {
+export function cloneRewards(r: RewardsData): RewardsData {
   return {
     version: 1,
     xp: r.xp,
     xpBySource: { ...r.xpBySource },
     granted: { ...r.granted },
     bestInterval: { ...r.bestInterval },
+    positionDay: { ...r.positionDay },
+    dailyGoalDay: r.dailyGoalDay,
     streakXpDate: r.streakXpDate,
     stats: { ...r.stats },
     puzzleLog: { ...r.puzzleLog },
@@ -433,13 +459,17 @@ function cloneRewards(r: RewardsData): RewardsData {
   };
 }
 
-function syncXp(r: RewardsData): RewardsData {
+export function syncXp(r: RewardsData): RewardsData {
   r.xp =
     r.xpBySource.review +
     r.xpBySource.mastery +
     r.xpBySource.puzzle +
     r.xpBySource.streak +
-    r.xpBySource.potd;
+    r.xpBySource.potd +
+    r.xpBySource.position +
+    r.xpBySource.accuracy +
+    r.xpBySource.milestone +
+    r.xpBySource.dailyGoal;
   return r;
 }
 
@@ -469,80 +499,15 @@ function applyStreakBonusTo(
   return syncXp(next);
 }
 
-export interface ReviewRewardInput {
-  lineId: string;
-  date: string;
-  intervalAfterDays: number;
-  mode: "session" | "practice";
-  due: boolean;
-  failedEarlierToday: boolean;
-  firstAttemptToday?: boolean;
-}
-
-export interface ReviewRewardContext {
-  streak: Streak;
-  today: string;
-  todayReviewPass: boolean;
-  streakMeta?: StreakMeta;
-}
-
-/** High-water scheduled-review XP plus one-time mastery and streak bonus. */
-export function applyReviewPass(
-  rewards: RewardsData,
-  input: ReviewRewardInput,
-  context: ReviewRewardContext,
-): RewardsData {
-  const today = context.today;
-  const key = `review:${input.lineId}:${today}`;
-  const bestBefore = rewards.bestInterval[input.lineId] ?? 0;
-  const payable =
-    input.mode === "session" &&
-    input.due &&
-    !input.failedEarlierToday &&
-    (input.firstAttemptToday ?? true) &&
-    !(key in rewards.granted) &&
-    input.intervalAfterDays > bestBefore;
-
-  let next = rewards;
-  if (payable) {
-    next = cloneRewards(rewards);
-    const hadPriorPayablePass = Object.keys(rewards.granted).some((k) =>
-      k.startsWith(`review:${input.lineId}:`),
-    );
-    let xp: number;
-    if (!hadPriorPayablePass) xp = 5;
-    else if (input.intervalAfterDays <= 3) xp = 2;
-    else if (input.intervalAfterDays <= 20) xp = 6;
-    else xp = 15;
-    next.xpBySource.review += xp;
-    next.granted[key] = today;
-    next.bestInterval[input.lineId] = input.intervalAfterDays;
-    next.stats.passedReviews += 1;
-    if (input.intervalAfterDays >= 21) next.stats.retainedReviews += 1;
-
-    const masteryKey = `mastery:${input.lineId}`;
-    if (input.intervalAfterDays >= 21 && !(masteryKey in rewards.granted)) {
-      next.granted[masteryKey] = today;
-      next.xpBySource.mastery += 50;
+/** Finished session positions for `today` (pass or fail; coach-card logs excluded). */
+export function sessionPositionsToday(reviews: ReviewEntry[], today: string): number {
+  let count = 0;
+  for (const entry of reviews) {
+    if (entry.date === today && entry.mode === "session" && entry.kind === undefined) {
+      count += 1;
     }
-    syncXp(next);
   }
-
-  const active = context.streak
-    ? activeStreak(
-        context.streak,
-        context.streakMeta ?? emptyStreakMeta(),
-        today,
-      )
-    : 0;
-  const hasXpToday = hasXpEventOn(next, today);
-  return applyStreakBonusTo(
-    next,
-    today,
-    active,
-    context.todayReviewPass,
-    hasXpToday,
-  );
+  return count;
 }
 
 export function puzzleBandXp(

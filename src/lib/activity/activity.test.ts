@@ -15,7 +15,14 @@ import {
   type ActivityEvent,
   type PositionAttemptData,
 } from "./model";
-import { flushActivity, recordPositionAttempt, recordPuzzleAttempt, resetRecorderForTests } from "./recorder";
+import {
+  flushActivity,
+  onActivityFlushed,
+  recordPositionAttempt,
+  recordPuzzleAttempt,
+  resetRecorderForTests,
+} from "./recorder";
+import { listMilestones } from "./milestones";
 import {
   countEvents,
   loadAllStats,
@@ -102,6 +109,25 @@ describe("activity model", () => {
     ]);
   });
 
+  it("only paying session passes advance cleanSince (no same-day retry, no practice)", () => {
+    let stats = emptyStats(KEY, "2026-12-20");
+    stats = applyAttempt(stats, attempt("2026-12-20", miss("a3")));
+    // Same-day retry pass is a replay: does not count as a clean pass.
+    stats = applyAttempt(stats, attempt("2026-12-20", pass));
+    expect(stats.cleanSince).toBe(0);
+    // Practice passes never advance it.
+    stats = applyAttempt(stats, attempt("2026-12-21", { outcome: "pass", mode: "practice" }));
+    expect(stats.cleanSince).toBe(0);
+    // One paying session pass per local day counts.
+    stats = applyAttempt(stats, attempt("2026-12-21", pass));
+    stats = applyAttempt(stats, attempt("2026-12-21", pass));
+    expect(stats.cleanSince).toBe(1);
+    stats = applyAttempt(stats, attempt("2026-12-22", pass));
+    stats = applyAttempt(stats, attempt("2026-12-23", pass));
+    expect(stats.cleanSince).toBe(3);
+    expect(isWeak(stats)).toBe(false);
+  });
+
   it("ranks the most recently missed first, then by misses", () => {
     const old = applyAttempt(emptyStats("a", "2026-12-01"), attempt("2026-12-01", miss("x"), "a"));
     const recent = applyAttempt(emptyStats("b", "2026-12-20"), attempt("2026-12-20", miss("x"), "b"));
@@ -171,6 +197,39 @@ describe("activity store", () => {
     expect(stats[0]).toMatchObject({ key: KEY });
     expect(stats[0].attempts).toBe(2);
     expect(() => recordPositionAttempt(KEY, { outcome: "bogus" } as never)).not.toThrow();
+  });
+
+  it("records weak-cleared:<key> once after 3 clean paying session passes", async () => {
+    await recordEvents([attempt("2026-12-20", miss("a3"))], "2026-12-20");
+    // Same-day retry does not count.
+    await recordEvents([attempt("2026-12-20", pass)], "2026-12-20");
+    await recordEvents([attempt("2026-12-21", pass)], "2026-12-21");
+    await recordEvents([attempt("2026-12-22", pass)], "2026-12-22");
+    expect(await listMilestones()).toEqual([]);
+    await recordEvents([attempt("2026-12-23", pass)], "2026-12-23");
+    const rows = await listMilestones();
+    expect(rows.map((r) => r.id)).toEqual([`weak-cleared:${KEY}`]);
+    expect(rows[0].opening).toBe("pirc");
+    // Later clears never duplicate the fixed id.
+    await recordEvents([attempt("2026-12-24", miss("b3"))], "2026-12-24");
+    await recordEvents([attempt("2026-12-25", pass)], "2026-12-25");
+    await recordEvents([attempt("2026-12-26", pass)], "2026-12-26");
+    await recordEvents([attempt("2026-12-27", pass)], "2026-12-27");
+    expect((await listMilestones()).map((r) => r.id)).toEqual([`weak-cleared:${KEY}`]);
+  });
+
+  it("notifies listeners after an activity flush", async () => {
+    let calls = 0;
+    const off = onActivityFlushed(() => {
+      calls += 1;
+    });
+    recordPositionAttempt(KEY, pass);
+    await flushActivity();
+    off();
+    expect(calls).toBe(1);
+    recordPositionAttempt(KEY, pass);
+    await flushActivity();
+    expect(calls).toBe(1);
   });
 
   it("stays inside the size budget over a simulated year", async () => {
