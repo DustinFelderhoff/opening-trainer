@@ -1,7 +1,10 @@
+import { withTimeout } from "./moveTimeout";
 import {
   MAIA_MOVE_TIMEOUT_MS,
   PLAY_ON_ELO,
   PLAY_ON_MOVE_MS,
+  PLAY_ON_REPLY_TIMEOUT_MS,
+  PLAY_ON_RETRY_TIMEOUT_MS,
   effectivePlayOnDifficulty,
   humanOpponentSupported,
   readPlayOnHumanDownloaded,
@@ -66,8 +69,10 @@ export function humanAllowedAtFen(fen: string): boolean {
 }
 
 /**
- * Returns the UCI move for the Play on opponent. Never throws for a Maia
- * failure (falls back to Stockfish Easy); rethrows only when the caller aborted.
+ * Returns the UCI move for the Play on opponent, within a bounded time. A stuck
+ * read, load or engine request falls back to one fresh Easy request (which also
+ * clears a stale engine job), so the board always gets a reply or an error.
+ * Rethrows AbortError only when the caller aborted.
  */
 export async function playOnMove(
   fen: string,
@@ -76,6 +81,30 @@ export async function playOnMove(
 ): Promise<string> {
   const { signal } = options;
   if (signal?.aborted) throw makeAbortError();
+  const engineEasy = (child?: AbortSignal) =>
+    deps.engineMove(fen, {
+      elo: PLAY_ON_ELO.easy,
+      movetimeMs: PLAY_ON_MOVE_MS,
+      signal: child ?? signal,
+    });
+  try {
+    return await withTimeout(
+      (child) => dispatchPlayOnMove(fen, options, deps, child),
+      PLAY_ON_REPLY_TIMEOUT_MS,
+      signal,
+    );
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+    return withTimeout((child) => engineEasy(child), PLAY_ON_RETRY_TIMEOUT_MS, signal);
+  }
+}
+
+async function dispatchPlayOnMove(
+  fen: string,
+  options: PlayOnMoveOptions,
+  deps: PlayOnDeps,
+  signal: AbortSignal | undefined,
+): Promise<string> {
   const difficulty =
     options.difficulty ?? (deps.readDifficulty ? await deps.readDifficulty() : "easy");
   if (difficulty !== "human") {

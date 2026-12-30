@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Chess } from "chess.js";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   branchScenarios,
   runAttempt,
@@ -13,6 +13,8 @@ import {
   ENGINE_DEPTH,
   ENGINE_ELO,
   ENGINE_ELOS,
+  ENGINE_REPLY_TIMEOUT_MS,
+  ENGINE_REPLY_RETRY_TIMEOUT_MS,
   ENGINE_LINES,
   engineAdvance,
   type EngineApi,
@@ -145,6 +147,28 @@ describe("engineAdvance", () => {
       },
     });
     expect((await engineAdvance(offBookRun(), api)).slip ?? null).toBeNull();
+  });
+
+  it("falls back to Easy when a stuck Play on reply never resolves", async () => {
+    vi.useFakeTimers();
+    try {
+      const { api, calls } = fakeApi({
+        async playOpponentMove() {
+          return new Promise<string>(() => {});
+        },
+      });
+      const promise = engineAdvance(offBookRun(), api, undefined, undefined, {
+        difficulty: "human",
+        humanReady: false,
+      });
+      await vi.advanceTimersByTimeAsync(ENGINE_REPLY_TIMEOUT_MS + ENGINE_REPLY_RETRY_TIMEOUT_MS);
+      const next = await Promise.race([promise, Promise.resolve("pending")]);
+      expect(next).not.toBe("pending");
+      expect((next as BranchRun).phase).toBe("move");
+      expect(calls).toContain(`play:${ENGINE_ELOS.club}`);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ends the run instead of hanging when the engine fails", async () => {

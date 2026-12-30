@@ -6,6 +6,7 @@ import {
   playOnMove,
   type PlayOnDeps,
 } from "./playOnOpponent";
+import { PLAY_ON_REPLY_TIMEOUT_MS, PLAY_ON_RETRY_TIMEOUT_MS } from "./playOnPrefs";
 
 const OPENING_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 const MIDGAME_FEN =
@@ -140,6 +141,62 @@ describe("playOnOpponent", () => {
       ),
     ).rejects.toMatchObject({ name: "AbortError" });
     expect(engineCalls).toEqual([]);
+  });
+
+  it("falls back to a fresh Easy request when a stuck engine call never resolves", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls: number[] = [];
+      const { deps } = setup({
+        engineMove: async (_fen, options) => {
+          calls.push(options.elo);
+          if (calls.length === 1) return new Promise<string>(() => {});
+          return "e7e5";
+        },
+      });
+      const promise = playOnMove(MIDGAME_FEN, { difficulty: "easy" }, deps);
+      await vi.advanceTimersByTimeAsync(PLAY_ON_REPLY_TIMEOUT_MS + PLAY_ON_RETRY_TIMEOUT_MS);
+      expect(await Promise.race([promise, Promise.resolve("pending")])).toBe("e7e5");
+      expect(calls).toEqual([1500, 1500]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("plays Easy with Human-like selected, no model and a stuck download-flag read", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls: number[] = [];
+      const { deps, maiaCalls } = setup({
+        readHumanReady: async () => new Promise<boolean>(() => {}),
+        engineMove: async (_fen, options) => {
+          calls.push(options.elo);
+          return "e7e5";
+        },
+      });
+      const promise = playOnMove(MIDGAME_FEN, { difficulty: "human" }, deps);
+      await vi.advanceTimersByTimeAsync(PLAY_ON_REPLY_TIMEOUT_MS + PLAY_ON_RETRY_TIMEOUT_MS);
+      expect(await Promise.race([promise, Promise.resolve("pending")])).toBe("e7e5");
+      expect(calls).toEqual([1500]);
+      expect(maiaCalls).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("aborts a stuck reply promptly instead of waiting for the deadline", async () => {
+    vi.useFakeTimers();
+    try {
+      const controller = new AbortController();
+      const { deps } = setup({
+        engineMove: async () => new Promise<string>(() => {}),
+      });
+      const promise = playOnMove(MIDGAME_FEN, { difficulty: "easy", signal: controller.signal }, deps);
+      controller.abort();
+      await expect(promise).rejects.toMatchObject({ name: "AbortError" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads the saved strength and download flag when options omit them", async () => {

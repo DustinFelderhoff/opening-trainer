@@ -48,6 +48,10 @@ export const MAIA_WASM_PATH = "assets/maia/ort-wasm-simd-threaded.wasm";
 export const MAIA_MOVE_TIMEOUT_MS = 4000;
 export const MAIA_INIT_TIMEOUT_MS = 15000;
 
+/** Deadline for one opponent dispatch, and for the Easy retry after a stuck call. */
+export const PLAY_ON_REPLY_TIMEOUT_MS = 16000;
+export const PLAY_ON_RETRY_TIMEOUT_MS = 6000;
+
 export function isPlayOnDifficulty(value: unknown): value is PlayOnDifficulty {
   return value === "easy" || value === "hard" || value === "human";
 }

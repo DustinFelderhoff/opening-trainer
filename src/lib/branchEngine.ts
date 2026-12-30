@@ -5,6 +5,7 @@ import {
   type BranchRun,
   type EngineLine,
 } from "./branchDrill";
+import { withTimeout } from "./moveTimeout";
 import type { OpeningSide } from "./openingSpec";
 import type { PlayOnDifficulty } from "./playOnPrefs";
 
@@ -15,6 +16,12 @@ export const ENGINE_ELO = ENGINE_ELOS.club;
 /** Candidate moves the engine reports for grading, and the fixed search depth. */
 export const ENGINE_LINES = 6;
 export const ENGINE_DEPTH = 12;
+/** Bounds for a reply / analysis request, and the Easy retry after a stuck reply. */
+export const ENGINE_REPLY_TIMEOUT_MS = 18000;
+export const ENGINE_REPLY_RETRY_TIMEOUT_MS = 6000;
+export const ENGINE_LINES_TIMEOUT_MS = 22000;
+/** Last-resort bound for the whole board step, including lazy engine loading. */
+export const ENGINE_BOARD_TIMEOUT_MS = 30000;
 
 export interface PlayOnOpponentOptions {
   difficulty: PlayOnDifficulty;
@@ -77,28 +84,47 @@ export async function engineAdvance(
     let learnerSide: OpeningSide = "white";
     if (current.phase === "reply" && current.engine) {
       before = (
-        await api.analyseLines(current.fen, { multiPv: 1, depth: ENGINE_DEPTH, signal })
+        await withTimeout(
+          () => api.analyseLines(current.fen, { multiPv: 1, depth: ENGINE_DEPTH, signal }),
+          ENGINE_LINES_TIMEOUT_MS,
+          signal,
+        )
       ).lines;
       fenBefore = current.fen;
       // The opponent is to move here, so the learner has the other colour.
       learnerSide = current.fen.split(" ")[1] === "w" ? "black" : "white";
-      if (playOn?.difficulty === "human" && api.playOpponentMove) {
-        uci = await api.playOpponentMove(current.fen, {
-          difficulty: playOn.difficulty,
-          humanReady: playOn.humanReady,
+      const reply = () =>
+        playOn?.difficulty === "human" && api.playOpponentMove
+          ? api.playOpponentMove(current.fen, {
+              difficulty: playOn.difficulty,
+              humanReady: playOn.humanReady,
+              signal,
+            })
+          : api.playMove(current.fen, { elo, signal });
+      try {
+        uci = await withTimeout(reply, ENGINE_REPLY_TIMEOUT_MS, signal);
+      } catch (error) {
+        if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) throw error;
+        // A stuck Play on dispatch still gets an Easy reply from the plain engine.
+        uci = await withTimeout(
+          () => api.playMove(current.fen, { elo: ENGINE_ELOS.club, signal }),
+          ENGINE_REPLY_RETRY_TIMEOUT_MS,
           signal,
-        });
-      } else {
-        uci = await api.playMove(current.fen, { elo, signal });
+        );
       }
       current = runEngineReply(current, uci);
     }
     if (current.phase === "think") {
-      const result = await api.analyseLines(current.fen, {
-        multiPv: ENGINE_LINES,
-        depth: ENGINE_DEPTH,
+      const result = await withTimeout(
+        () =>
+          api.analyseLines(current.fen, {
+            multiPv: ENGINE_LINES,
+            depth: ENGINE_DEPTH,
+            signal,
+          }),
+        ENGINE_LINES_TIMEOUT_MS,
         signal,
-      });
+      );
       const slip = before ? makeSlip(fenBefore, uci, before, result.lines, learnerSide) : null;
       current = runEngineLines(current, result.lines, slip);
     }

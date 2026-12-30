@@ -35,11 +35,13 @@ import {
   type OwnCounts,
 } from "../lib/branchDrill";
 import {
+  ENGINE_BOARD_TIMEOUT_MS,
   ENGINE_ELOS,
   engineAdvance,
   loadEngineApi,
   type EngineApi,
 } from "../lib/branchEngine";
+import { withTimeout } from "../lib/moveTimeout";
 import {
   isMistakeId,
   loadMistakes,
@@ -268,19 +270,25 @@ export function BranchDrillView({
           });
           if (controller.signal.aborted) return;
         }
-        engineRef.current ??= await loadEngineApi();
-        const next = await engineAdvance(
-          started,
-          engineRef.current,
+        await withTimeout(
+          async (signal) => {
+            engineRef.current ??= await loadEngineApi();
+            const next = await engineAdvance(
+              started,
+              engineRef.current,
+              signal,
+              elo,
+              playOnRef.current,
+            );
+            if (signal?.aborted) return;
+            setRun((current) =>
+              current && current.fen === started.fen && current.phase === started.phase
+                ? next
+                : current,
+            );
+          },
+          ENGINE_BOARD_TIMEOUT_MS,
           controller.signal,
-          elo,
-          playOnRef.current,
-        );
-        if (controller.signal.aborted) return;
-        setRun((current) =>
-          current && current.fen === started.fen && current.phase === started.phase
-            ? next
-            : current,
         );
       } catch {
         if (!controller.signal.aborted) {
