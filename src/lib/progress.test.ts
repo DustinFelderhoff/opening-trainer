@@ -195,6 +195,60 @@ describe("progress status and daily plan", () => {
     );
   });
 
+  it("applies once-per-day XP, failure blocking and the daily goal target", () => {
+    // A failed session attempt records the day and blocks a same-day pass.
+    const failed = commitGrade(emptyProgress(), "a", false, TODAY, "session");
+    expect(failed.xpGained).toBe(0);
+    expect(failed.progress.rewards?.positionDay.a).toBe(TODAY);
+    const retry = commitGrade(failed.progress, "a", true, TODAY, "session");
+    expect(retry.xpGained).toBe(0);
+    expect(retry.progress.rewards?.xp).toBe(0);
+
+    let progress = retry.progress;
+    for (let i = 0; i < 10; i += 1) {
+      const next = commitGrade(progress, `pos-${i}`, true, TODAY, "session");
+      progress = next.progress;
+    }
+    // Count includes the failed attempt and retry, so the goal pays once at 10.
+    expect(progress.rewards?.xpBySource.dailyGoal).toBe(10);
+    expect(progress.rewards?.dailyGoalDay).toBe(TODAY);
+    const goalBefore = progress.rewards?.xpBySource.dailyGoal ?? 0;
+    // Positions after the target still pay and never re-trigger the goal bonus.
+    const extra = commitGrade(progress, "pos-extra", true, TODAY, "session");
+    expect(extra.xpGained).toBe(7);
+    expect(extra.progress.rewards?.xpBySource.dailyGoal).toBe(goalBefore);
+  });
+
+  it("pays first-position and solid milestones once from the card store", () => {
+    const first = commitGrade(emptyProgress(), "london:root", true, TODAY, "session");
+    // Learned 5 + accuracy 2 + first-position milestone 5.
+    expect(first.xpGained).toBe(12);
+    expect(first.progress.rewards?.xpBySource).toMatchObject({
+      position: 5,
+      accuracy: 2,
+      milestone: 5,
+    });
+    expect(first.progress.rewards?.granted["milestone:first-position"]).toBe(TODAY);
+
+    const base = emptyProgress();
+    base.cards["london:root"] = {
+      lineId: "london:root",
+      ease: 2.5,
+      intervalDays: 10,
+      reps: 3,
+      due: TODAY,
+      lapses: 0,
+    };
+    base.rewards = {
+      ...emptyRewards(),
+      granted: { "milestone:first-position": "2026-01-01" },
+    };
+    const solid = commitGrade(base, "london:root", true, TODAY, "session");
+    // intervalAfter = round(10*2.5) = 25 -> retained 10 + accuracy 2 + first-solid 20.
+    expect(solid.xpGained).toBe(10 + 2 + 20);
+    expect(solid.progress.rewards?.granted["milestone:first-solid"]).toBe(TODAY);
+  });
+
   it("passing a new line creates a learning card due tomorrow and logs the review", () => {
     const result = commitGrade(emptyProgress(), "l1", true, TODAY, "session");
     expect(result.firstIntroduction).toBe(true);
