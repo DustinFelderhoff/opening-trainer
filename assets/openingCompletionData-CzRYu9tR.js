@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["./londonOpeningPosition-rRKHnnPg.mjs","./londonContent-he5txeSL.mjs","./index-f1CbYtxH.js","./index-COFJAbUw.css"])))=>i.map(i=>d[i]);
+import{i as e,s as t}from"./index-f1CbYtxH.js";async function n(n){return(await e(()=>import(`./londonOpeningPosition-rRKHnnPg.mjs`).then(e=>e.loadAllOpeningTrees()),__vite__mapDeps([0,1,2,3]),import.meta.url)).map(({spec:e,tree:r})=>t(e,Object.keys(r.nodes),n.cards))}export{n as computeOpeningCompletion};
