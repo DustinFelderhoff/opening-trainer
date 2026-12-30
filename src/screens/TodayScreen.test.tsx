@@ -49,6 +49,11 @@ const noop = () => {};
 const TODAY = "2026-12-22";
 type Props = ComponentProps<typeof TodayScreen>;
 
+const TREE_COMPLETION: Props["treeCompletion"] = [
+  { id: "london", title: "London", side: "white", learned: 4, solid: 2, total: 10 },
+  { id: "caro-kann", title: "Caro-Kann", side: "black", learned: 1, solid: 1, total: 4 },
+];
+
 function dueOnlyProgress(): ProgressData {
   const progress = emptyProgress();
   for (const opening of repertoire.openings) {
@@ -99,10 +104,36 @@ function renderScreen(overrides: Partial<Props> = {}) {
       onStartReview={noop}
       onOpenFocusFlow={noop}
       focusSummary={null}
+      treeCompletion={TREE_COMPLETION}
       {...overrides}
     />,
   );
 }
+
+describe("TodayScreen tree-based progress", () => {
+  it("shows learned/solid/total per opening instead of retired line counts", () => {
+    const out = renderScreen({
+      todayUi: { ...initialTodayUi, moreOpen: true },
+    });
+    expect(out).toContain("5 learned · 3 solid of 14 positions");
+    expect(out).toContain("4 learned · 2 solid of 10");
+    expect(out).toContain("1 learned · 1 solid of 4");
+    expect(out).toContain("London");
+    expect(out).toContain("Caro-Kann");
+    expect(out).not.toContain("lines mastered");
+    expect(out).not.toContain("mastered");
+  });
+
+  it("shows a loading line and never the retired counts while trees load", () => {
+    const out = renderScreen({
+      treeCompletion: null,
+      todayUi: { ...initialTodayUi, moreOpen: true },
+    });
+    expect(out).toContain("Counting your positions…");
+    expect(out).not.toContain("lines mastered");
+    expect(out).not.toContain("mastered");
+  });
+});
 
 describe("TodayScreen updated line", () => {
   it("shows the one-time Updated line when provided and nothing otherwise", () => {

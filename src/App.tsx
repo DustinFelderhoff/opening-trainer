@@ -31,6 +31,7 @@ import {
 import { repertoire } from "./data";
 import type { NextStep, NextStepAction } from "./lib/nextStep";
 import { takeVersionNotice } from "./lib/versionNotice";
+import type { OpeningCompletion } from "./lib/openingCompletion";
 import type { DecodedPuzzlePack, PuzzleRecord } from "./lib/codec";
 import type { CoachOpeningCard, CoachPack } from "./lib/coachPack";
 import { dueCoachOpeningCardIds, dueCoachPuzzleIds } from "./lib/coachPack";
@@ -610,6 +611,29 @@ export default function App() {
       })
       .catch(() => {
         if (live) setNextStepFor(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [onTodayTab, progress, londonToday]);
+
+  // Today's per-opening tree completion: loaded lazily, kept with the progress it was computed from.
+  const [completionFor, setCompletionFor] = useState<{
+    rows: OpeningCompletion[];
+    basis: ProgressData;
+  } | null>(null);
+  const treeCompletion =
+    completionFor && completionFor.basis === progress ? completionFor.rows : null;
+  useEffect(() => {
+    if (!onTodayTab || !progress) return;
+    let live = true;
+    void import("./lib/openingCompletionData")
+      .then((module) => module.computeOpeningCompletion(progress))
+      .then((rows) => {
+        if (live) setCompletionFor({ rows, basis: progress });
+      })
+      .catch(() => {
+        if (live) setCompletionFor(null);
       });
     return () => {
       live = false;
@@ -1390,6 +1414,7 @@ export default function App() {
           onStartReview={handleReviewDue}
           onStartLearning={handleStartLearning}
           updatedTo={updatedTo}
+          treeCompletion={treeCompletion}
           nextStep={onTodayTab ? nextStep : null}
           onNextStepAction={handleNextStepAction}
           coachRun={coachRun}

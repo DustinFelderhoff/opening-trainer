@@ -8,7 +8,8 @@ import {
   type MutableRefObject,
   type SetStateAction,
 } from "react";
-import { OPENING_GROUPS } from "../data";
+import { todayProgressCopy } from "../copy/todayProgress";
+import { totalCompletion, type OpeningCompletion } from "../lib/openingCompletion";
 import type { DecodedPuzzlePack, PuzzleRecord } from "../lib/codec";
 import { CHECKPOINT_BY_ID } from "../lib/checkpoints";
 import type { DailyPlan } from "../lib/plan";
@@ -19,7 +20,6 @@ import {
 import {
   dueLineIds,
   introducedTodayCount,
-  lineStatus,
   remainingNewAllowance,
   startLearningSession,
   unintroducedLineIds,
@@ -51,7 +51,6 @@ import {
   ScreenHeader,
   StickyNext,
 } from "../components/ui";
-import { summarizeOpeningGroup } from "../components/openingsGroups";
 import {
   formatSessionSummary,
   fromGamesSummary,
@@ -149,6 +148,8 @@ interface TodayScreenProps {
   onStartLearning?: () => void;
   /** One-time "Updated to vN" line after an app update, or null. */
   updatedTo?: string | null;
+  /** Per-opening tree completion (learned/solid/total); null while loading. */
+  treeCompletion?: OpeningCompletion[] | null;
   /** The coached next step (lazy). While null, Today shows its plain primary button. */
   nextStep?: NextStep | null;
   onNextStepAction?: (action: NextStepAction) => void;
@@ -218,6 +219,7 @@ export function TodayScreen({
   onStartReview,
   onStartLearning,
   updatedTo = null,
+  treeCompletion = null,
   nextStep = null,
   onNextStepAction,
   coachRun,
@@ -523,9 +525,7 @@ export function TodayScreen({
   const streakDays = activeStreak(progress.streak, streakMeta, today);
   const isRestToday = streakMeta.autoRestDates.includes(today);
 
-  const statuses = repertoire.openings.map((opening) => lineStatus(progress, opening.id));
-  const totalLines = repertoire.openings.length;
-  const masteredCount = statuses.filter((lineState) => lineState === "mastered").length;
+  const completionTotals = treeCompletion ? totalCompletion(treeCompletion) : null;
 
   const streakHeadline = isRestToday
     ? "Nothing is due today — rest day, your streak is safe."
@@ -999,8 +999,14 @@ export function TodayScreen({
           )}
         </div>
         <p className="text-base font-semibold text-ink">
-          {streakDays}-day streak · Level {level.level} · {masteredCount} of{" "}
-          {totalLines} lines mastered
+          {streakDays}-day streak · Level {level.level}
+          {completionTotals
+            ? ` · ${todayProgressCopy.overall(
+                completionTotals.learned,
+                completionTotals.solid,
+                completionTotals.total,
+              )}`
+            : ""}
         </p>
         <ProgressBar
           value={Math.round(level.fraction * 100)}
@@ -1143,45 +1149,44 @@ export function TodayScreen({
               Repertoire
             </h3>
             <p className="mt-0.5 text-sm leading-snug text-ink-soft">
-              Mastered = review interval of 21 days or more.
+              {todayProgressCopy.legend}
             </p>
-            <div className="mt-2 grid grid-cols-2 gap-3">
-              {OPENING_GROUPS.map((group) => {
-                const lines = repertoire.openings.filter(
-                  (opening) => opening.color === group.color,
-                );
-                const groupSummary = summarizeOpeningGroup(lines, progress);
-
-                return (
-                  <div key={group.color}>
-                    <p className="text-sm font-semibold leading-snug text-ink">
-                      {group.title}{" "}
-                      <span className="font-normal text-ink-soft">
-                        · {group.sideLabel}
-                      </span>
-                    </p>
-                    <p className="shrink-0 text-sm font-medium leading-snug tabular-nums text-ink-soft">
-                      {groupSummary.mastered}/{groupSummary.total} mastered
-                    </p>
-                    {groupSummary.total > 0 && (
+            {treeCompletion && treeCompletion.length > 0 ? (
+              <ul className="mt-2 space-y-2">
+                {treeCompletion.map((row) => (
+                  <li key={row.id} data-opening-progress={row.id}>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="text-sm font-semibold leading-snug text-ink">
+                        {row.title}{" "}
+                        <span className="font-normal text-ink-soft">
+                          · {row.side === "white" ? "White" : "Black"}
+                        </span>
+                      </p>
+                      <p className="shrink-0 text-sm font-medium leading-snug tabular-nums text-ink-soft">
+                        {todayProgressCopy.opening(row.learned, row.solid, row.total)}
+                      </p>
+                    </div>
+                    {row.total > 0 && (
                       <div className="mt-1">
                         <ProgressBar
-                          label={`${group.title} mastery`}
-                          value={groupSummary.mastered}
-                          max={groupSummary.total}
+                          label={`${row.title} solid positions`}
+                          value={row.solid}
+                          max={row.total}
                           tone="success"
                           size="sm"
                         />
                       </div>
                     )}
-                    <p className="mt-1 text-sm leading-snug text-ink-soft">
-                      {groupSummary.mastered} mastered · {groupSummary.learning}{" "}
-                      learning · {groupSummary.fresh} new
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-sm leading-snug text-ink-soft">
+                {treeCompletion
+                  ? todayProgressCopy.unavailable
+                  : todayProgressCopy.loading}
+              </p>
+            )}
           </div>
         </div>
       </section>
