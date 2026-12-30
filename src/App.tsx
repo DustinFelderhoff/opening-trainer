@@ -1781,6 +1781,7 @@ export default function App() {
         onBack={() => setView({ kind: "tabs", tab: view.returnTo })}
         render={(Screen) => (
           <Screen
+            key={`${view.openingId}:${view.nodeId ?? ""}`}
             spec={specById(view.openingId)}
             nodeId={view.nodeId}
             patternId={view.patternId}
