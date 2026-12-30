@@ -641,6 +641,7 @@ export function TodayScreen({
               onClick={primaryAction.onClick}
               aria-describedby="next-step-reason"
               className="mt-2"
+              data-sticky-next-anchor=""
             >
               {primaryAction.label}
             </Button>
@@ -653,6 +654,7 @@ export function TodayScreen({
             icon={<PlayIcon className="h-5 w-5" />}
             onClick={primaryAction.onClick}
             className="mt-2"
+            data-sticky-next-anchor=""
           >
             {primaryAction.label}
           </Button>

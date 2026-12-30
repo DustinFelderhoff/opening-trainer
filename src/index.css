@@ -228,6 +228,10 @@
 }
 
 /* Pinned "continue to my next step" bar for scrolling screens (not board players). */
+.sticky-next[hidden] {
+  display: none;
+}
+
 .sticky-next {
   position: sticky;
   bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));

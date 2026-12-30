@@ -1,4 +1,10 @@
-import { useId, type ButtonHTMLAttributes, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useState,
+  type ButtonHTMLAttributes,
+  type ReactNode,
+} from "react";
 import { ChevronDownIcon, ChevronLeftIcon, LotusIcon } from "./Icons";
 
 export type ButtonVariant =
@@ -647,16 +653,63 @@ export interface StickyNextProps {
   className?: string;
 }
 
+/** Marks the in-place primary action the pinned bar duplicates. */
+export const STICKY_NEXT_ANCHOR_ATTR = "data-sticky-next-anchor";
+
 export function StickyNext({
   label = "Next step",
   children,
   className,
 }: StickyNextProps) {
+  // Hide the pinned duplicate while the card's own primary action is on screen.
+  const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    let current: Element | null = null;
+    let observer: IntersectionObserver | null = null;
+    const attach = () => {
+      const anchor = document.querySelector(`[${STICKY_NEXT_ANCHOR_ATTR}]`);
+      if (anchor === current) return;
+      observer?.disconnect();
+      observer = null;
+      current = anchor;
+      if (!anchor) {
+        setCovered(false);
+        return;
+      }
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[entries.length - 1];
+          if (entry) setCovered(entry.isIntersecting);
+        },
+        { threshold: 0.5 },
+      );
+      observer.observe(anchor);
+    };
+    attach();
+    const mutation =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(attach)
+        : null;
+    mutation?.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [STICKY_NEXT_ANCHOR_ATTR],
+    });
+    return () => {
+      mutation?.disconnect();
+      observer?.disconnect();
+    };
+  }, []);
   return (
     <div
       className={`sticky-next${className ? ` ${className}` : ""}`}
       role="region"
       aria-label={label}
+      hidden={covered || undefined}
     >
       <div className="mx-auto w-full max-w-xl">{children}</div>
     </div>
