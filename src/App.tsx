@@ -30,6 +30,7 @@ import {
 } from "./components/todayModel";
 import { repertoire } from "./data";
 import type { NextStep, NextStepAction } from "./lib/nextStep";
+import { takeVersionNotice } from "./lib/versionNotice";
 import type { DecodedPuzzlePack, PuzzleRecord } from "./lib/codec";
 import type { CoachOpeningCard, CoachPack } from "./lib/coachPack";
 import { dueCoachOpeningCardIds, dueCoachPuzzleIds } from "./lib/coachPack";
@@ -585,6 +586,17 @@ export default function App() {
 
   // Today's coached next step: gathered lazily, only while Today is showing.
   const onTodayTab = view.kind === "tabs" && view.tab === "today";
+  // One-time "Updated to vN" line after the app moves to a new version.
+  const [updatedTo, setUpdatedTo] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void takeVersionNotice(__APP_VERSION__).then((line) => {
+      if (live && line) setUpdatedTo(line);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
   // Kept with the progress it was computed from, so a stale step is never shown after a change.
   const [nextStepFor, setNextStepFor] = useState<{ step: NextStep; basis: ProgressData } | null>(null);
   const nextStep = nextStepFor && nextStepFor.basis === progress ? nextStepFor.step : null;
@@ -1377,6 +1389,7 @@ export default function App() {
           onCheckpointAttempt={handleCheckpointAttempt}
           onStartReview={handleReviewDue}
           onStartLearning={handleStartLearning}
+          updatedTo={updatedTo}
           nextStep={onTodayTab ? nextStep : null}
           onNextStepAction={handleNextStepAction}
           coachRun={coachRun}

@@ -385,13 +385,15 @@ export function exportJSON(
   data: ProgressData,
   now: Date = new Date(),
   activity?: Record<string, unknown>,
+  appVersion: string = __APP_VERSION__,
 ): string {
   return JSON.stringify(
     {
       app: APP_ID,
       version: EXPORT_VERSION,
       exportedAt: now.toISOString(),
-      // Additive and optional, so the export version stays 2 and older apps still read the file.
+      // Additive and optional fields, so the export version stays 2 and older files still import.
+      ...(appVersion ? { appVersion } : {}),
       ...(activity ? { activity } : {}),
       progress: {
         cards: data.cards,

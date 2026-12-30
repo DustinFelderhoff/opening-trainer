@@ -4,6 +4,7 @@ import { Alert, Button, StatusLine } from "./ui";
 import { Card } from "./Card";
 import { getMetaValue, setMetaValue } from "../lib/storage";
 import { installPendingUpdate } from "../lib/swRegistration";
+import { appVersionCopy, nextAppVersion } from "../copy/appVersion";
 
 export type UpdateCheckResult = "ready" | "current" | "offline";
 type CheckState = "idle" | "checking" | UpdateCheckResult;
@@ -174,11 +175,11 @@ export function AppVersionSection() {
   const checking = state === "checking";
   const status =
     state === "current"
-      ? "You're up to date"
+      ? appVersionCopy.current(__APP_VERSION__)
       : state === "ready"
-        ? "Update ready — tap to install"
+        ? appVersionCopy.ready(nextAppVersion(__APP_VERSION__))
         : state === "offline"
-          ? "Couldn't check (offline)"
+          ? appVersionCopy.offline
           : undefined;
   const lastCheckedText =
     lastChecked === null
@@ -198,7 +199,7 @@ export function AppVersionSection() {
           aria-busy={checking ? "true" : undefined}
           onClick={handleCheck}
         >
-          {checking ? "Checking…" : "Check for updates"}
+          {checking ? appVersionCopy.checking : "Check for updates"}
         </Button>
         {status && (
           <StatusLine
@@ -216,7 +217,7 @@ export function AppVersionSection() {
         )}
         <StatusLine className="mt-1">{lastCheckedText}</StatusLine>
         <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
-          {checking ? "Checking…" : (status ?? "")}
+          {checking ? appVersionCopy.checking : (status ?? "")}
         </p>
         <Button
           variant="danger-outline"

@@ -207,7 +207,7 @@ export function SettingsScreen({
       const activity = await import("../lib/activity/transfer")
         .then((module) => module.exportActivity())
         .catch(() => undefined);
-      const json = exportJSON(progress, new Date(), activity);
+      const json = exportJSON(progress, new Date(), activity, __APP_VERSION__);
       const blob = new Blob([json], { type: "application/json" });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");

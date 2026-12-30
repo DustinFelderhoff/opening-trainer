@@ -1,3 +1,4 @@
+import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -33,9 +34,28 @@ const APP_PACKAGE_VERSION =
       readFileSync(resolve(APP_ROOT, "package.json"), "utf8"),
     ) as { version?: string }
   ).version ?? "0.0.0";
-const APP_BUILD = `Version ${APP_PACKAGE_VERSION} · built ${new Date()
-  .toISOString()
-  .slice(0, 10)}`;
+// Displayed scheme is v0.N (N counts deploys); package.json keeps semver for tooling.
+const APP_VERSION_MATCH = /^(\d+)\.(\d+)/.exec(APP_PACKAGE_VERSION);
+const APP_VERSION = APP_VERSION_MATCH
+  ? `${APP_VERSION_MATCH[1]}.${APP_VERSION_MATCH[2]}`
+  : APP_PACKAGE_VERSION;
+/** Short git commit of the build, or "dev" when git is unavailable. */
+function readCommitId(): string {
+  try {
+    const sha = execSync("git rev-parse --short HEAD", {
+      cwd: APP_ROOT,
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim();
+    return /^[0-9a-f]{4,40}$/i.test(sha) ? sha : "dev";
+  } catch {
+    return "dev";
+  }
+}
+const APP_COMMIT = readCommitId();
+const APP_BUILT = new Date().toISOString().slice(0, 10);
+const APP_BUILD = `Version ${APP_VERSION} · build ${APP_COMMIT} · built ${APP_BUILT}`;
 const LONDON_CHUNK_NAME_RE = /london/i;
 const LONDON_CHUNK_URL_RE = /\/assets\/[^/]*london[^/]*\.mjs$/i;
 // Explanation feature chunks (threat overlay, idea line, lazy prefs/loader) are
@@ -499,6 +519,9 @@ export default defineConfig({
   base: "./",
   define: {
     __APP_BUILD__: JSON.stringify(APP_BUILD),
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+    __APP_COMMIT__: JSON.stringify(APP_COMMIT),
+    __APP_BUILT__: JSON.stringify(APP_BUILT),
   },
   build: {
     rollupOptions: {

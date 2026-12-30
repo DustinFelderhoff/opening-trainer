@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppVersionSection } from "./AppVersionSection";
+import { nextAppVersion } from "../copy/appVersion";
 
 const mocks = vi.hoisted(() => ({
   getMetaValue: vi.fn(),
@@ -125,7 +126,10 @@ describe("AppVersionSection", () => {
     expect(out).toContain(
       '<h2 class="font-display text-xl font-semibold text-ink">App version</h2>',
     );
-    expect(out).toMatch(/Version 0\.1\.0 · built \d{4}-\d{2}-\d{2}/);
+    expect(__APP_VERSION__).toMatch(/^0\.\d+$/);
+    expect(out).toMatch(
+      new RegExp(`Version ${__APP_VERSION__.replace(".", "\\.")} · build (?:[0-9a-f]+|dev) · built \\d{4}-\\d{2}-\\d{2}`),
+    );
     expect(out).toContain("Check for updates");
     expect(out).toContain("Never checked");
     expect(out).toContain("Clear app cache and reload");
@@ -141,10 +145,12 @@ describe("AppVersionSection", () => {
   });
 
   it("shows all required check states with exact visible and announced copy", () => {
+    const currentCopy = `You&#x27;re on v${__APP_VERSION__} (latest)`;
+    const readyCopy = `v${nextAppVersion(__APP_VERSION__)} is ready. Restart to use it`;
     const cases: Array<[string, string | null, boolean, string, string]> = [
       ["checking", null, true, "Checking…", "Checking…"],
-      ["current", "You&#x27;re up to date", false, "Check for updates", "You&#x27;re up to date"],
-      ["ready", "Update ready — tap to install", false, "Check for updates", "Update ready — tap to install"],
+      ["current", currentCopy, false, "Check for updates", currentCopy],
+      ["ready", readyCopy, false, "Check for updates", readyCopy],
       ["offline", "Couldn&#x27;t check (offline)", false, "Check for updates", "Couldn&#x27;t check (offline)"],
     ];
     for (const [state, copy, disabled, label, announced] of cases) {

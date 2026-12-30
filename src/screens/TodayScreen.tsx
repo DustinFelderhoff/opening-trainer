@@ -147,6 +147,8 @@ interface TodayScreenProps {
   onCheckpointAttempt: (checkpointId: string, correct: boolean) => void;
   onStartReview: () => void;
   onStartLearning?: () => void;
+  /** One-time "Updated to vN" line after an app update, or null. */
+  updatedTo?: string | null;
   /** The coached next step (lazy). While null, Today shows its plain primary button. */
   nextStep?: NextStep | null;
   onNextStepAction?: (action: NextStepAction) => void;
@@ -215,6 +217,7 @@ export function TodayScreen({
   onCheckpointAttempt,
   onStartReview,
   onStartLearning,
+  updatedTo = null,
   nextStep = null,
   onNextStepAction,
   coachRun,
@@ -590,6 +593,12 @@ export function TodayScreen({
       />
 
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
+
+      {updatedTo && (
+        <p role="status" className="text-sm font-medium text-pine">
+          {updatedTo}
+        </p>
+      )}
 
       <section
         aria-labelledby="up-next-heading"

@@ -50,12 +50,19 @@ describe("progress export/import", () => {
     const envelope = JSON.parse(json) as Record<string, unknown>;
     expect(envelope.app).toBe("opening-trainer");
     expect(envelope.version).toBe(2);
+    expect(envelope.appVersion).toMatch(/^0\.\d+$/);
     expect(envelope.exportedAt).toBe("2026-12-19T10:00:00.000Z");
     const progress = envelope.progress as Record<string, unknown>;
     expect(progress.rewards).toEqual(emptyRewards());
     expect(progress.profile).toEqual(emptyProfile());
     expect(progress.streakMeta).toEqual(emptyStreakMeta());
     expect(importJSON(json)).toEqual(DATA_WITH_DEFAULTS);
+    // appVersion is additive: a file with it, or a legacy file without it, imports the same.
+    const withVersion = JSON.parse(json) as Record<string, unknown>;
+    expect(withVersion.appVersion).toBe(__APP_VERSION__);
+    const withoutVersion = { ...withVersion };
+    delete withoutVersion.appVersion;
+    expect(importJSON(JSON.stringify(withoutVersion))).toEqual(DATA_WITH_DEFAULTS);
   });
 
   it("imports v1 exports with empty rewards and streak meta but preserves legacy fields", () => {

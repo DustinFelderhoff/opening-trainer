@@ -104,6 +104,15 @@ function renderScreen(overrides: Partial<Props> = {}) {
   );
 }
 
+describe("TodayScreen updated line", () => {
+  it("shows the one-time Updated line when provided and nothing otherwise", () => {
+    expect(renderScreen({ updatedTo: "Updated to v0.41" })).toContain(
+      ">Updated to v0.41</p>",
+    );
+    expect(renderScreen({ updatedTo: null })).not.toContain("Updated to v");
+  });
+});
+
 function primaryLabels(markup: string) {
   const buttonLabels = (html: string) =>
     [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((match) =>
