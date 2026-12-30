@@ -56,6 +56,11 @@ import {
   writeBranchOpponent,
   type BranchOpponent,
 } from "../lib/branchPrefs";
+import {
+  isMaiaDownloaded,
+  readPlayOnDifficulty,
+  type PlayOnDifficulty,
+} from "../lib/playOnPrefs";
 import type { LondonContent } from "../lib/londonContent";
 import { LONDON_SPEC, cardIdFor, type OpeningSpec } from "../lib/openingSpec";
 import { missMessage, patternForNode } from "../lib/londonTree";
@@ -77,6 +82,8 @@ interface Prefs {
   own: OwnCounts;
   opponent: BranchOpponent;
   mistakes: MistakeScenario[];
+  playOnDifficulty: PlayOnDifficulty;
+  humanReady: boolean;
 }
 
 /** Punish lines as one bubble text: all of them when they fit, else the most useful. */
@@ -139,6 +146,8 @@ export function BranchDrillView({
           own: initialOwn ?? {},
           opponent: initialOpponent ?? "club",
           mistakes: initialMistakes ?? [],
+          playOnDifficulty: "easy",
+          humanReady: false,
         }
       : null;
   const [prefs, setPrefs] = useState<Prefs | null>(seed);
@@ -147,6 +156,17 @@ export function BranchDrillView({
   progressRef.current = progress;
   const opponentRef = useRef<BranchOpponent>(prefs?.opponent ?? "club");
   opponentRef.current = prefs?.opponent ?? opponentRef.current;
+  const playOnRef = useRef<{
+    difficulty: PlayOnDifficulty;
+    humanReady: boolean;
+  }>({
+    difficulty: prefs?.playOnDifficulty ?? "easy",
+    humanReady: prefs?.humanReady ?? false,
+  });
+  playOnRef.current = {
+    difficulty: prefs?.playOnDifficulty ?? playOnRef.current.difficulty,
+    humanReady: prefs?.humanReady ?? playOnRef.current.humanReady,
+  };
   const introduced = useRef(new Set<string>());
   const engineRef = useRef<EngineApi | null>(null);
 
@@ -172,15 +192,32 @@ export function BranchDrillView({
       loadOwnCounts(tree, spec),
       readBranchOpponent(),
       loadMistakes(tree, spec),
+      readPlayOnDifficulty(),
+      isMaiaDownloaded(),
     ])
       .then(
-        ([depth, own, opponent, mistakes]) =>
-          alive && setPrefs({ depth, own, opponent, mistakes }),
+        ([depth, own, opponent, mistakes, playOnDifficulty, humanReady]) =>
+          alive &&
+          setPrefs({
+            depth,
+            own,
+            opponent,
+            mistakes,
+            playOnDifficulty,
+            humanReady,
+          }),
       )
       .catch(
         () =>
           alive &&
-          setPrefs({ depth: DEFAULT_BRANCH_DEPTH, own: {}, opponent: "club", mistakes: [] }),
+          setPrefs({
+            depth: DEFAULT_BRANCH_DEPTH,
+            own: {},
+            opponent: "club",
+            mistakes: [],
+            playOnDifficulty: "easy",
+            humanReady: false,
+          }),
       );
     return () => {
       alive = false;
@@ -232,7 +269,13 @@ export function BranchDrillView({
           if (controller.signal.aborted) return;
         }
         engineRef.current ??= await loadEngineApi();
-        const next = await engineAdvance(started, engineRef.current, controller.signal, elo);
+        const next = await engineAdvance(
+          started,
+          engineRef.current,
+          controller.signal,
+          elo,
+          playOnRef.current,
+        );
         if (controller.signal.aborted) return;
         setRun((current) =>
           current && current.fen === started.fen && current.phase === started.phase

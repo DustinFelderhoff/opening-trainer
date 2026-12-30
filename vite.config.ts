@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vite";
+import { build as esbuildBuild } from "esbuild";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { VitePWA } from "vite-plugin-pwa";
@@ -71,6 +72,12 @@ const EXPLAIN_CHUNK_URL_RE =
 const GATE_CHUNK_NAME_RE = /^(?:gateRunner|engine|engineSession|coachRun)$/;
 const ENGINE_CODE_CHUNK_URL_RE =
   /\/assets\/(?:engine|engineSession|gateRunner|coachRun)-[^/]*\.mjs$/;
+// Opt-in human-like opponent: lazy .mjs client + runtime-cached assets under
+// assets/maia/ (never precached; only fetched after the user taps Download).
+const MAIA_CHUNK_NAME_RE = /^(?:maiaSession|playOnOpponent)$/;
+const MAIA_CHUNK_URL_RE = /\/assets\/(?:maiaSession|playOnOpponent)-[^/]*\.mjs$/;
+const MAIA_WORKER_FILE = "assets/maia/worker.mjs";
+const MAIA_WASM_FILE = "assets/maia/ort-wasm-simd-threaded.wasm";
 const LONDON_WARMUP_MARKER = "@@LONDON_CHUNK_URLS@@";
 const EXPLAIN_WARMUP_MARKER = "@@EXPLAIN_CHUNK_URLS@@";
 const ENGINE_WARMUP_MARKER = "@@ENGINE_CHUNK_URLS@@";
@@ -310,6 +317,37 @@ function lessonMainLinesPlugin(): Plugin {
  * as static content: core.lpk is precached, chunks and explanations stay lazy.
  */
 function contentAssetsPlugin(): Plugin {
+  let maiaWorkerBuild: Promise<string> | null = null;
+  const maiaWorkerSource = (): Promise<string> => {
+    if (!maiaWorkerBuild) {
+      const build = esbuildBuild({
+        entryPoints: [resolve(APP_ROOT, "src", "workers", "maiaWorker.ts")],
+        bundle: true,
+        write: false,
+        format: "esm",
+        platform: "browser",
+        target: ["es2020"],
+        minify: true,
+        logLevel: "silent",
+      }).then((result) => {
+        const file = result.outputFiles?.[0];
+        if (!file) throw new Error("Maia worker bundle produced no output");
+        return file.text;
+      });
+      maiaWorkerBuild = build;
+      build.catch(() => {
+        if (maiaWorkerBuild === build) maiaWorkerBuild = null;
+      });
+    }
+    return maiaWorkerBuild;
+  };
+  const maiaWasmFile = resolve(
+    APP_ROOT,
+    "node_modules",
+    "onnxruntime-web",
+    "dist",
+    "ort-wasm-simd-threaded.wasm",
+  );
   const contentMiddleware = (
     req: IncomingMessage,
     res: ServerResponse,
@@ -317,6 +355,22 @@ function contentAssetsPlugin(): Plugin {
   ) => {
     const rawUrl = req.url ?? "";
     const pathname = rawUrl.split("?")[0];
+    if (pathname === `/${MAIA_WASM_FILE}`) {
+      if (!existsSync(maiaWasmFile)) return next();
+      res.setHeader("Content-Type", "application/wasm");
+      res.end(readFileSync(maiaWasmFile));
+      return;
+    }
+    if (pathname === `/${MAIA_WORKER_FILE}`) {
+      void maiaWorkerSource().then(
+        (source) => {
+          res.setHeader("Content-Type", "text/javascript; charset=utf-8");
+          res.end(source);
+        },
+        () => next(),
+      );
+      return;
+    }
     if (pathname === "/assets/engine/engine.js") {
       const sourceDir = findEngineSourceDir();
       const file = sourceDir ? join(sourceDir, ENGINE_JS_FILE) : "";
@@ -380,7 +434,7 @@ function contentAssetsPlugin(): Plugin {
     configurePreviewServer(server) {
       server.middlewares.use(contentMiddleware);
     },
-    generateBundle(_options, bundle) {
+    async generateBundle(_options, bundle) {
       for (const [fileName, output] of Object.entries(bundle)) {
         if (
           output.type !== "chunk" ||
@@ -435,6 +489,31 @@ function contentAssetsPlugin(): Plugin {
           this.error(
             `Lazy engine chunk ${fileName} is not matched by the runtime cache rule`,
           );
+        }
+      }
+      for (const [fileName, output] of Object.entries(bundle)) {
+        if (
+          output.type !== "chunk" ||
+          !fileName.endsWith(".mjs") ||
+          !MAIA_CHUNK_NAME_RE.test(output.name ?? "")
+        ) {
+          continue;
+        }
+        if (!MAIA_CHUNK_URL_RE.test(`/${fileName}`)) {
+          this.error(
+            `Maia lazy chunk ${fileName} is not matched by the runtime cache rule`,
+          );
+        }
+        for (const [otherName, other] of Object.entries(bundle)) {
+          if (
+            other.type === "chunk" &&
+            !otherName.endsWith(".mjs") &&
+            other.imports.includes(fileName)
+          ) {
+            this.error(
+              `Maia lazy chunk ${fileName} is statically imported by ${otherName}; it would enter the offline precache`,
+            );
+          }
         }
       }
       for (const file of walkFiles(join(CONTENT_ROOT, "packs", "puzzles"))) {
@@ -509,6 +588,34 @@ function contentAssetsPlugin(): Plugin {
         fileName: "assets/engine/engine.bin",
         source: readFileSync(engineWasm),
       });
+      // Opt-in human-like opponent: lazy worker + single-thread ORT wasm under
+      // assets/maia/ (globIgnores keeps them out of the precache; maiaSession
+      // caches them in Cache Storage only after the user taps Download).
+      let workerBundle: string;
+      try {
+        workerBundle = await maiaWorkerSource();
+      } catch (error) {
+        this.error(
+          `Maia worker bundle failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return;
+      }
+      if (!existsSync(maiaWasmFile)) {
+        this.error(
+          "onnxruntime-web wasm is missing. Install dependencies with `npm install` in app/ and build again.",
+        );
+        return;
+      }
+      this.emitFile({
+        type: "asset",
+        fileName: MAIA_WORKER_FILE,
+        source: workerBundle,
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: MAIA_WASM_FILE,
+        source: readFileSync(maiaWasmFile),
+      });
     },
   };
 }
@@ -532,7 +639,8 @@ export default defineConfig({
         chunkFileNames: (chunkInfo: { name: string }) =>
           LONDON_CHUNK_NAME_RE.test(chunkInfo.name) ||
           EXPLAIN_CHUNK_NAME_RE.test(chunkInfo.name) ||
-          GATE_CHUNK_NAME_RE.test(chunkInfo.name)
+          GATE_CHUNK_NAME_RE.test(chunkInfo.name) ||
+          MAIA_CHUNK_NAME_RE.test(chunkInfo.name)
             ? "assets/[name]-[hash].mjs"
             : "assets/[name]-[hash].js",
       },
@@ -588,7 +696,7 @@ export default defineConfig({
           "**/*.{js,css,html,svg,png,ico,json,webmanifest}",
           "content/packs/puzzles/core.lpk",
         ],
-        globIgnores: ["sw-update*", "assets/engine/**"],
+        globIgnores: ["sw-update*", "assets/engine/**", "assets/maia/**"],
         importScripts: [`./${SW_UPDATE_ASSET}`],
         navigateFallback: "index.html",
         cleanupOutdatedCaches: true,
@@ -636,6 +744,15 @@ export default defineConfig({
             handler: "CacheFirst",
             options: {
               cacheName: "opening-trainer-engine-code-v1",
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 4 },
+            },
+          },
+          {
+            urlPattern: MAIA_CHUNK_URL_RE,
+            handler: "CacheFirst",
+            options: {
+              cacheName: "opening-trainer-maia-code-v1",
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 4 },
             },

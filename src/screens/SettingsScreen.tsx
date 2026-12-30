@@ -3,6 +3,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { AppVersionSection } from "../components/AppVersionSection";
 import { ExplainSettings } from "../components/ExplainSettings";
 import { PlayOnSettings } from "../components/PlayOnSettings";
+import { maiaCredits } from "../copy/maia";
 
 // One quiet storage line; loaded on demand so it adds nothing to the main bundle.
 const StorageUsage = lazy(() =>
@@ -796,6 +797,55 @@ export function SettingsScreen({
               and contributors. Used on-device via WebAssembly to verify the
               Find-the-plan checkpoint options; loaded lazily and never bundled
               into the initial app download.
+            </p>
+          </li>
+          <li>
+            <p className="font-semibold text-ink">{maiaCredits.maia2Title}</p>
+            <a
+              href="https://github.com/CSSLab/maia2"
+              target="_blank"
+              rel="noreferrer"
+              className={ABOUT_LINK_CLASS}
+            >
+              CSSLab/maia2
+            </a>
+            {maiaCredits.maia2Lines.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </li>
+          <li>
+            <p className="font-semibold text-ink">{maiaCredits.portTitle}</p>
+            <a
+              href="https://github.com/IndieFoundry/maia2-onnx"
+              target="_blank"
+              rel="noreferrer"
+              className={ABOUT_LINK_CLASS}
+            >
+              IndieFoundry/maia2-onnx
+            </a>
+            {maiaCredits.portLines.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+          </li>
+          <li>
+            <p className="font-semibold text-ink">{maiaCredits.ortTitle}</p>
+            <a
+              href="https://github.com/microsoft/onnxruntime"
+              target="_blank"
+              rel="noreferrer"
+              className={ABOUT_LINK_CLASS}
+            >
+              microsoft/onnxruntime
+            </a>
+            {maiaCredits.ortLines.map((line) => (
+              <p key={line}>{line}</p>
+            ))}
+            <p>
+              The Maia-2 and maia2-onnx MIT notices are shipped in{" "}
+              <code className="break-words rounded bg-paper px-1 py-0.5 text-sm text-ink">
+                maia/NOTICE
+              </code>
+              .
             </p>
           </li>
           <li>

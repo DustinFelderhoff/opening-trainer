@@ -47,12 +47,18 @@ describe("SettingsScreen", () => {
     expect(switches[2]).toContain("Evaluation bar");
     expect(switches[2]).toContain('aria-checked="true"');
     expect(out).toContain("Show the evaluation bar in Crush and Play on.");
-    // Play on: Easy 1500 default / Hard 1900 via SegmentedControl.
+    // Play on: Easy 1500 default / Hard 1900 / Human-like 1500 via SegmentedControl.
     expect(out).toContain('aria-label="Play on strength"');
     expect(out).toContain(">Easy<");
     expect(out).toContain(">1500<");
     expect(out).toContain(">Hard<");
     expect(out).toContain(">1900<");
+    expect(out).toContain(">Human-like<");
+    expect(out).toContain("Maia-2 human-like opponent");
+    expect(out).toContain("CSSLab/maia2");
+    expect(out).toContain("maia2-onnx");
+    expect(out).toContain("onnxruntime-web");
+    expect(out).toContain("maia/NOTICE");
     // Existing pinned next action unchanged.
     expect(out).toContain('aria-label="Settings next step"');
     expect(out).toContain(">Done<");

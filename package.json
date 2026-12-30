@@ -21,12 +21,15 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@indiefoundry/maia2-onnx": "^0.1.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "esbuild": "^0.28.2",
     "fake-indexeddb": "^6.2.9",
+    "onnxruntime-web": "^1.30.0",
     "stockfish": "^17.1.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.1.2",

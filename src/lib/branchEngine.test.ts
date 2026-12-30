@@ -80,6 +80,24 @@ describe("engineAdvance", () => {
     expect(next.fen).not.toBe(run.fen);
   });
 
+  it("uses the Play on human opponent dispatch when Human-like is selected", async () => {
+    const seen: Array<{ difficulty: string; humanReady?: boolean }> = [];
+    const { api } = fakeApi({
+      async playOpponentMove(fen, options) {
+        seen.push({ difficulty: options.difficulty, humanReady: options.humanReady });
+        const move = new Chess(fen).moves({ verbose: true })[0];
+        return `${move.from}${move.to}`;
+      },
+    });
+    const next = await engineAdvance(offBookRun(), api, undefined, undefined, {
+      difficulty: "human",
+      humanReady: true,
+    });
+    expect(seen).toEqual([{ difficulty: "human", humanReady: true }]);
+    expect(next.phase).toBe("move");
+    expect(next.engine).toBe(true);
+  });
+
   it("uses the chosen opponent strength", async () => {
     const calls: number[] = [];
     const { api } = fakeApi({

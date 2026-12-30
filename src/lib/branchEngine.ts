@@ -6,6 +6,7 @@ import {
   type EngineLine,
 } from "./branchDrill";
 import type { OpeningSide } from "./openingSpec";
+import type { PlayOnDifficulty } from "./playOnPrefs";
 
 /** Opponent strength once the book ends: a club player, or a weaker one who slips more often. */
 export const ENGINE_ELOS = { club: 1500, weaker: 1320 } as const;
@@ -15,10 +16,20 @@ export const ENGINE_ELO = ENGINE_ELOS.club;
 export const ENGINE_LINES = 6;
 export const ENGINE_DEPTH = 12;
 
+export interface PlayOnOpponentOptions {
+  difficulty: PlayOnDifficulty;
+  humanReady?: boolean;
+}
+
 export interface EngineApi {
   playMove(
     fen: string,
     options: { elo: number; signal?: AbortSignal },
+  ): Promise<string>;
+  /** Optional Play on dispatch (Maia when Human-like is ready, fallback Easy). */
+  playOpponentMove?(
+    fen: string,
+    options: PlayOnOpponentOptions & { signal?: AbortSignal },
   ): Promise<string>;
   analyseLines(
     fen: string,
@@ -29,9 +40,17 @@ export interface EngineApi {
 
 /** Loads the lazy engine session (runtime-cached chunk; starts its worker on first use). */
 export async function loadEngineApi(): Promise<EngineApi> {
-  const module = await import("./engineSession");
+  const [module, opponent] = await Promise.all([
+    import("./engineSession"),
+    import("./playOnOpponent"),
+  ]);
   return {
     playMove: (fen, options) => module.playMove(fen, options),
+    playOpponentMove: (fen, options) =>
+      opponent.playOnMove(fen, options, {
+        engineMove: (position, moveOptions) => module.playMove(position, moveOptions),
+        loadMaia: () => import("./maiaSession"),
+      }),
     analyseLines: (fen, options) => module.analyseLines(fen, options),
     dispose: () => module.dispose(),
   };
@@ -48,6 +67,7 @@ export async function engineAdvance(
   api: EngineApi,
   signal?: AbortSignal,
   elo: number = ENGINE_ELO,
+  playOn?: PlayOnOpponentOptions,
 ): Promise<BranchRun> {
   try {
     let current = run;
@@ -62,7 +82,15 @@ export async function engineAdvance(
       fenBefore = current.fen;
       // The opponent is to move here, so the learner has the other colour.
       learnerSide = current.fen.split(" ")[1] === "w" ? "black" : "white";
-      uci = await api.playMove(current.fen, { elo, signal });
+      if (playOn?.difficulty === "human" && api.playOpponentMove) {
+        uci = await api.playOpponentMove(current.fen, {
+          difficulty: playOn.difficulty,
+          humanReady: playOn.humanReady,
+          signal,
+        });
+      } else {
+        uci = await api.playMove(current.fen, { elo, signal });
+      }
       current = runEngineReply(current, uci);
     }
     if (current.phase === "think") {
