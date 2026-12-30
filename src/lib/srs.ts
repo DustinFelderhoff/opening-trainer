@@ -3,6 +3,8 @@ import type { Card } from "./types";
 export const INITIAL_EASE = 2.5;
 export const MIN_EASE = 1.3;
 export const EASE_PENALTY = 0.2;
+/** One pass multiplies the interval by at most one normal ease step, however late it is. */
+export const MAX_PASS_GROWTH_FACTOR = INITIAL_EASE;
 export const MASTERED_INTERVAL_DAYS = 21;
 
 const ISO_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -77,11 +79,21 @@ export function isDue(card: Card, today: string): boolean {
 /**
  * SM-2 style grading.
  *
- * Pass: the interval grows 1 day, then 3 days, then interval × ease; ease is unchanged.
+ * Pass: the interval grows 1 day, then 3 days, then interval × ease (capped at one
+ * normal step, even for a very overdue review); ease is unchanged. A position that
+ * already passed today does not grow again.
  * Fail: interval resets to 0 (due today), reps reset to 0, lapses increments and ease
  * drops by 0.2 down to a floor of 1.3.
  */
-export function grade(card: Card, passed: boolean, today: string): Card {
+export function grade(
+  card: Card,
+  passed: boolean,
+  today: string,
+  alreadyPassedToday = false,
+): Card {
+  if (passed && alreadyPassedToday) {
+    return { ...card };
+  }
   if (!passed) {
     const ease = Math.max(MIN_EASE, Math.round((card.ease - EASE_PENALTY) * 100) / 100);
     return {
@@ -101,7 +113,10 @@ export function grade(card: Card, passed: boolean, today: string): Card {
   } else if (reps === 2) {
     intervalDays = 3;
   } else {
-    intervalDays = Math.max(1, Math.round(card.intervalDays * card.ease));
+    intervalDays = Math.max(
+      1,
+      Math.round(card.intervalDays * Math.min(card.ease, MAX_PASS_GROWTH_FACTOR)),
+    );
   }
 
   // A clean pass slowly earns back ease lost to lapses (never above the starting ease).
